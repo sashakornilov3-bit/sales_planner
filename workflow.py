@@ -1,0 +1,371 @@
+from __future__ import annotations
+
+"""Общие последовательности команд для CLI и графического интерфейса."""
+
+from typing import Any
+
+import pandas as pd
+
+from baseline import build_baseline
+from disaggregate import disaggregate
+from seasonality import build_forecast, compute_indices
+from storage import (
+    load_version,
+    next_version_id,
+    read_fact,
+    read_json,
+    save_version,
+    write_excel,
+    write_json_atomic,
+)
+from validators import build_validation_report
+
+Result = dict[str, Any]
+
+
+def make_result(
+    title: str,
+    rows: list[dict[str, Any]] | None = None,
+    warnings: list[str] | None = None,
+    notes: list[str] | None = None,
+    **extra: Any,
+) -> Result:
+    """Формирует единый контракт результата для CLI и GUI."""
+    payload: Result = {
+        "title": title,
+        "rows": list(rows or []),
+        "warnings": list(warnings or []),
+        "notes": list(notes or []),
+    }
+    payload.update(extra)
+    return payload
+
+
+def parameter(params: dict[str, Any], key: str, config: dict[str, Any]) -> Any:
+    """Берёт значение параметра из ввода, затем из секции defaults конфига."""
+    value = params.get(key)
+    return config["defaults"][key] if value is None else value
+
+
+def run_ingest(
+    config: dict[str, Any],
+    input_path: str | None = None,
+    sheet: str | int | None = None,
+) -> Result:
+    """Читает факт и сохраняет нормализованный JSON."""
+    source = input_path or config["paths"]["input"]
+    frame = read_fact(source, config, sheet=sheet)
+    write_json_atomic(
+        config["paths"]["fact"],
+        {"source": source, "row_count": int(len(frame)), "rows": frame.to_dict("records")},
+    )
+    rows = [{"файл": source, "строк": len(frame), "колонок": len(frame.columns)}]
+    return make_result("Ингест факта", rows)
+
+
+def run_baseline(
+    config: dict[str, Any],
+    weeks: int,
+    exclude_promo: bool,
+    metric: str,
+) -> Result:
+    """Строит и сохраняет базовую линию."""
+    payload = read_json(config["paths"]["fact"])
+    result = build_baseline(
+        pd.DataFrame(payload["rows"]),
+        config,
+        metric=metric,
+        exclude_promo=exclude_promo,
+        weeks=weeks,
+    )
+    write_json_atomic(config["paths"]["baseline"], result)
+    rows = [{
+        "метрика": result["metric"],
+        "без промо": result["exclude_promo"],
+        "строк": result["row_count"],
+        "недель запрошено": weeks,
+    }]
+    return make_result("Базовая линия", rows, result["warnings"])
+
+
+def run_season(config: dict[str, Any], method: str, period: str) -> Result:
+    """Рассчитывает и сохраняет сезонные индексы."""
+    expected = config["seasonality"]
+    if method != expected["method"]:
+        raise ValueError(f"Неподдерживаемый метод сезонности: {method}")
+    if period != expected["period"]:
+        raise ValueError(f"Неподдерживаемый период: {period}")
+    result = compute_indices(read_json(config["paths"]["baseline"]), config)
+    write_json_atomic(config["paths"]["seasonality"], result)
+    rows = [
+        {"неделя": week, "индекс": value}
+        for week, value in list(result["indices"].items())[:12]
+    ]
+    return make_result(f"Сезонные индексы ({result['status']})", rows, result["warnings"])
+
+
+def run_forecast(
+    config: dict[str, Any],
+    horizon: str,
+    level: str,
+    version_id: str | None = None,
+) -> Result:
+    """Строит версию прогноза и сохраняет её локально."""
+    baseline = read_json(config["paths"]["baseline"])
+    warnings: list[str] = []
+    seasonality: dict[str, Any] = {}
+    try:
+        seasonality = read_json(config["paths"]["seasonality"])
+    except ValueError:
+        warnings.append("Сезонные индексы не найдены, применён коэффициент 1.0")
+    version = version_id or next_version_id(config)
+    result = build_forecast(baseline, seasonality, config, horizon, level, version)
+    save_version(result, config)
+    write_json_atomic(f"{config['paths']['data']}/forecast_{horizon}.json", result)
+    rows = [{
+        "version_id": result["version_id"],
+        "created_at": result["created_at"],
+        "horizon": result["horizon"],
+        "level": result["level"],
+        "status": result["status"],
+        "строк": result["row_count"],
+    }]
+    return make_result(
+        "Прогноз",
+        rows,
+        warnings + list(result["warnings"]),
+        version_id=result["version_id"],
+    )
+
+
+def run_disaggregate(
+    config: dict[str, Any],
+    from_horizon: str,
+    to_horizon: str,
+    method: str,
+) -> Result:
+    """Дезагрегирует прогноз и возвращает суммы по интервалам."""
+    plan = read_json(f"{config['paths']['data']}/forecast_{from_horizon}.json")
+    baseline = read_json(config["paths"]["baseline"])
+    result = disaggregate(
+        plan,
+        baseline,
+        config,
+        from_horizon=from_horizon,
+        to_horizon=to_horizon,
+        method=method,
+    )
+    write_json_atomic(f"{config['paths']['data']}/plan_{to_horizon}.json", result)
+    rows = [
+        {"ведро": bucket["bucket"], "с": bucket["start"], "по": bucket["end"], "сумма": bucket["total"]}
+        for bucket in result["buckets"]
+    ]
+    return make_result(
+        f"Дезагрегация {from_horizon} -> {to_horizon}",
+        rows,
+        result["warnings"],
+        [f"Контроль суммы: {result['total']}"],
+    )
+
+
+def run_validate(config: dict[str, Any], checks: str, metric: str) -> Result:
+    """Проверяет данные, пишет отчёт и возвращает таблицу проверок."""
+    supported = {"hierarchy", "sums", "duplicates", "continuity", "nonnegative"}
+    requested = {name.strip() for name in checks.split(",") if name.strip()}
+    unknown = requested - supported
+    if unknown:
+        raise ValueError(f"Неизвестные проверки: {', '.join(sorted(unknown))}")
+    payload = read_json(config["paths"]["fact"])
+    report = build_validation_report(pd.DataFrame(payload["rows"]), config, metric)
+    write_json_atomic(config["paths"]["report"], report)
+    rows = [
+        {
+            "проверка": check["name"],
+            "статус": check["status"],
+            "проблем": len(check["issues"]),
+            "сообщение": check["message"],
+        }
+        for check in report["checks"]
+    ]
+    notes = [
+        f"РАСХОЖДЕНИЕ: {issue['parent']} -> {issue['child']}: {issue['difference']}"
+        for check in report["checks"]
+        if check["name"] == "hierarchy"
+        for issue in check["issues"]
+    ]
+    notes.append(f"Итог: {report['status']}")
+    return make_result("Валидация данных", rows, notes=notes)
+
+
+def run_export(config: dict[str, Any], version_id: str, export_format: str) -> Result:
+    """Экспортирует выбранную версию плана."""
+    if export_format != "xlsx":
+        raise ValueError(f"Неподдерживаемый формат экспорта: {export_format}")
+    version = load_version(version_id, config)
+    frame = pd.DataFrame(version["rows"])
+    path = write_excel(f"{config['paths']['exports']}/{version_id}.xlsx", frame)
+    rows = [{"версия": version_id, "файл": str(path), "строк": len(frame)}]
+    return make_result("Экспорт", rows)
+
+
+def run_ml_features(
+    config_path: str = "configs/model.yaml",
+    input_path: str | None = None,
+    as_of: str | None = None,
+    metric: str | None = None,
+) -> Result:
+    """Строит ML-признаки и возвращает сводку для CLI/GUI."""
+    from ml.features import feature_dataset_run
+
+    payload = feature_dataset_run(
+        config_path=config_path,
+        input_path=input_path,
+        as_of=as_of,
+        metric=metric,
+    )
+    metadata = payload.get("metadata", {})
+    return make_result(
+        str(payload.get("title", "ML-признаки")),
+        payload.get("rows"),
+        payload.get("warnings"),
+        [f"Файл: {metadata.get('output', '')}"] if metadata.get("output") else [],
+        metadata=metadata,
+    )
+
+
+def run_ml_train(
+    config_path: str = "configs/model.yaml",
+    seed: int = 42,
+    input_path: str | None = None,
+    metric: str | None = None,
+) -> Result:
+    """Обучает ML-модель и возвращает run_id и метрики."""
+    from ml.train import train_run
+
+    payload = train_run(
+        config_path=config_path,
+        seed=seed,
+        input_path=input_path,
+        metric=metric,
+    )
+    return make_result(
+        str(payload.get("title", "ML-обучение")),
+        payload.get("rows"),
+        payload.get("warnings"),
+        payload.get("notes"),
+        run_id=payload.get("run_id"),
+        metadata=payload.get("metadata"),
+    )
+
+
+def run_ml_evaluate(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    segments: str | list[str] | None = None,
+) -> Result:
+    """Оценивает ML-модель и возвращает таблицу метрик."""
+    from ml.evaluate import evaluate_run
+
+    report = evaluate_run(run_id, segments or [], config_path)
+    selected = report.get("run_id")
+    return make_result(
+        "ML-оценка",
+        report.get("rows"),
+        report.get("warnings"),
+        [f"Отчёт: data/evaluations/{selected}.json"],
+        run_id=selected,
+    )
+
+
+def run_ml_predict(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    horizon: str = "6w",
+    level: str | list[str] | None = None,
+    input_path: str | None = None,
+) -> Result:
+    """Строит ML-прогноз и возвращает недельную сводку."""
+    from ml.predict import predict_run
+
+    payload = predict_run(
+        run_id=run_id,
+        horizon=horizon,
+        level=level,
+        config_path=config_path,
+        input_path=input_path,
+    )
+    output = str(payload.get("output", ""))
+    return make_result(
+        str(payload.get("title", "ML-прогноз")),
+        payload.get("rows"),
+        payload.get("warnings"),
+        [f"Файл: {output}"] if output else [],
+        run_id=payload.get("metadata", {}).get("run_id"),
+        output=output,
+    )
+
+
+def run_ml_audit(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    checks: str | list[str] | None = None,
+) -> Result:
+    """Проверяет ML-модель на утечки и возвращает статусы проверок."""
+    from ml.leakage_audit import audit_run
+
+    report = audit_run(run_id, checks, config_path)
+    rows = [
+        {"проверка": name, "статус": value.get("status")}
+        for name, value in report.get("checks", {}).items()
+    ]
+    selected = report.get("run_id")
+    return make_result(
+        "ML-аудит утечек",
+        rows,
+        report.get("warnings"),
+        [
+            f"Отчёт: data/audits/{selected}_leakage.json",
+            f"Итог: {report.get('status')}",
+        ],
+        run_id=selected,
+        status=report.get("status"),
+        critical=report.get("critical", []),
+    )
+
+
+def run_full_cycle(config: dict[str, Any], params: dict[str, Any]) -> list[Result]:
+    """Выполняет полный цикл команд в фиксированном порядке."""
+    results = [
+        run_ingest(config, params.get("input"), params.get("sheet")),
+        run_baseline(
+            config,
+            int(parameter(params, "weeks", config)),
+            bool(parameter(params, "exclude_promo", config)),
+            str(parameter(params, "metric", config)),
+        ),
+        run_season(
+            config,
+            str(parameter(params, "method", config)),
+            str(parameter(params, "period", config)),
+        ),
+        run_forecast(
+            config,
+            str(parameter(params, "horizon", config)),
+            str(parameter(params, "level", config)),
+            params.get("version_id"),
+        ),
+        run_disaggregate(
+            config,
+            str(parameter(params, "from_horizon", config)),
+            str(parameter(params, "to_horizon", config)),
+            str(parameter(params, "disaggregate_method", config)),
+        ),
+        run_validate(
+            config,
+            str(parameter(params, "checks", config)),
+            str(parameter(params, "metric", config)),
+        ),
+    ]
+    version_id = results[3]["version_id"]
+    results.append(run_export(config, version_id, str(parameter(params, "export_format", config))))
+    return results

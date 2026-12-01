@@ -1,0 +1,138 @@
+# ML configuration. Runtime is fully local: no network, paid APIs or telemetry.
+data:
+  input: data/cleaned_fact.parquet
+  as_of: null
+  metric: units
+  max_rows_in_memory: 2000000
+
+target:
+  column: "Отгружено шт"
+  source_column: "Отгружено, шт"
+  aggregation: sum
+  grain: ["Клиент", "Номенклатура", "Адрес доставки", "Дата"]
+  exclude_promo: true  # baseline only; the ML model keeps promo rows
+  censoring_days: 7
+  assumptions:
+    - "Целевая переменная = валовая отгрузка"
+    - "Возвраты и недогрузы не вычитаются"
+    - "Промо-строки входят в ML как бинарный признак"
+    - "Последние 7 дней перед срезом исключаются из обучения"
+
+metric_columns:
+  units: "Отгружено шт"
+  kg: "Отгружено кг"
+  amount: "Сумма без НДС"
+
+horizon:
+  weeks: 6
+  step: day
+
+validation:
+  scheme: rolling_origin
+  min_train_weeks: 52
+  test_window_weeks: 1
+  step_weeks: 1
+  n_folds: 4
+  embargo_days: 7
+  group_key: ["Клиент", "Номенклатура", "Адрес доставки"]
+
+model:
+  candidate: lightgbm
+  params:
+    n_estimators: 250
+    learning_rate: 0.05
+    max_depth: 6
+    num_leaves: 31
+    min_child_samples: 20
+    subsample: 0.8
+    colsample_bytree: 0.8
+  tuning:
+    enabled: true
+    max_candidates: 4
+    inner_splits: 2
+    grid:
+      n_estimators: [200, 300]
+      learning_rate: [0.05, 0.1]
+      num_leaves: [15, 31]
+      max_depth: [4, 6]
+      min_child_samples: [20]
+      subsample: [0.8]
+      colsample_bytree: [0.8]
+  deterministic: true
+  num_threads: 1
+  seed: 42
+  include_promo: true
+  sampling:
+    fraction: 1.0  # [ИЛЛЮСТРАТИВНО] for large inputs
+    stratify_by: "Категория"
+
+features:
+  lags: [7, 14, 21, 28, 35, 42]
+  rolling_windows: [7, 14, 28, 56]
+  calendar: true
+  holidays_country: RU
+  hierarchy_levels: ["Группа", "Категория", "Торговая марка"]
+  promo:
+    enabled: true
+    known_at_planning: true
+    future_fill: 0
+  post_hoc:
+    enabled: true
+    require_audit: true
+    shelf_life: "Остаточный срок годности %"
+    return_amount: "Доля согласованного возврата, руб. с НДС"
+    shortfall_qty: "Недогруз шт"
+    unit_price: true
+  forbidden:
+    - "Сумма с НДС"
+  no_global_aggregates: true
+
+metrics:
+  primary: wape
+  secondary: [mase, mae, rmse]
+  interval_coverage: 0.80
+  bootstrap_iterations: 1000
+  bootstrap_seed: 42
+
+segments:
+  - "Супер Категория"
+  - "Категория"
+  - "Канал продаж"
+  - "ФорматТТ"
+  - "Область"
+  - "zero_share"
+
+reconciliation:
+  method: top_down_proportional
+  hierarchy_tolerance: 0.005
+
+forecast:
+  interval_level: 0.80
+  residual_quantiles: [0.10, 0.90]
+  history_window_days: 120
+  status: draft
+
+paths:
+  data: data
+  input: data/cleaned_fact.parquet
+  features: data/features
+  models: data/models
+  evaluations: data/evaluations
+  forecasts: data/forecasts
+  audits: data/audits
+  experiments: data/experiments.json
+  report: data/validation_report.json
+  latest_model: data/models/latest.json
+  latest_forecast: data/forecasts/latest.json
+
+acceptance:
+  wape_max: 0.35
+  mase_max: 1.5
+  coverage_min: 0.70
+  hierarchy_tolerance: 0.005
+  min_folds: 4
+
+runtime:
+  allow_network: false
+  allow_paid_apis: false
+  allow_telemetry: false

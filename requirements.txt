@@ -1,0 +1,11 @@
+# Runtime: local, open-source dependencies only. No paid APIs, no telemetry.
+pandas>=2.2
+openpyxl>=3.1
+pyarrow>=17
+PyYAML>=6
+holidays>=0.69
+lightgbm>=4.5
+statsmodels>=0.14
+
+# Test runner (tests remain unittest-compatible).
+pytest>=8

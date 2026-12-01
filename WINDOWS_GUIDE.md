@@ -1,0 +1,532 @@
+# Запуск и сборка под Windows
+
+Отдельная пошаговая инструкция для Windows. Если нужен запуск из исходников —
+раздел 1. Если нужен готовый `.exe` — раздел 2. Если сборка уже есть — раздел 3.
+
+Все команды ниже приведены для **cmd**. В PowerShell вместо `cd /d path`
+используйте `Set-Location path`, а вместо `%ERRORLEVEL%` — `$LASTEXITCODE`.
+
+## Содержание
+
+- [0. Что понадобится](#0-что-понадобится)
+- [1. Запуск из исходников](#1-запуск-из-исходников)
+- [2. Сборка `.exe`](#2-сборка-exe)
+- [3. Запуск готовой сборки](#3-запуск-готовой-сборки)
+- [4. Где хранятся данные](#4-где-хранятся-данные)
+- [5. Ярлык на рабочем столе](#5-ярлык-на-рабочем-столе)
+- [6. Проверка сборки](#6-проверка-сборки)
+- [7. Обновление, резервные копии и сброс](#7-обновление-резервные-копии-и-сброс)
+- [8. Тесты на Windows](#8-тесты-на-windows)
+- [9. Частые проблемы](#9-частые-проблемы)
+- [10. Ограничения и безопасность](#10-ограничения-и-безопасность)
+
+---
+
+## 0. Что понадобится
+
+- Windows 10 или 11, 64-битная версия.
+- Python 3.10+ с python.org: при установке отметьте `Add Python to PATH`
+  и оставьте компонент `tkinter` включённым.
+- `py` launcher (устанавливается вместе с Python с python.org).
+- Свободное место для `onedir`-пакета: несколько сотен мегабайт.
+- Для сборки `.exe` — интернет один раз, чтобы `pip` скачал `pyinstaller`.
+  Во время работы приложение сеть не использует.
+
+Проверка Python:
+
+```cmd
+py -3 --version
+```
+
+Ожидаемо: `Python 3.10.x` или новее.
+
+Проверка `py` launcher:
+
+```cmd
+py -0p
+```
+
+Команда показывает установленные интерпретаторы и их пути. Если `py` не найден,
+переустановите Python с python.org с включённым launcher.
+
+Проверка Tkinter:
+
+```cmd
+py -3 -c "import tkinter; print(tkinter.TkVersion)"
+```
+
+Если команда падает, GUI работать не будет. Переустановите Python с python.org,
+а не Microsoft Store-сборку.
+
+---
+
+## 1. Запуск из исходников
+
+### 1.1. Подготовка папки
+
+Скопируйте проект, например, в:
+
+```text
+C:\Users\<Вас>\sales_planner
+```
+
+Не используйте `C:\Program Files` и другие защищённые каталоги: туда может
+не хватить прав для записи результатов.
+
+Откройте cmd и перейдите в папку проекта:
+
+```cmd
+cd /d C:\Users\<Вас>\sales_planner
+```
+
+Проверьте, что рядом лежат:
+
+```text
+planner.py
+configs\horizons.yaml
+tests\fixtures\sales_fact.csv
+```
+
+### 1.2. Установка зависимостей
+
+```cmd
+py -3 -m pip install -r requirements.txt
+```
+
+`requirements.txt` включает `pandas`, `openpyxl`, `pyarrow`, `PyYAML`,
+`holidays`, `lightgbm`, `statsmodels` и `pytest`. Runtime работает без сети.
+
+Проверка:
+
+```cmd
+py -3 -c "import pandas, openpyxl, pyarrow, yaml, lightgbm; print(pandas.__version__, openpyxl.__version__)"
+```
+
+Для GUI дополнительно:
+
+```cmd
+py -3 -c "import tkinter; print(tkinter.TkVersion)"
+```
+
+### 1.3. Запуск графического интерфейса
+
+```cmd
+py -3 planner.py gui
+```
+
+Откроется окно «Планировщик продаж». Кнопка «Полный цикл» выполняет:
+
+```text
+ингест → базовая линия → сезонность → прогноз → дезагрегация → валидация → экспорт
+```
+
+Отдельные кнопки запускают каждую команду по отдельности. Блок `ML` содержит
+кнопки `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`;
+они выполняются синхронно и пишут результат в общий лог. Результаты пишутся
+в `data\` внутри папки проекта.
+
+### 1.4. Запуск CLI
+
+```cmd
+py -3 planner.py --help
+py -3 planner.py ingest --input C:\data\sales_fact.csv
+py -3 planner.py ingest --input C:\data\sales.xlsx --sheet "Данные"
+py -3 planner.py ingest --input C:\data\sales.xlsx --sheet 2
+py -3 planner.py baseline --weeks 52 --exclude-promo
+py -3 planner.py season --method ratio --period weekly
+py -3 planner.py forecast --horizon 6w --level sku,client
+py -3 planner.py disaggregate --from 6w --to 3w --method proportional
+py -3 planner.py validate --check hierarchy,sums
+py -3 planner.py export --format xlsx --version v1
+```
+
+Внешний файл факта передаётся абсолютным путём. Относительные пути ищутся
+внутри каталога данных приложения. Пути с пробелами заключайте в кавычки:
+
+```cmd
+py -3 planner.py ingest --input "C:\Мои данные\sales_fact.csv"
+```
+
+### 1.5. Форматы входного файла
+
+Поддерживаются:
+
+```text
+.csv, .txt  — CSV с автоопределением кодировки и разделителя
+.xlsx, .xlsm — Excel с выбором листа
+```
+
+Для CSV:
+
+- кодировки `UTF-8`, `UTF-8 BOM`, `Windows-1251`;
+- разделители `,`, `;`, табуляция, `|`;
+- кодировка и разделитель определяются по первой строке;
+- если файл прочитан как одна колонка, проверьте разделитель и строку заголовков.
+
+Канонический контракт — 25 колонок, из них 24 обязательны. `Доля возврата`
+необязательна. Поддерживаются алиасы выгрузок: `Отгружено, шт`,
+`Отгружено, кг`, `Сумма без НДС, RUR`, `Сумма с НДС, RUR`,
+`Остаточный срок годности, %`, `Недогруз, шт`. Числа могут содержать пробелы
+тысяч, запятую и `%`; даты — `ГГГГ-ММ-ДД` или `ДД.ММ.ГГГГ`.
+
+Для XLSX:
+
+- без `--sheet` читается первый лист;
+- `--sheet "Данные"` выбирает лист по имени;
+- `--sheet 1` — первый лист, `--sheet 2` — второй;
+- если лист не найден, сообщение перечисляет доступные листы.
+
+Для CSV параметр `--sheet` недопустим: будет ошибка данных с кодом `1`.
+Формат `.xls` не поддерживается — пересохраните книгу как `.xlsx`.
+
+### 1.6. Проверка полного цикла из исходников
+
+```cmd
+py -3 planner.py ingest --input tests\fixtures\sales_fact.csv
+py -3 planner.py baseline --weeks 52 --exclude-promo
+py -3 planner.py season --method ratio --period weekly
+py -3 planner.py forecast --horizon 6w --level sku,client
+py -3 planner.py disaggregate --from 6w --to 3w --method proportional
+py -3 planner.py validate --check hierarchy,sums
+py -3 planner.py export --format xlsx --version v1
+```
+
+На демонстрационной фикстуре:
+
+- `ingest`: 10 строк и 25 колонок;
+- `forecast`: сумма `138.0`;
+- `validate`: статус `fail` из-за намеренного дубля и разрыва;
+- `export`: `data\exports\v1.xlsx`.
+
+---
+
+## 2. Сборка `.exe`
+
+Сборка выполняется **только на нативном Windows**. PyInstaller не умеет
+кросс-компилировать, поэтому из WSL или Linux `.exe` не получить.
+
+### 2.1. Перейдите в папку проекта
+
+```cmd
+cd /d C:\Users\<Вас>\sales_planner
+```
+
+Убедитесь, что рядом лежат:
+
+```text
+build_windows.bat
+build_cli.spec
+build_gui.spec
+app_cli.py
+app_gui.py
+configs\horizons.yaml
+```
+
+### 2.2. Запустите сборку
+
+```cmd
+build_windows.bat
+```
+
+Скрипт:
+
+1. устанавливает зависимости из `requirements.txt` и `pyinstaller`;
+2. собирает CLI-версию `dist\SalesPlanner\SalesPlanner.exe`;
+3. собирает GUI-версию `dist\SalesPlannerGUI\SalesPlannerGUI.exe`.
+
+Первая сборка может занять несколько минут. Антивирус может временно
+замедлить запись файлов — это нормально.
+
+### 2.3. Что получилось
+
+```text
+dist\SalesPlanner\SalesPlanner.exe       — консольная версия, все подкоманды
+dist\SalesPlannerGUI\SalesPlannerGUI.exe — графическое окно без консоли
+```
+
+Это `onedir`-сборка: **`exe` работает только вместе со своей папкой `dist`**.
+Не копируйте `exe` отдельно на другой компьютер — перенесите всю папку
+`dist\SalesPlanner\` или `dist\SalesPlannerGUI\`.
+
+Внутри папок находятся DLL, библиотеки Python и каталог `_internal`. Если
+`_internal` отсутствует или повреждён, `.exe` не запустится.
+
+### 2.4. Чистая пересборка
+
+Если сборка ведёт себя странно, удалите артефакты и повторите:
+
+```cmd
+rmdir /s /q build
+rmdir /s /q dist
+build_windows.bat
+```
+
+Не удаляйте `data\`, если в ней есть нужные результаты. `build\` и `dist\`
+содержат только артефакты сборки.
+
+---
+
+## 3. Запуск готовой сборки
+
+### 3.1. GUI
+
+Двойной клик:
+
+```text
+dist\SalesPlannerGUI\SalesPlannerGUI.exe
+```
+
+Или из cmd:
+
+```cmd
+dist\SalesPlannerGUI\SalesPlannerGUI.exe
+```
+
+Кнопка «Обзор» сохраняет абсолютный путь к выбранному CSV/XLSX, поэтому файл
+может лежать в любой папке. Для XLSX при необходимости заполните поле
+«Лист XLSX»: имя листа или номер, где `1` — первый.
+
+### 3.2. CLI
+
+```cmd
+dist\SalesPlanner\SalesPlanner.exe --help
+dist\SalesPlanner\SalesPlanner.exe ingest --input C:\data\sales_fact.csv
+dist\SalesPlanner\SalesPlanner.exe ingest --input C:\data\sales.xlsx --sheet "Данные"
+dist\SalesPlanner\SalesPlanner.exe baseline --weeks 52 --exclude-promo
+dist\SalesPlanner\SalesPlanner.exe forecast --horizon 6w --level sku,client
+dist\SalesPlanner\SalesPlanner.exe validate --check hierarchy,sums
+dist\SalesPlanner\SalesPlanner.exe export --format xlsx --version v1
+dist\SalesPlanner\SalesPlanner.exe gui
+```
+
+Последняя команда откроет GUI из CLI-сборки; для обычного использования
+удобнее `SalesPlannerGUI.exe`.
+
+### 3.3. Коды возврата
+
+| Код | Значение |
+|---|---|
+| `0` | команда выполнена |
+| `1` | ошибка данных, файла, листа, версии, GUI или неподдерживаемое доменное значение |
+| `2` | ошибка аргументов `argparse`: неизвестная команда, отсутствует обязательный флаг, недопустимое `choices` |
+
+Проверка в cmd:
+
+```cmd
+dist\SalesPlanner\SalesPlanner.exe ingest --input C:\data\net.csv
+echo Exit code: %ERRORLEVEL%
+```
+
+---
+
+## 4. Где хранятся данные
+
+В собранном приложении изменяемые данные находятся вне папки `dist`:
+
+```text
+%LOCALAPPDATA%\SalesPlanner\data\
+    sales_fact.json
+    baseline.json
+    seasonal_indices.json
+    forecast_6w.json
+    forecast_3w.json
+    plan_3w.json
+    validation_report.json
+    versions\
+    exports\
+```
+
+Открыть папку из cmd:
+
+```cmd
+explorer "%LOCALAPPDATA%\SalesPlanner\data"
+```
+
+Если переменная `LOCALAPPDATA` недоступна, приложение использует
+`%USERPROFILE%\AppData\Local\SalesPlanner\data`.
+
+`configs\horizons.yaml` вшит в `.exe` и не копируется в `%LOCALAPPDATA%`.
+Чтобы изменить константы, правьте конфиг в исходниках и пересоберите приложение.
+
+Внешний входной файл читается только по указанному пути. Приложение не
+перезаписывает исходный CSV/XLSX; оно пишет только производные файлы в
+`%LOCALAPPDATA%\SalesPlanner\data`.
+
+---
+
+## 5. Ярлык на рабочем столе
+
+1. Откройте `dist\SalesPlannerGUI\`.
+2. Правый клик по `SalesPlannerGUI.exe` → `Отправить` → `Рабочий стол (создать ярлык)`.
+3. У ярлыка проверьте «Рабочая папка»:
+   `C:\Users\<Вас>\sales_planner\dist\SalesPlannerGUI`.
+4. Для CLI-ярлыка используйте `dist\SalesPlanner\SalesPlanner.exe` и такую же
+   рабочую папку.
+
+Не меняйте путь к `exe`: в `onedir` рядом должны остаться DLL и каталог
+`_internal`. Если ярлык ссылается на перемещённый или удалённый `exe`, Windows
+покажет ошибку поиска файла.
+
+---
+
+## 6. Проверка сборки
+
+После сборки проверьте не только тесты исходников, но и оба `.exe`.
+
+### 6.1. CLI
+
+```cmd
+dist\SalesPlanner\SalesPlanner.exe --help
+dist\SalesPlanner\SalesPlanner.exe ingest --input C:\data\sales_fact.csv
+dist\SalesPlanner\SalesPlanner.exe baseline --weeks 52 --exclude-promo
+dist\SalesPlanner\SalesPlanner.exe forecast --horizon 6w --level sku,client
+dist\SalesPlanner\SalesPlanner.exe disaggregate --from 6w --to 3w
+dist\SalesPlanner\SalesPlanner.exe validate --check hierarchy,sums
+dist\SalesPlanner\SalesPlanner.exe export --format xlsx --version v1
+```
+
+Если нужен тестовый файл, скопируйте фикстуру из исходников:
+
+```cmd
+mkdir C:\data
+copy tests\fixtures\sales_fact.csv C:\data\sales_fact.csv
+```
+
+### 6.2. GUI
+
+1. Запустите `SalesPlannerGUI.exe`.
+2. Выберите CSV или XLSX через «Обзор».
+3. При необходимости укажите лист XLSX.
+4. Нажмите «Полный цикл».
+5. Убедитесь, что в логе появились все этапы и нет диалога ошибки.
+6. Откройте `%LOCALAPPDATA%\SalesPlanner\data` и проверьте файлы результатов.
+7. Откройте `exports\v1.xlsx` в Excel.
+
+### 6.3. Что должно сохраниться
+
+- данные остаются после закрытия и повторного запуска;
+- новая версия прогноза получает следующий `vN`;
+- экспорт открывается в Excel;
+- входной CSV/XLSX не изменяется;
+- повторный запуск не требует повторной установки зависимостей.
+
+---
+
+## 7. Обновление, резервные копии и сброс
+
+### 7.1. Обновление приложения
+
+1. Закройте GUI и все CLI-процессы.
+2. Соберите новую версию в исходниках:
+
+   ```cmd
+   build_windows.bat
+   ```
+
+3. Замените папки `dist\SalesPlanner\` и `dist\SalesPlannerGUI\` целиком.
+4. Не удаляйте `%LOCALAPPDATA%\SalesPlanner\data`: там лежат ваши результаты.
+5. Запустите оба `.exe` и проверьте `--help` и «Полный цикл».
+
+Обновление `exe` не переносит данные автоматически: они уже лежат в
+`%LOCALAPPDATA%` и сохраняются между сборками.
+
+### 7.2. Резервная копия результатов
+
+Закройте приложение и скопируйте папку данных:
+
+```cmd
+xcopy "%LOCALAPPDATA%\SalesPlanner\data" "D:\backup\SalesPlanner_data" /E /I /Y
+```
+
+Для восстановления скопируйте содержимое обратно в
+`%LOCALAPPDATA%\SalesPlanner\data`, не меняя структуру подпапок `versions\`
+и `exports\`.
+
+Автоматических резервных копий нет. Перед экспериментами с версиями и
+экспортами делайте копию вручную.
+
+### 7.3. Полный сброс результатов
+
+```cmd
+rmdir /s /q "%LOCALAPPDATA%\SalesPlanner"
+```
+
+Делайте это только если результаты больше не нужны. Команда удаляет факт,
+базовую линию, версии, отчёты и экспорты. Исходные CSV/XLSX в других папках
+не затрагиваются.
+
+Чтобы удалить само приложение, удалите папки `dist\SalesPlanner\` и
+`dist\SalesPlannerGUI\` (или весь `dist\`). Отдельного установщика и записи
+в реестре нет.
+
+---
+
+## 8. Тесты на Windows
+
+Тесты проверяют исходники, а не собранный `.exe`:
+
+```cmd
+cd /d C:\Users\<Вас>\sales_planner
+py -3 -m unittest discover -s tests -v
+```
+
+Ожидаемо:
+
+```text
+Ran 68 tests ... OK
+```
+
+Тесты покрывают чтение CSV/XLSX, кодировки, разделители, выбор листа,
+нормализацию заголовков, полный цикл, GUI, ML-признаки, rolling-origin,
+аудит утечек, обучение, оценку и прогноз, а также коды ошибок. Сборку проверяйте
+отдельно запуском обоих `.exe`, как описано в разделе 6.
+
+---
+
+## 9. Частые проблемы
+
+| Симптом | Что сделать |
+|---|---|
+| `py is not recognized` | Переустановите Python с python.org с флагом `Add Python to PATH` или вызовите Python полным путём |
+| `No module named pandas` | `py -3 -m pip install -r requirements.txt` |
+| `No module named openpyxl` | `py -3 -m pip install openpyxl` |
+| `No module named lightgbm` | `py -3 -m pip install lightgbm` |
+| `scikit-learn is required` | Используйте обновлённый `ml/`; sklearn не требуется |
+| `Дата среза позже последней даты данных` | Укажите `--as-of` не позже максимума в файле |
+| `No module named tkinter` | Переустановите Python с python.org, не Microsoft Store-сборку |
+| `Входной файл не найден` | Передайте абсолютный путь: `C:\data\sales_fact.csv`; проверьте регистр и расширение |
+| `Входной файл пуст` | Файл имеет размер 0 байт; сохраните данные заново |
+| `Отсутствуют обязательные колонки` | Проверьте шапку в первой строке нужного листа; разделитель CSV определяется автоматически, но названия колонок должны совпадать с контрактом или поддерживаемым алиасом. `Доля возврата` необязательна |
+| `похоже, файл не разделён` | Проверьте разделитель CSV и строку заголовков; возможно, выбран не тот лист XLSX |
+| `Параметр sheet применим только к XLSX` | Уберите `--sheet` для CSV |
+| `не удалось определить кодировку CSV` | Пересохраните файл в UTF-8 или Windows-1251 |
+| `Лист не найден` | Укажите имя или номер листа из сообщения: `--sheet "Данные"` или `--sheet 1` |
+| `.xls` не читается | Пересохраните книгу как `.xlsx` или `.xlsm` |
+| `Некорректные числовые значения метрики` | Проверьте `Отгружено шт` или `Сумма без НДС`; пустые значения и `-` допустимы, текст — нет |
+| `Некорректные даты во входных данных` | Используйте `ГГГГ-ММ-ДД` или `ДД.ММ.ГГГГ` |
+| `Неподдерживаемый горизонт` | Используйте `3w` или `6w` |
+| `Неизвестные проверки` | Используйте `hierarchy`, `sums`, `duplicates`, `continuity`, `nonnegative` |
+| GUI не открывается | Запустите из обычного пользовательского сеанса Windows, не из service/сессии без рабочего стола; проверьте Tkinter |
+| `_internal` не найден | Не копируйте `.exe` отдельно; переносите всю папку `dist\SalesPlannerGUI\` |
+| SmartScreen предупреждает о `.exe` | Файл собран локально и не подписан; проверьте путь и запускайте только свою сборку |
+| Сборка падает | Убедитесь, что cmd открыт в корне проекта, есть интернет и запущен `build_windows.bat`; при необходимости удалите `build\` и `dist\` |
+| Изменения конфига не видны в `.exe` | Конфиг вшит в сборку — пересоберите `build_windows.bat` |
+| `Access is denied` при записи | Не используйте `C:\Program Files`; запускайте из пользовательской папки и проверьте антивирус |
+| Долгий путь не открывается | Сократите путь к CSV/XLSX или перенесите файл в `C:\data` |
+| Код `1` вместо `0` | Смотрите текст `Ошибка данных:` в stderr; это ошибка файла/данных/GUI, а не синтаксиса команд |
+| Код `2` | Ошибка аргументов: проверьте `--help`, обязательные флаги и допустимые значения |
+
+---
+
+## 10. Ограничения и безопасность
+
+- Сборка `.exe` невозможна из WSL/Linux.
+- `onedir`-пакет нельзя урезать до одного `exe`.
+- Runtime не использует сеть и платные API.
+- Конфиг вшит в пакет; для изменения констант нужна пересборка.
+- Приложение не принимает финансовых решений: результат — информационная
+  поддержка планирования.
+- Данные продаж могут быть коммерчески чувствительными. Не публикуйте
+  `%LOCALAPPDATA%\SalesPlanner\data` и папку `dist\` без необходимости.
+- Автоматических резервных копий нет; копируйте данные вручную.
+- Тесты исходников не заменяют проверку собранных `.exe`.

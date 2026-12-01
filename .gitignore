@@ -1,0 +1,17 @@
+# ignore generated data and caches
+data/*.json
+data/*.csv
+data/*.xlsx
+data/*.parquet
+data/versions/
+data/exports/
+data/features/
+data/models/
+data/evaluations/
+data/forecasts/
+data/audits/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/

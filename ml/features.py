@@ -1,0 +1,672 @@
+from __future__ import annotations
+
+"""Point-in-time признаки для прогноза отгрузок.
+
+Все временные признаки строятся только по данным до даты прогноза. Целевая
+переменная — валовая отгрузка; возвраты и недогрузы не вычитаются.
+"""
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from storage import (
+    datetime_series,
+    load_config,
+    load_yaml_config,
+    numeric_series,
+    read_fact,
+    write_json_atomic,
+    write_parquet_atomic,
+)
+
+ENTITY_KEYS = ("Клиент", "Номенклатура", "Адрес доставки")
+DATE = "Дата"
+TARGET = "y"
+
+
+def parse_as_of(value: object) -> pd.Timestamp:
+    """Приводит дату среза к нормализованному Timestamp без timezone."""
+    timestamp = pd.Timestamp(value)
+    if timestamp.tzinfo is not None:
+        timestamp = timestamp.tz_localize(None)
+    return timestamp.normalize()
+
+
+def resolve_metric_column(metric: str, model_config: dict[str, Any]) -> str:
+    """Возвращает каноническую колонку выбранной метрики."""
+    columns = model_config.get("metric_columns", {})
+    if metric not in columns:
+        raise ValueError(f"Неизвестная метрика ML: {metric}")
+    return str(columns[metric])
+
+
+def read_ml_fact(
+    input_path: str,
+    horizons: dict[str, Any],
+    model_config: dict[str, Any],
+    metric: str | None = None,
+) -> pd.DataFrame:
+    """Читает CSV/XLSX/Parquet и приводит дату и целевую колонку к типам."""
+    frame = read_fact(input_path, horizons)
+    date_column = horizons["columns"]["date"]
+    target = resolve_metric_column(
+        metric or str(model_config.get("data", {}).get("metric", "units")), model_config
+    )
+    if date_column not in frame.columns or target not in frame.columns:
+        missing = [name for name in (date_column, target) if name not in frame.columns]
+        raise ValueError(f"Для ML отсутствуют колонки: {', '.join(missing)}")
+    frame[date_column] = datetime_series(frame[date_column])
+    frame = frame[frame[date_column].notna()].copy()
+    frame[target] = numeric_series(frame[target]).fillna(0.0)
+    if frame.empty:
+        raise ValueError("После разбора дат не осталось строк для ML")
+    return frame
+
+
+def _column(horizons: dict[str, Any], key: str) -> str:
+    """Возвращает каноническую колонку из конфигурации горизонтов."""
+    columns = horizons.get("columns", {})
+    if key not in columns:
+        raise ValueError(f"В horizons.yaml нет колонки: {key}")
+    return str(columns[key])
+
+
+def _nonempty_text(values: pd.Series) -> pd.Series:
+    """Возвращает булеву маску непустых текстовых значений."""
+    text = values.astype("string").str.strip()
+    return text.notna() & text.ne("") & text.str.lower().ne("nan")
+
+
+def _grouped_shift(frame: pd.DataFrame, keys: list[str], column: str, periods: int) -> pd.Series:
+    """Сдвигает колонку внутри группы по календарным строкам панели."""
+    return frame.groupby(keys, sort=False, dropna=False)[column].shift(periods)
+
+
+def _grouped_rolling(
+    frame: pd.DataFrame,
+    keys: list[str],
+    column: str,
+    window: int,
+    how: str,
+) -> pd.Series:
+    """Считает rolling-статистику строго по прошлым строкам группы."""
+    shifted = _grouped_shift(frame, keys, column, 1)
+    helper = frame[keys].copy()
+    helper["_value"] = shifted
+    rolling = helper.groupby(keys, sort=False, dropna=False)["_value"].rolling(
+        window, min_periods=max(2, window // 2)
+    )
+    if how == "mean":
+        result = rolling.mean()
+    elif how == "median":
+        result = rolling.median()
+    elif how == "std":
+        result = rolling.std()
+    else:
+        raise ValueError(f"Неизвестная rolling-статистика: {how}")
+    result.index = result.index.droplevel(list(range(len(keys))))
+    return result.reindex(frame.index)
+
+
+def prepare_panel(
+    frame: pd.DataFrame,
+    horizons: dict[str, Any],
+    model_config: dict[str, Any],
+    metric: str,
+    as_of: object,
+) -> pd.DataFrame:
+    """Агрегирует факт до дневной панели и заполняет пропущенные дни нулями."""
+    cutoff = parse_as_of(as_of)
+    date_column = _column(horizons, "date")
+    if date_column in frame.columns:
+        known = pd.to_datetime(frame[date_column], errors="coerce").dropna()
+        if not known.empty and cutoff > known.max().normalize():
+            raise ValueError(
+                f"Дата среза {cutoff.date()} позже последней даты данных "
+                f"{known.max().normalize().date()}"
+            )
+    target_column = resolve_metric_column(metric, model_config)
+    qty_column = _column(horizons, "qty")
+    kg_column = _column(horizons, "kg")
+    amount_column = _column(horizons, "amount_no_vat")
+    promo_column = _column(horizons, "promo_operation")
+    promo_type_column = _column(horizons, "promo_type")
+    promo_article_column = _column(horizons, "promo_article")
+    dimensions = [
+        _column(horizons, "super_category"),
+        _column(horizons, "category"),
+        _column(horizons, "group"),
+        _column(horizons, "brand"),
+        _column(horizons, "channel"),
+        _column(horizons, "store_format"),
+        _column(horizons, "region"),
+    ]
+    required = [*ENTITY_KEYS, date_column, target_column, qty_column, amount_column]
+    absent = [name for name in required if name not in frame.columns]
+    if absent:
+        raise ValueError(f"Для панели отсутствуют колонки: {', '.join(absent)}")
+
+    work = frame.copy()
+    work[date_column] = datetime_series(work[date_column])
+    work = work[work[date_column].notna()].copy()
+    work[target_column] = numeric_series(work[target_column]).fillna(0.0)
+    work[qty_column] = numeric_series(work[qty_column]).fillna(0.0)
+    work[amount_column] = numeric_series(work[amount_column]).fillna(0.0)
+    work["_target_value"] = work[target_column]
+    work["_qty_value"] = work[qty_column]
+    work["_kg_value"] = (
+        numeric_series(work[kg_column]).fillna(0.0)
+        if kg_column in work
+        else 0.0
+    )
+    work["_amount_value"] = work[amount_column]
+    work["_is_promo"] = _nonempty_text(work[promo_column]) if promo_column in work else False
+    work["_promo_type"] = (
+        work[promo_type_column].astype("string").fillna("none") if promo_type_column in work else "none"
+    )
+    work["_promo_article"] = (
+        work[promo_article_column].astype("string").fillna("none")
+        if promo_article_column in work
+        else "none"
+    )
+    for dim in dimensions:
+        if dim in work:
+            work[dim] = work[dim].astype("string").fillna("не указано")
+        else:
+            work[dim] = "не указано"
+
+    post_hoc = model_config.get("features", {}).get("post_hoc", {})
+    shelf_life = post_hoc.get("shelf_life")
+    return_amount = post_hoc.get("return_amount")
+    shortfall = post_hoc.get("shortfall_qty")
+    extras: list[str] = []
+    for name in (shelf_life, return_amount, shortfall):
+        if name and name in work.columns:
+            work[name] = numeric_series(work[name]).fillna(0.0)
+            extras.append(str(name))
+
+    aggregations: dict[str, str] = {
+        "_target_value": "sum",
+        "_qty_value": "sum",
+        "_kg_value": "sum",
+        "_amount_value": "sum",
+        "_is_promo": "max",
+        "_promo_type": "first",
+        "_promo_article": "first",
+    }
+    for dim in dimensions:
+        aggregations[dim] = "first"
+    if shelf_life and shelf_life in work:
+        aggregations[str(shelf_life)] = "mean"
+    if return_amount and return_amount in work:
+        aggregations[str(return_amount)] = "sum"
+    if shortfall and shortfall in work:
+        aggregations[str(shortfall)] = "sum"
+
+    work = work.dropna(subset=[*ENTITY_KEYS, date_column])
+    grouped = (
+        work.groupby([*ENTITY_KEYS, date_column], sort=False, dropna=False)
+        .agg(aggregations)
+        .reset_index()
+        .rename(
+            columns={
+                "_target_value": TARGET,
+                "_qty_value": "qty",
+                "_kg_value": "kg",
+                "_amount_value": "amount_no_vat",
+            }
+        )
+    )
+    grouped["unit_price"] = (
+        grouped["amount_no_vat"].divide(grouped["qty"].where(grouped["qty"] > 0))
+    )
+    grouped["is_promo"] = grouped["_is_promo"].fillna(False).astype(int)
+    grouped["promo_type"] = grouped["_promo_type"].fillna("none").astype(str)
+    grouped["promo_article"] = grouped["_promo_article"].fillna("none").astype(str)
+    grouped = grouped.drop(columns=["_is_promo", "_promo_type", "_promo_article"])
+    if shelf_life and shelf_life in grouped:
+        grouped = grouped.rename(columns={str(shelf_life): "shelf_life"})
+    if return_amount and return_amount in grouped:
+        grouped = grouped.rename(columns={str(return_amount): "return_amount"})
+    if shortfall and shortfall in grouped:
+        grouped = grouped.rename(columns={str(shortfall): "shortfall_qty"})
+
+    first_dates = grouped.groupby(list(ENTITY_KEYS), dropna=False)[date_column].min().reset_index()
+    first_dates = first_dates.rename(columns={date_column: "_first_date"})
+    entities = grouped[list(ENTITY_KEYS)].drop_duplicates()
+    calendar = pd.DataFrame({date_column: pd.date_range(grouped[date_column].min(), cutoff)})
+    grid = entities.merge(calendar, how="cross").merge(first_dates, on=list(ENTITY_KEYS))
+    grid = grid[grid[date_column] >= grid["_first_date"]].drop(columns=["_first_date"])
+    panel = grid.merge(grouped, on=[*ENTITY_KEYS, date_column], how="left")
+    panel = panel.sort_values([*ENTITY_KEYS, date_column]).reset_index(drop=True)
+
+    keep_forward = [*dimensions, "unit_price", "shelf_life", "return_amount", "shortfall_qty"]
+    for name in keep_forward:
+        if name in panel:
+            panel[name] = panel.groupby(list(ENTITY_KEYS), sort=False, dropna=False)[name].ffill()
+    panel[TARGET] = panel[TARGET].fillna(0.0)
+    panel["is_promo"] = panel["is_promo"].fillna(0).astype(int)
+    panel["promo_type"] = panel["promo_type"].fillna("none").astype(str)
+    panel["promo_article"] = panel["promo_article"].fillna("none").astype(str)
+    for name in ("qty", "kg", "amount_no_vat", "shelf_life", "return_amount", "shortfall_qty"):
+        if name in panel:
+            panel[name] = panel[name].fillna(0.0)
+    panel["unit_price"] = panel["unit_price"].fillna(0.0)
+    panel["censored"] = panel[date_column] > (
+        cutoff - pd.Timedelta(days=int(model_config["target"].get("censoring_days", 7)))
+    )
+    return panel
+
+
+def limit_entities(
+    frame: pd.DataFrame,
+    model_config: dict[str, Any],
+    seed: int = 42,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Ограничивает панель по числу сущностей до оценки размера сетки.
+
+    Сэмплирование выполняется по сущностям, а не по строкам, чтобы не разрывать
+    временные ряды. При срабатывании результат помечается как иллюстративный.
+    """
+    max_rows = int(model_config.get("data", {}).get("max_rows_in_memory", 2_000_000))
+    if max_rows <= 0 or DATE not in frame.columns:
+        return frame, {"fraction": 1.0, "illustrative": False}
+    dates = pd.to_datetime(frame[DATE], errors="coerce").dropna()
+    if dates.empty:
+        return frame, {"fraction": 1.0, "illustrative": False}
+    entities = frame[list(ENTITY_KEYS)].drop_duplicates()
+    days = int((dates.max().normalize() - dates.min().normalize()).days) + 1
+    estimated = len(entities) * max(days, 1)
+    if estimated <= max_rows or len(entities) <= 1:
+        return frame, {
+            "fraction": 1.0,
+            "illustrative": False,
+            "estimated_panel_rows": int(estimated),
+        }
+    fraction = max(0.01, min(1.0, max_rows / estimated))
+    by = next(
+        (name for name in ("Категория", "Группа", "Супер Категория") if name in frame.columns),
+        None,
+    )
+    selected_entities = entities.copy()
+    if by:
+        selected_entities = frame[[*ENTITY_KEYS, by]].drop_duplicates(
+            subset=list(ENTITY_KEYS)
+        )
+    rng = np.random.default_rng(seed)
+    parts: list[pd.DataFrame] = []
+    if by:
+        groups = selected_entities.groupby(by, sort=False, dropna=False)
+    else:
+        groups = [(None, selected_entities)]
+    for _, group in groups:
+        take = max(1, int(round(len(group) * fraction)))
+        state = int(rng.integers(0, 1_000_000))
+        parts.append(group.sample(n=min(take, len(group)), random_state=state))
+    chosen = pd.concat(parts, ignore_index=True)[list(ENTITY_KEYS)].drop_duplicates()
+    sampled = frame.merge(chosen, on=list(ENTITY_KEYS), how="inner")
+    return sampled, {
+        "fraction": fraction,
+        "illustrative": True,
+        "estimated_panel_rows": int(estimated),
+        "entities_before": int(len(entities)),
+        "entities_after": int(len(chosen)),
+        "stratify_by": by or "без стратификации",
+    }
+
+
+def _calendar_features(frame: pd.DataFrame, date_column: str, country: str) -> None:
+    """Добавляет календарные признаки и праздники РФ."""
+    dates = frame[date_column]
+    frame["dayofweek"] = dates.dt.day_of_week.astype("int16")
+    frame["weekofyear"] = dates.dt.isocalendar().week.astype("int16")
+    frame["month"] = dates.dt.month.astype("int8")
+    frame["day"] = dates.dt.day.astype("int8")
+    frame["is_weekend"] = dates.dt.day_of_week.ge(5).astype("int8")
+    try:
+        import holidays
+    except ImportError as exc:
+        raise ValueError("Для календарных признаков требуется пакет holidays") from exc
+    years = sorted({int(year) for year in dates.dt.year.dropna().unique()})
+    holiday_dates = holidays.country_holidays(country, years=years)
+    frame["is_holiday"] = dates.dt.normalize().isin(holiday_dates).astype("int8")
+
+
+def _registry_entry(
+    feature: str,
+    source: str,
+    max_lag_days: int,
+    risk: str,
+    available_at: str,
+    scope: str = "temporal",
+    window_days: int | None = None,
+) -> dict[str, Any]:
+    """Формирует JSON-совместимую запись реестра признака."""
+    return {
+        "feature": feature,
+        "source": source,
+        "max_source_lag_days": max_lag_days,
+        "risk": risk,
+        "available_at": available_at,
+        "scope": scope,
+        "window_days": window_days,
+    }
+
+
+def build_features(
+    panel: pd.DataFrame,
+    horizons: dict[str, Any],
+    model_config: dict[str, Any],
+    metric: str,
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """Строит point-in-time признаки и реестр их доступности."""
+    date_column = _column(horizons, "date")
+    target_column = resolve_metric_column(metric, model_config)
+    config = model_config.get("features", {})
+    slugs = list(config.get("lags", [7, 14, 21, 28, 35, 42]))
+    windows = list(config.get("rolling_windows", [7, 14, 28, 56]))
+    keys = list(ENTITY_KEYS)
+    frame = panel.sort_values([*keys, date_column]).reset_index(drop=True).copy()
+    registry: list[dict[str, Any]] = []
+
+    for lag in slugs:
+        name = f"lag_{lag}"
+        frame[name] = _grouped_shift(frame, keys, TARGET, int(lag))
+        registry.append(_registry_entry(name, target_column, int(lag), "low", "before_prediction"))
+
+    for window in windows:
+        for how in ("mean", "median", "std"):
+            name = f"roll_{how}_{window}"
+            frame[name] = _grouped_rolling(frame, keys, TARGET, int(window), how)
+            registry.append(
+                _registry_entry(
+                    name,
+                    target_column,
+                    int(window),
+                    "low",
+                    "before_prediction",
+                    window_days=int(window),
+                )
+            )
+
+    if config.get("calendar", True):
+        _calendar_features(frame, date_column, str(config.get("holidays_country", "RU")))
+        for name, source in (
+            ("dayofweek", "calendar"),
+            ("weekofyear", "calendar"),
+            ("month", "calendar"),
+            ("day", "calendar"),
+            ("is_weekend", "calendar"),
+            ("is_holiday", "calendar"),
+        ):
+            registry.append(_registry_entry(name, source, 0, "none", "known_in_advance"))
+
+    promo_config = config.get("promo", {})
+    if promo_config.get("enabled", True):
+        if "is_promo" in frame:
+            registry.append(
+                _registry_entry(
+                    "is_promo",
+                    "promo",
+                    0,
+                    "medium",
+                    "planning_assumption",
+                    scope="same_row",
+                )
+            )
+        frame["promo_type"] = frame.get("promo_type", "none").astype("string").fillna("none")
+        frame["promo_article"] = frame.get("promo_article", "none").astype("string").fillna("none")
+        for name in ("promo_type", "promo_article"):
+            registry.append(
+                _registry_entry(name, "promo", 0, "medium", "planning_assumption", scope="same_row")
+            )
+
+    post_hoc = config.get("post_hoc", {})
+    post_hoc_columns = {
+        "posthoc_shelf_life": ("shelf_life", "medium"),
+        "posthoc_return_amount": ("return_amount", "high"),
+        "posthoc_shortfall": ("shortfall_qty", "high"),
+    }
+    for feature, (source_column, risk) in post_hoc_columns.items():
+        if source_column in frame and post_hoc.get("enabled", True):
+            frame[feature] = _grouped_shift(frame, keys, source_column, 1)
+            registry.append(
+                _registry_entry(
+                    feature,
+                    str(post_hoc.get(source_column, source_column)),
+                    1,
+                    risk,
+                    "observed_after_shipment",
+                    scope="post_hoc",
+                )
+            )
+    if (
+        post_hoc.get("unit_price", True)
+        and "unit_price" in frame
+        and target_column != _column(horizons, "amount_no_vat")
+    ):
+        frame["posthoc_unit_price"] = _grouped_shift(frame, keys, "unit_price", 1)
+        registry.append(
+            _registry_entry(
+                "posthoc_unit_price",
+                "Сумма без НДС / Отгружено шт",
+                1,
+                "medium",
+                "observed_after_shipment",
+                scope="post_hoc",
+            )
+        )
+
+    for level in config.get("hierarchy_levels", []):
+        if level not in frame:
+            continue
+        aggregate = (
+            frame.groupby([level, date_column], sort=False, dropna=False)[TARGET]
+            .sum()
+            .reset_index()
+            .sort_values([level, date_column])
+        )
+        feature = f"hier_mean_28_{level}"
+        aggregate[feature] = _grouped_rolling(aggregate, [level], TARGET, 28, "mean")
+        frame = frame.merge(aggregate[[level, date_column, feature]], on=[level, date_column], how="left")
+        registry.append(
+            _registry_entry(feature, target_column, 1, "medium", "before_prediction", window_days=28)
+        )
+
+    return frame, registry
+
+
+def feature_columns(
+    frame: pd.DataFrame,
+    registry: list[dict[str, Any]],
+) -> list[str]:
+    """Возвращает признаки в устойчивом порядке реестра."""
+    return [item["feature"] for item in registry if item["feature"] in frame.columns]
+
+
+def categorical_columns(registry: list[dict[str, Any]]) -> list[str]:
+    """Возвращает категориальные признаки."""
+    allowed = {"promo_type", "promo_article"}
+    return [item["feature"] for item in registry if item["feature"] in allowed]
+
+
+def prepare_training_data(
+    frame: pd.DataFrame,
+    horizons: dict[str, Any],
+    model_config: dict[str, Any],
+    metric: str,
+    as_of: object,
+) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str], list[str]]:
+    """Готовит обучающую таблицу, реестр и списки признаков."""
+    panel = prepare_panel(frame, horizons, model_config, metric, as_of)
+    features, registry = build_features(panel, horizons, model_config, metric)
+    date_column = _column(horizons, "date")
+    cutoff = parse_as_of(as_of) - pd.Timedelta(
+        days=int(model_config["target"].get("censoring_days", 7))
+    )
+    lags = list(model_config.get("features", {}).get("lags", [7]))
+    minimal_lag = max(int(lag) for lag in lags) if lags else 1
+    ready_column = f"lag_{minimal_lag}"
+    training = features[features[date_column] <= cutoff].copy()
+    if ready_column in training:
+        training = training[training[ready_column].notna()].copy()
+    training = training[training[TARGET].notna()].reset_index(drop=True)
+    columns = feature_columns(training, registry)
+    categorical = categorical_columns(registry)
+    return training, registry, columns, categorical
+
+
+def make_feature_matrix(
+    frame: pd.DataFrame,
+    columns: list[str],
+    categorical: list[str],
+    categories: dict[str, list[str]] | None = None,
+) -> pd.DataFrame:
+    """Формирует матрицу признаков без масштабирования и target encoding."""
+    matrix = pd.DataFrame(index=frame.index)
+    for name in columns:
+        if name not in frame:
+            matrix[name] = pd.NA
+            continue
+        if name in categorical:
+            values = frame[name].astype("string").fillna("не указано").astype(str)
+            known = categories.get(name) if categories else None
+            levels = sorted(set(known or values.unique()) | {"не указано"})
+            if known:
+                values = values.where(values.isin(levels), "не указано")
+            matrix[name] = pd.Categorical(values, categories=levels)
+        else:
+            matrix[name] = pd.to_numeric(frame[name], errors="coerce")
+    return matrix
+
+
+def category_levels(
+    frame: pd.DataFrame,
+    categorical: list[str],
+) -> dict[str, list[str]]:
+    """Фиксирует уровни категорий для воспроизводимого инференса."""
+    return {
+        name: sorted(
+            set(frame[name].astype("string").fillna("не указано").astype(str).unique())
+            | {"не указано"}
+        )
+        for name in categorical
+        if name in frame
+    }
+
+
+def extend_future_panel(
+    panel: pd.DataFrame,
+    as_of: object,
+    days: int,
+    horizons: dict[str, Any],
+    model_config: dict[str, Any],
+) -> pd.DataFrame:
+    """Добавляет будущие дни с неизвестной целью для рекурсивного прогноза."""
+    date_column = _column(horizons, "date")
+    cutoff = parse_as_of(as_of)
+    last = (
+        panel.sort_values([*ENTITY_KEYS, date_column])
+        .groupby(list(ENTITY_KEYS), sort=False, dropna=False)
+        .tail(1)
+        .copy()
+    )
+    future_dates = pd.date_range(cutoff + pd.Timedelta(days=1), periods=days, freq="D")
+    chunks: list[pd.DataFrame] = []
+    for future_date in future_dates:
+        chunk = last.copy()
+        chunk[date_column] = future_date
+        chunk[TARGET] = pd.NA
+        chunk["is_promo"] = int(
+            model_config.get("features", {}).get("promo", {}).get("future_fill", 0)
+        )
+        chunk["promo_type"] = "none"
+        chunk["promo_article"] = "none"
+        chunk["censored"] = False
+        chunks.append(chunk)
+    future = pd.concat(chunks, ignore_index=True)
+    return pd.concat([panel, future], ignore_index=True, sort=False)
+
+
+def feature_dataset_run(
+    config_path: str = "configs/model.yaml",
+    input_path: str | None = None,
+    as_of: str | None = None,
+    metric: str | None = None,
+) -> dict[str, Any]:
+    """Строит и сохраняет point-in-time обучающий набор признаков."""
+    horizons = load_config()
+    config = load_yaml_config(
+        config_path,
+        required=("data", "paths", "target", "features"),
+    )
+    chosen_metric = metric or str(config["data"].get("metric", "units"))
+    source = input_path or str(config["data"].get("input", config["paths"]["input"]))
+    frame = read_ml_fact(source, horizons, config, chosen_metric)
+    frame, sampling = limit_entities(frame, config, int(config.get("model", {}).get("seed", 42)))
+    requested = as_of or config["data"].get("as_of")
+    cutoff = (
+        parse_as_of(requested)
+        if requested
+        else frame[DATE].max().normalize()
+    )
+    training, registry, columns, categorical = prepare_training_data(
+        frame, horizons, config, chosen_metric, cutoff
+    )
+    features_dir = str(config["paths"]["features"])
+    write_parquet_atomic(f"{features_dir}/features.parquet", training)
+    write_json_atomic(
+        f"{features_dir}/feature_registry.json",
+        {
+            "as_of": cutoff.strftime("%Y-%m-%d"),
+            "metric": chosen_metric,
+            "source": source,
+            "features": registry,
+            "feature_columns": columns,
+            "categorical": categorical,
+        },
+    )
+    posthoc = [
+        item["feature"]
+        for item in registry
+        if item.get("scope") == "post_hoc" and item["feature"] in columns
+    ]
+    warnings = []
+    if sampling.get("illustrative"):
+        warnings.append(
+            "Панель ограничена стратифицированной выборкой [ИЛЛЮСТРАТИВНО]: "
+            f"{sampling['entities_after']} из {sampling['entities_before']} сущностей"
+        )
+    if posthoc:
+        warnings.append(
+            "Post-hoc признаки требуют аудита: " + ", ".join(posthoc)
+        )
+    metadata = {
+        "as_of": cutoff.strftime("%Y-%m-%d"),
+        "metric": chosen_metric,
+        "rows": int(len(training)),
+        "features": len(columns),
+        "categorical": categorical,
+        "post_hoc": posthoc,
+        "sampling": sampling,
+        "warnings": warnings,
+        "output": f"{features_dir}/features.parquet",
+    }
+    write_json_atomic(f"{features_dir}/metadata.json", metadata)
+    rows = [
+        {
+            "as_of": metadata["as_of"],
+            "метрика": chosen_metric,
+            "строк": metadata["rows"],
+            "признаков": metadata["features"],
+            "файл": metadata["output"],
+        }
+    ]
+    return {
+        "title": "ML-признаки",
+        "rows": rows,
+        "warnings": warnings,
+        "metadata": metadata,
+    }
