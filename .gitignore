@@ -10,6 +10,15 @@ data/models/
 data/evaluations/
 data/forecasts/
 data/audits/
+data/manifests/
+data/registry.sqlite
+data/registry.sqlite-wal
+data/registry.sqlite-shm
+data/flow_cache/
+data/reports/
+data/prefect/
+data/dashboard.json
+data/dashboard.md
 __pycache__/
 *.pyc
 .pytest_cache/

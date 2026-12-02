@@ -24,8 +24,9 @@
   `tempfile`, `os`, `unittest`, `tkinter` из стандартной библиотеки.
 - Runtime разрешает только бесплатные open-source пакеты из `requirements.txt`:
   `pandas`, `openpyxl`, `pyarrow`, `PyYAML`, `holidays`, `lightgbm`,
-  `statsmodels`. `pytest` — только тестовый инструмент. Другие пакеты
-  добавляются только правкой этого файла и `requirements.txt`.
+  `statsmodels`, `prefect`, `jinja2`, `plotly`, `streamlit`. `pytest` — только тестовый
+  инструмент. Другие пакеты добавляются только правкой этого файла и
+  `requirements.txt`.
 - `configs/horizons.yaml` остаётся JSON-совместимым YAML и читается
   `json.loads`; `configs/model.yaml` — обычный YAML, читается `yaml.safe_load`.
 - Промежуточные результаты — JSON и Parquet в `data/` для исходников и в
@@ -40,6 +41,9 @@
 - Runtime не использует сеть, открытые контуры, платные API, телеметрию,
   внешние model services и облачное хранилище. Установка open-source пакетов
   из PyPI разрешена только на этапе разработки/сборки.
+- Prefect используется только локально: SQLite в `data/prefect/`, без Prefect
+  Cloud, telemetry off. Flow `src/flow.py` по умолчанию запускается вручную;
+  cron — только через локальный deployment/worker.
 - Запрещены `eval`, `exec`, `pickle`, `subprocess(shell=True)`, обход
   лицензий и копирование чужого кода без совместимой лицензии.
 - Лицензии зависимостей фиксируются в `THIRD_PARTY_NOTICES.md`; при сборке
@@ -59,7 +63,13 @@
   различает ресурсы внутри bundle и каталог данных пользователя.
 - `validators.py` — проверки качества данных.
 - `baseline.py`, `seasonality.py`, `disaggregate.py` — расчётные модули.
-- `ml/features.py` — point-in-time признаки; `ml/splits.py` — rolling-origin;
+- `src/flow.py` — локальный Prefect 3 flow `ml_demo` (ingest → features →
+  lgbm → ets → audit → evaluate → forecast → reconcile → registry → report →
+  dashboard); `ets` идёт после LGBM, потому что использует его `run_id`;
+  `src/registry.py` — SQLite-реестр запусков и манифестов с хешами;
+  `src/report.py` и `src/templates/` — Markdown/HTML-отчёт с inline Plotly;
+  `src/dashboard.py` — локальная Streamlit-панель только для чтения;
+  `ml/features.py` — point-in-time признаки; `ml/splits.py` — rolling-origin;
   `ml/train.py` — обучение и подбор; `ml/evaluate.py` — метрики и срезы;
   `ml/predict.py` — инференс и иерархия; `ml/leakage_audit.py` — аудит утечек.
 - Все технические параметры (число недель, пороги, допуски, колонки,
@@ -93,12 +103,16 @@ python planner.py ml-train --config configs/model.yaml --seed 42
 python planner.py ml-evaluate --run-id <hash> --segments client,category,region --config configs/model.yaml
 python planner.py ml-predict --run-id <hash> --horizon 6w --level sku,client,delivery_point --config configs/model.yaml
 python planner.py ml-audit --run-id <hash> --check point-in-time,group-overlap,post-hoc --config configs/model.yaml
+python planner.py ml-export --run-id <hash> --horizon 6w
 ```
 
 `gui` открывает окно с полями параметров, кнопкой «Полный цикл», отдельными
 кнопками для каждой команды и блоком `ML` (`ML-признаки`, `ML-обучение`,
-`ML-аудит`, `ML-оценка`, `ML-прогноз`). ML-кнопки вызывают только оркестраторы
-`workflow.run_ml_*` и работают синхронно; ошибки дублируются в общий лог.
+`ML-аудит`, `ML-оценка`, `ML-прогноз`, `ML-экспорт`). ML-кнопки вызывают только
+оркестраторы `workflow.run_ml_*` и работают синхронно; ошибки дублируются в
+общий лог. `ml-export` формирует `data/exports/ml_<run_id>.xlsx`; лист
+`Прогноз fact` повторяет шапку `sales_fact.csv.csv`, а отсутствующие в ML-прогнозе
+колонки оставляет пустыми.
 Запуск без графического дисплея завершается кодом `1` с понятным сообщением,
 а не traceback.
 

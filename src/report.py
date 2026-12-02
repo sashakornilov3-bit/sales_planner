@@ -1,0 +1,1506 @@
+from __future__ import annotations
+
+"""Самодостаточный Markdown/HTML-отчёт по артефактам ML-запуска."""
+
+import argparse
+import math
+import platform
+import sys
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+import storage
+from src import dashboard_data, registry
+
+DEFAULT_CONFIG = "configs/model.yaml"
+DEFAULT_REPORTS = "data/reports"
+DEFAULT_DASHBOARD = "dashboard.html"
+UNVERIFIED = "[НЕ ПРОВЕРЕНО]"
+ILLUSTRATIVE = "[ИЛЛЮСТРАТИВНО]"
+METRIC_COLUMNS = {
+    "units": ("Отгружено шт", "Прогноз шт", "Нижняя граница 80%", "Верхняя граница 80%"),
+    "kg": ("Отгружено кг", "Прогноз кг", "Нижняя граница 80%", "Верхняя граница 80%"),
+    "amount": (
+        "Сумма без НДС",
+        "Прогноз сумма без НДС",
+        "Нижняя граница 80%",
+        "Верхняя граница 80%",
+    ),
+}
+TEMPLATE_ROOT = Path(storage.resource_root()) / "src" / "templates"
+
+
+def _utc_now() -> str:
+    """Возвращает текущее UTC-время в ISO 8601."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _read_json(relative: str | None) -> dict[str, Any] | None:
+    """Читает JSON-словарь или возвращает None, если файла нет."""
+    if not relative:
+        return None
+    try:
+        payload = storage.read_json(relative)
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _read_parquet(relative: str | None, columns: list[str] | None = None) -> pd.DataFrame | None:
+    """Читает Parquet-таблицу или возвращает None для отсутствующего файла."""
+    if not relative:
+        return None
+    try:
+        frame = storage.read_parquet(relative)
+    except (ValueError, KeyError):
+        return None
+    if columns:
+        absent = [name for name in columns if name not in frame.columns]
+        if absent:
+            return None
+        return frame.loc[:, columns]
+    return frame
+
+
+def _read_csv(relative: str | None) -> pd.DataFrame | None:
+    """Читает CSV-таблицу или возвращает None для отсутствующего файла."""
+    if not relative:
+        return None
+    try:
+        path = storage.resolve_writable(relative)
+        if not path.is_file():
+            return None
+        return pd.read_csv(path)
+    except (OSError, ValueError, pd.errors.EmptyDataError, pd.errors.ParserError):
+        return None
+
+
+def _finite(value: Any) -> float | None:
+    """Приводит значение к конечному float или None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _fmt(value: Any, digits: int = 3) -> str:
+    """Форматирует число; отсутствие значения помечает как непроверенное."""
+    number = _finite(value)
+    if number is None:
+        return UNVERIFIED
+    if digits == 0:
+        return f"{number:.0f}"
+    return f"{number:.{digits}f}"
+
+
+def _pct(value: Any) -> str:
+    """Форматирует долю в процентах."""
+    number = _finite(value)
+    return UNVERIFIED if number is None else f"{number:.1%}"
+
+
+def _sci(value: Any, digits: int = 3) -> str:
+    """Форматирует малое отклонение в научной нотации."""
+    number = _finite(value)
+    return UNVERIFIED if number is None else f"{number:.{digits}e}"
+
+
+def _tag(sampled: bool) -> str:
+    """Возвращает пометку иллюстративного значения."""
+    return ILLUSTRATIVE if sampled else ""
+
+
+def _resolve_run_id(run_id: str | None, paths: dict[str, Any]) -> str:
+    """Берёт явный run_id или последнюю обученную модель."""
+    if run_id:
+        return run_id
+    try:
+        latest = storage.read_json(str(paths["latest_model"]))
+    except ValueError as exc:
+        raise ValueError("Нет обученной модели: сначала выполните ml-train") from exc
+    value = latest.get("run_id") if isinstance(latest, dict) else None
+    if not value:
+        raise ValueError("В latest_model.json нет run_id")
+    return str(value)
+
+
+def _load_manifest(run_id: str, paths: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """Читает манифест запуска из реестра."""
+    relative = registry.manifest_relative(run_id, paths)
+    return _read_json(relative), relative
+
+
+def _sampling(metadata: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    """Объединяет сведения о сэмплировании из метаданных и параметров."""
+    value = metadata.get("sampling") or params.get("sampling") or {}
+    if not isinstance(value, dict):
+        value = {}
+    return {
+        "illustrative": bool(value.get("illustrative") or params.get("sampling_flag")),
+        "fraction": value.get("fraction"),
+        "entities_before": value.get("entities_before"),
+        "entities_after": value.get("entities_after"),
+    }
+
+
+def _hash_rows(
+    manifest: dict[str, Any] | None,
+    ingest: dict[str, Any] | None,
+) -> list[dict[str, str]]:
+    """Формирует паспортные хеши с честной пометкой отсутствующих данных."""
+    hashes = manifest.get("hashes", {}) if manifest else {}
+    ingest = ingest or {}
+    values = {
+        "src_sha256": hashes.get("src_sha256") or ingest.get("source_sha256"),
+        "cleaned_sha256": hashes.get("cleaned_sha256") or ingest.get("cleaned_sha256"),
+        "excluded_sha256": ingest.get("excluded_sha256"),
+        "config_sha256": hashes.get("config_sha256"),
+        "env_lock_sha256": hashes.get("env_lock_sha256"),
+        "code_git_hash": hashes.get("code_git_hash"),
+    }
+    return [
+        {"name": name, "value": str(value) if value else UNVERIFIED}
+        for name, value in values.items()
+    ]
+
+
+def _environment_rows(manifest: dict[str, Any] | None, relative: str) -> list[dict[str, str]]:
+    """Формирует сведения об окружении и манифесте."""
+    if manifest:
+        packages = manifest.get("pip_freeze", [])
+        values = {
+            "Python": manifest.get("python") or UNVERIFIED,
+            "Платформа": manifest.get("platform") or UNVERIFIED,
+            "Пакетов в pip freeze": str(len(packages)) if packages else UNVERIFIED,
+            "Манифест": relative,
+            "Приёмка в реестре": manifest.get("acceptance_status") or UNVERIFIED,
+        }
+    else:
+        values = {
+            "Python (текущий)": sys.version.split()[0],
+            "Платформа (текущая)": platform.platform(),
+            "Пакетов в pip freeze": UNVERIFIED,
+            "Манифест": f"{relative} (отсутствует)",
+            "Приёмка в реестре": UNVERIFIED,
+        }
+    return [{"name": name, "value": str(value)} for name, value in values.items()]
+
+
+def _history_context(ingest: dict[str, Any] | None) -> dict[str, Any]:
+    """Описывает достаточность истории."""
+    history = (ingest or {}).get("history", {})
+    if not isinstance(history, dict):
+        history = {}
+    available = _finite(history.get("available_days"))
+    required = _finite(history.get("required_days"))
+    deficit = _finite(history.get("deficit"))
+    sufficient = available is not None and required is not None and deficit == 0
+    return {
+        "available": _fmt(available, 0),
+        "required": _fmt(required, 0),
+        "deficit": _fmt(deficit, 0),
+        "min_train_weeks": history.get("min_train_weeks"),
+        "n_folds": history.get("n_folds"),
+        "basis": history.get("basis") or UNVERIFIED,
+        "sufficient": sufficient,
+        "available_num": available,
+        "required_num": required,
+        "deficit_num": deficit,
+    }
+
+
+def _mean(values: list[float | None]) -> float | None:
+    """Считает среднее конечных значений."""
+    clean = [value for value in values if value is not None]
+    return float(sum(clean) / len(clean)) if clean else None
+
+
+def _fold_rows(
+    metadata: dict[str, Any],
+    evaluation: dict[str, Any] | None,
+    ets: dict[str, Any] | None,
+    sampled: bool,
+) -> list[dict[str, Any]]:
+    """Собирает метрики LightGBM, ETS и наивного прогноза по фолдам."""
+    dates = {
+        int(item.get("fold")): item
+        for item in metadata.get("folds", [])
+        if isinstance(item, dict) and item.get("fold") is not None
+    }
+    splits = {
+        int(item.get("fold")): item
+        for item in (evaluation or {}).get("splits", [])
+        if isinstance(item, dict) and item.get("fold") is not None
+    }
+    ets_folds = {
+        int(item.get("fold")): item
+        for item in (ets or {}).get("folds", [])
+        if isinstance(item, dict) and item.get("fold") is not None
+    }
+    rows: list[dict[str, Any]] = []
+    for fold in sorted(set(splits) | set(ets_folds) | set(dates)):
+        split = splits.get(fold, {})
+        metrics = split.get("metrics", {}) if isinstance(split, dict) else {}
+        baseline = split.get("baseline", {}) if isinstance(split, dict) else {}
+        ets_item = ets_folds.get(fold, {})
+        ets_metrics = ets_item.get("metrics", {}) if isinstance(ets_item, dict) else {}
+        window = dates.get(fold, {})
+        notes = [_tag(sampled)] if sampled else []
+        if not ets_item:
+            notes.append(f"ETS {UNVERIFIED}")
+        rows.append(
+            {
+                "fold": fold,
+                "train": window.get("train_start") or UNVERIFIED,
+                "test": window.get("test_end") or UNVERIFIED,
+                "lgbm_wape": _pct(metrics.get("wape")),
+                "ets_wape": _pct(ets_metrics.get("wape")),
+                "naive_wape": _pct(baseline.get("wape")),
+                "lgbm_mase": _fmt(metrics.get("mase")),
+                "ets_mase": _fmt(ets_metrics.get("mase")),
+                "naive_mase": _fmt(baseline.get("mase")),
+                "coverage": _pct(split.get("coverage")),
+                "note": " ".join(item for item in notes if item),
+            }
+        )
+    return rows
+
+
+def _overall_metrics(
+    evaluation: dict[str, Any] | None,
+    ets: dict[str, Any] | None,
+) -> dict[str, dict[str, float | None]]:
+    """Считает средние метрики LightGBM, ETS и наивного прогноза."""
+    splits = (evaluation or {}).get("splits", [])
+    lgbm = {
+        name: _mean([_finite(item.get("metrics", {}).get(name)) for item in splits])
+        for name in ("wape", "mase", "mae", "rmse")
+    }
+    naive = {
+        name: _mean([_finite(item.get("baseline", {}).get(name)) for item in splits])
+        for name in ("wape", "mase", "mae", "rmse")
+    }
+    ets_values = (ets or {}).get("metrics", {})
+    ets_metrics = {
+        name: _finite(ets_values.get(name))
+        for name in ("wape", "mase", "mae", "rmse")
+    }
+    if ets_metrics["wape"] is None:
+        folds = (ets or {}).get("folds", [])
+        ets_metrics = {
+            name: _mean([_finite(item.get("metrics", {}).get(name)) for item in folds])
+            for name in ("wape", "mase", "mae", "rmse")
+        }
+    for values in (lgbm, ets_metrics, naive):
+        for name, value in list(values.items()):
+            values[f"{name}_display"] = _pct(value) if name == "wape" else _fmt(value)
+    return {"lightgbm": lgbm, "ets": ets_metrics, "naive": naive}
+
+
+def _segment_rows(
+    evaluation: dict[str, Any] | None,
+    sampled: bool,
+    limit: int = 40,
+) -> dict[str, Any]:
+    """Агрегирует WAPE LightGBM и наивного прогноза по сегментам."""
+    buckets: dict[str, dict[str, Any]] = {}
+    for row in (evaluation or {}).get("rows", []):
+        split = str(row.get("разбиение", ""))
+        if row.get("метрика") != "wape" or " / " not in split:
+            continue
+        label = split.split(" / ", 1)[1]
+        bucket = buckets.setdefault(
+            label,
+            {"lightgbm": [], "naive": [], "folds": set(), "coverage": []},
+        )
+        value = _finite(row.get("значение"))
+        delta = _finite(row.get("Δ к baseline"))
+        if value is not None:
+            bucket["lightgbm"].append(value)
+        if value is not None and delta is not None:
+            bucket["naive"].append(value - delta)
+        if row.get("покрытие 80%") is not None:
+            bucket["coverage"].append(_finite(row.get("покрытие 80%")))
+        match = split.split(" / ", 1)[0]
+        if match.startswith("fold "):
+            bucket["folds"].add(match)
+    rows: list[dict[str, Any]] = []
+    for label, bucket in buckets.items():
+        lgbm = _mean(bucket["lightgbm"])
+        naive = _mean(bucket["naive"])
+        coverage = _mean(bucket["coverage"])
+        rows.append(
+            {
+                "label": label,
+                "lgbm_value": lgbm,
+                "naive_value": naive,
+                "lgbm_wape": _pct(lgbm),
+                "naive_wape": _pct(naive),
+                "ets_wape": UNVERIFIED,
+                "coverage": _pct(coverage),
+                "folds": len(bucket["folds"]),
+                "note": _tag(sampled),
+            }
+        )
+    rows.sort(
+        key=lambda item: (
+            item["lgbm_value"] is None,
+            -(item["lgbm_value"] or 0.0),
+        )
+    )
+    return {"rows": rows[:limit], "total": len(rows), "truncated": max(0, len(rows) - limit)}
+
+
+def _feature_importance_context(
+    frame: pd.DataFrame | None,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Готовит топ признаков по важности для GUI и статического отчёта."""
+    if frame is None or frame.empty:
+        return {
+            "rows": [],
+            "total": 0,
+            "shown": 0,
+            "reason": "Файл важности признаков отсутствует",
+        }
+    lookup = {str(name).lower(): name for name in frame.columns}
+    feature_column = lookup.get("feature") or frame.columns[0]
+    importance_column = lookup.get("importance")
+    if importance_column is None:
+        if len(frame.columns) < 2:
+            return {
+                "rows": [],
+                "total": 0,
+                "shown": 0,
+                "reason": "В файле важности нет колонки importance",
+            }
+        importance_column = frame.columns[1]
+    work = frame.loc[:, [feature_column, importance_column]].copy()
+    work[importance_column] = pd.to_numeric(
+        work[importance_column], errors="coerce"
+    )
+    work = work.dropna(subset=[feature_column, importance_column])
+    if work.empty:
+        return {
+            "rows": [],
+            "total": 0,
+            "shown": 0,
+            "reason": "Файл важности не содержит числовых значений",
+        }
+    total = float(work[importance_column].sum())
+    work = work.sort_values(importance_column, ascending=False)
+    rows = [
+        {
+            "feature": str(row[feature_column]),
+            "importance": _fmt(row[importance_column], 3),
+            "share": _pct(float(row[importance_column]) / total) if total else UNVERIFIED,
+            "raw": float(row[importance_column]),
+        }
+        for _, row in work.head(limit).iterrows()
+    ]
+    return {
+        "rows": rows,
+        "total": int(len(work)),
+        "shown": len(rows),
+        "reason": "",
+    }
+
+
+def _post_hoc_context(audit: dict[str, Any] | None) -> dict[str, Any]:
+    """Разбирает подтверждение post-hoc признаков из отчёта аудита."""
+    if not audit:
+        return {
+            "status": UNVERIFIED,
+            "rows": [],
+            "errors": [],
+            "note": "Отчёт аудита отсутствует",
+        }
+    checks = audit.get("checks", {})
+    if not isinstance(checks, dict):
+        checks = {}
+    post = checks.get("post-hoc", {})
+    point = checks.get("point-in-time", {})
+    post = post if isinstance(post, dict) else {}
+    point = point if isinstance(point, dict) else {}
+    rows: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(scope: str, names: Any, status: str) -> None:
+        """Добавляет признак в таблицу без дублей."""
+        if not isinstance(names, list):
+            return
+        for name in names:
+            value = str(name)
+            key = (scope, value)
+            if not value or key in seen:
+                continue
+            seen.add(key)
+            rows.append({"scope": scope, "feature": value, "status": status})
+
+    add("post-hoc", post.get("confirmed"), "подтверждён")
+    add("post-hoc", post.get("unconfirmed_post_hoc"), "не подтверждён")
+    add("post-hoc", post.get("features"), "активен")
+    add("post-hoc", post.get("excluded_features"), "исключён")
+    add("point-in-time", point.get("confirmed_post_hoc"), "подтверждён")
+    add("point-in-time", point.get("unconfirmed_post_hoc"), "не подтверждён")
+    errors: list[str] = []
+    for value in (post.get("errors"), point.get("errors")):
+        if isinstance(value, list):
+            errors.extend(str(item) for item in value)
+    note = ""
+    if not rows:
+        note = "Активных post-hoc признаков нет"
+    return {
+        "status": str(
+            post.get("status")
+            or point.get("status")
+            or audit.get("status")
+            or UNVERIFIED
+        ),
+        "rows": rows,
+        "errors": errors,
+        "note": note,
+    }
+
+
+def _data_quality_context(
+    ingest: dict[str, Any] | None,
+    run: dict[str, Any],
+    exclusions: dict[str, Any],
+) -> dict[str, Any]:
+    """Собирает паспорт источника и показатели качества данных."""
+    ingest = ingest or {}
+    history = ingest.get("history", {})
+    history = history if isinstance(history, dict) else {}
+    sampling = run.get("sampling", {})
+    sampling = sampling if isinstance(sampling, dict) else {}
+    read = _finite(ingest.get("rows_read"))
+    excluded = _finite(ingest.get("rows_excluded"))
+    kept = _finite(ingest.get("rows_kept"))
+    if kept is None and read is not None and excluded is not None:
+        kept = max(read - excluded, 0.0)
+    fraction = _finite(sampling.get("fraction"))
+    rows = [
+        {
+            "name": "Источник",
+            "value": str(run.get("source") or ingest.get("source") or UNVERIFIED),
+        },
+        {
+            "name": "Срез as_of",
+            "value": str(run.get("as_of") or ingest.get("as_of") or UNVERIFIED),
+        },
+        {"name": "Строк прочитано", "value": _fmt(read, 0)},
+        {"name": "Строк оставлено", "value": _fmt(kept, 0)},
+        {"name": "Строк исключено", "value": _fmt(excluded, 0)},
+        {"name": "Доля выборки", "value": _pct(fraction)},
+        {
+            "name": "Сущностей до",
+            "value": _fmt(sampling.get("entities_before"), 0),
+        },
+        {
+            "name": "Сущностей после",
+            "value": _fmt(sampling.get("entities_after"), 0),
+        },
+        {
+            "name": "Дней истории",
+            "value": _fmt(history.get("available_days"), 0),
+        },
+        {
+            "name": "Эмбарго, дней",
+            "value": _fmt(history.get("embargo_days"), 0),
+        },
+    ]
+    return {
+        "rows": rows,
+        "read": _fmt(read, 0),
+        "kept": _fmt(kept, 0),
+        "excluded": _fmt(excluded, 0),
+        "sampled": bool(sampling.get("illustrative")),
+        "fraction": _pct(fraction),
+        "exclusions": exclusions,
+        "info": str(exclusions.get("info") or ""),
+        "excluded_sha256": str(ingest.get("excluded_sha256") or UNVERIFIED),
+    }
+
+
+def _audit_context(audit: dict[str, Any] | None) -> dict[str, Any]:
+    """Описывает статус аудита утечек."""
+    if not audit:
+        return {
+            "status": UNVERIFIED,
+            "blocking": [],
+            "checks": [],
+            "reason": "Отчёт аудита утечек отсутствует",
+        }
+    checks = audit.get("checks", {})
+    rows = [
+        {"name": name, "status": str(value.get("status", UNVERIFIED))}
+        for name, value in checks.items()
+        if isinstance(value, dict)
+    ]
+    return {
+        "status": str(audit.get("status") or UNVERIFIED),
+        "blocking": list(audit.get("blocking_checks", [])),
+        "checks": rows,
+        "reason": "",
+    }
+
+
+def _coverage_context(
+    evaluation: dict[str, Any] | None,
+    acceptance: dict[str, Any],
+) -> dict[str, Any]:
+    """Собирает покрытие интервалов по фолдам."""
+    splits = (evaluation or {}).get("splits", [])
+    by_fold = [
+        {
+            "fold": item.get("fold", UNVERIFIED),
+            "value": _pct(item.get("coverage")),
+            "raw": _finite(item.get("coverage")),
+        }
+        for item in splits
+    ]
+    overall = _mean([item["raw"] for item in by_fold])
+    return {
+        "by_fold": by_fold,
+        "overall": _pct(overall),
+        "overall_raw": overall,
+        "target": _pct(acceptance.get("coverage_min")),
+        "target_raw": _finite(acceptance.get("coverage_min")),
+    }
+
+
+def _reconciliation_context(reconciliation: dict[str, Any] | None) -> dict[str, Any]:
+    """Описывает результат согласования иерархии и отклонения по метрикам."""
+    if not reconciliation:
+        return {
+            "status": UNVERIFIED,
+            "method": UNVERIFIED,
+            "tolerance": UNVERIFIED,
+            "tolerance_raw": None,
+            "max_deviation": UNVERIFIED,
+            "max_deviation_raw": None,
+            "deviations": [],
+            "violations": UNVERIFIED,
+            "reason": "Отчёт согласования отсутствует",
+        }
+    tolerance_raw = _finite(reconciliation.get("tolerance"))
+    deviations = reconciliation.get("max_relative_deviation", {})
+    rows: list[dict[str, Any]] = []
+    if isinstance(deviations, dict):
+        for name, value in deviations.items():
+            raw = _finite(value)
+            passed = (
+                raw is not None
+                and tolerance_raw is not None
+                and abs(raw) <= tolerance_raw
+            )
+            rows.append(
+                {
+                    "name": str(name),
+                    "deviation": _sci(raw),
+                    "raw": raw,
+                    "status": "PASS" if passed else ("FAIL" if raw is not None else UNVERIFIED),
+                }
+            )
+    else:
+        raw = _finite(deviations)
+        passed = (
+            raw is not None
+            and tolerance_raw is not None
+            and abs(raw) <= tolerance_raw
+        )
+        rows.append(
+            {
+                "name": "максимум",
+                "deviation": _sci(raw),
+                "raw": raw,
+                "status": "PASS" if passed else UNVERIFIED,
+            }
+        )
+    values = [_finite(row["raw"]) for row in rows]
+    finite_values = [abs(value) for value in values if value is not None]
+    max_raw = max(finite_values) if finite_values else None
+    return {
+        "status": str(reconciliation.get("status") or UNVERIFIED),
+        "method": str(reconciliation.get("method") or UNVERIFIED),
+        "tolerance": _pct(tolerance_raw),
+        "tolerance_raw": tolerance_raw,
+        "max_deviation": _sci(max_raw),
+        "max_deviation_raw": max_raw,
+        "deviations": rows,
+        "violations": str(reconciliation.get("violations", UNVERIFIED)),
+        "reason": "",
+    }
+
+
+def _append_check(
+    checks: list[dict[str, Any]],
+    reasons: list[str],
+    name: str,
+    actual: str,
+    target: str,
+    passed: bool,
+    reason: str,
+) -> None:
+    """Добавляет проверку приёмки и причину её провала."""
+    checks.append(
+        {
+            "name": name,
+            "actual": actual,
+            "target": target,
+            "status": "PASS" if passed else "FAIL",
+        }
+    )
+    if not passed:
+        reasons.append(reason)
+
+
+def _threshold_checks(
+    config: dict[str, Any],
+    overall: dict[str, dict[str, float | None]],
+    coverage: dict[str, Any],
+    folds: int,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Проверяет числовые пороги WAPE, MASE, покрытия и числа фолдов."""
+    limits = config.get("acceptance", {})
+    lgbm = overall["lightgbm"]
+    checks: list[dict[str, Any]] = []
+    reasons: list[str] = []
+    wape_max = _finite(limits.get("wape_max"))
+    wape = lgbm.get("wape")
+    _append_check(
+        checks,
+        reasons,
+        "WAPE",
+        _pct(wape),
+        f"≤ {_pct(wape_max)}",
+        wape is not None and (wape_max is None or wape <= wape_max),
+        f"WAPE {_pct(wape)} > {_pct(wape_max)}",
+    )
+    mase_max = _finite(limits.get("mase_max"))
+    mase = lgbm.get("mase")
+    _append_check(
+        checks,
+        reasons,
+        "MASE",
+        _fmt(mase),
+        f"≤ {_fmt(mase_max)}",
+        mase is not None and (mase_max is None or mase <= mase_max),
+        f"MASE {_fmt(mase)} > {_fmt(mase_max)}",
+    )
+    coverage_min = _finite(limits.get("coverage_min"))
+    coverage_value = coverage.get("overall_raw")
+    _append_check(
+        checks,
+        reasons,
+        "Покрытие 80%",
+        _pct(coverage_value),
+        f"≥ {_pct(coverage_min)}",
+        coverage_value is not None
+        and (coverage_min is None or coverage_value >= coverage_min),
+        f"покрытие {_pct(coverage_value)} < {_pct(coverage_min)}",
+    )
+    minimum = int(_finite(limits.get("min_folds")) or 0)
+    _append_check(
+        checks,
+        reasons,
+        "Фолды",
+        str(folds),
+        f"≥ {minimum}",
+        folds >= minimum,
+        f"фолдов {folds} < {minimum}",
+    )
+    return checks, reasons
+
+
+def _acceptance_context(
+    config: dict[str, Any],
+    overall: dict[str, dict[str, float | None]],
+    coverage: dict[str, Any],
+    folds: int,
+    audit: dict[str, Any],
+    reconciliation: dict[str, Any],
+    sampled: bool,
+    forecast_present: bool,
+    manifest_present: bool,
+) -> dict[str, Any]:
+    """Считает вердикт приёмки по порогам конфигурации."""
+    checks, reasons = _threshold_checks(config, overall, coverage, folds)
+    _append_check(
+        checks,
+        reasons,
+        "Аудит утечек",
+        str(audit.get("status")),
+        "PASS",
+        audit.get("status") == "PASS",
+        f"аудит утечек: {audit.get('status')}",
+    )
+    _append_check(
+        checks,
+        reasons,
+        "Согласование иерархии",
+        str(reconciliation.get("status")),
+        "PASS",
+        reconciliation.get("status") == "PASS",
+        f"согласование иерархии: {reconciliation.get('status')}",
+    )
+    _append_check(
+        checks,
+        reasons,
+        "Выборка",
+        "иллюстративная" if sampled else "полная",
+        "полная",
+        not sampled,
+        "использована иллюстративная выборка",
+    )
+    _append_check(
+        checks,
+        reasons,
+        "Манифест реестра",
+        "есть" if manifest_present else "отсутствует",
+        "есть",
+        manifest_present,
+        "манифест реестра отсутствует",
+    )
+    if reasons:
+        status = "FAIL"
+    elif not forecast_present:
+        status = "PENDING"
+        reasons.append("прогноз ещё не финализирован")
+    else:
+        status = "PASS"
+    return {"status": status, "checks": checks, "reasons": reasons}
+
+
+def _exclusion_rows(
+    ingest: dict[str, Any] | None,
+    excluded: pd.DataFrame | None,
+) -> dict[str, Any]:
+    """Готовит список исключённых строк по причинам."""
+    ingest = ingest or {}
+    exclusions = ingest.get("exclusions", {})
+    total_read = _finite(ingest.get("rows_read"))
+    rows: list[dict[str, str]] = []
+    info = ""
+    if isinstance(exclusions, dict):
+        for key, value in exclusions.items():
+            if key == "promo_kept_for_ml":
+                promo = _finite(value)
+                info = f"Промо-строки сохранены для ML: {_fmt(promo, 0)}"
+                continue
+            if key in {"total_excluded", "total_kept", "rows_excluded", "rows_kept"}:
+                continue
+            count = _finite(value)
+            if count is None:
+                continue
+            censored = key == "censor_excluded_from_train"
+            reason = "цензурирование: последние 7 дней" if censored else key
+            scope = "обучение" if censored else "факт"
+            share = (count / total_read) if total_read else None
+            rows.append(
+                {
+                    "reason": reason,
+                    "scope": scope,
+                    "count": _fmt(count, 0),
+                    "share": _pct(share),
+                }
+            )
+    if not rows and excluded is not None and not excluded.empty:
+        column = "Примечание" if "Примечание" in excluded.columns else "_exclude"
+        counts = excluded[column].fillna("без причины").value_counts()
+        for reason, count in counts.items():
+            share = (float(count) / total_read) if total_read else None
+            rows.append(
+                {
+                    "reason": str(reason),
+                    "scope": "факт",
+                    "count": _fmt(count, 0),
+                    "share": _pct(share),
+                }
+            )
+    return {
+        "rows": rows,
+        "total": _fmt(ingest.get("rows_excluded"), 0),
+        "read": _fmt(total_read, 0),
+        "info": info,
+    }
+
+
+def _limitations(
+    context: dict[str, Any],
+    ets: dict[str, Any] | None,
+    manifest: dict[str, Any] | None,
+) -> list[str]:
+    """Формирует перечень ограничений отчёта."""
+    values: list[str] = []
+    if context["run"]["sampled"]:
+        values.append(f"Использована иллюстративная выборка {ILLUSTRATIVE}")
+    if not manifest:
+        values.append(f"Манифест реестра отсутствует: паспорт окружения {UNVERIFIED}")
+    if not ets:
+        values.append(f"ETS-бенчмарк не рассчитан: сравнение с ETS {UNVERIFIED}")
+    if context["audit"]["status"] != "PASS":
+        values.append(f"Аудит утечек: {context['audit']['status']}")
+    if context["reconciliation"]["status"] != "PASS":
+        values.append(f"Согласование иерархии: {context['reconciliation']['status']}")
+    if context["acceptance"]["status"] != "PASS":
+        values.append(f"Приёмка: {context['acceptance']['status']}")
+    if context["run"]["forecast_status"] == "draft":
+        values.append("Прогноз имеет статус draft и не утверждён")
+    for warning in (context["run"].get("warnings") or []):
+        values.append(str(warning))
+    return list(dict.fromkeys(values))
+
+
+def _open_questions(context: dict[str, Any]) -> list[str]:
+    """Формирует открытые вопросы для ответственного аналитика."""
+    questions: list[str] = []
+    if context["audit"]["blocking"]:
+        questions.append(
+            "Предоставить письменное подтверждение post-hoc или исключить "
+            "post-hoc признаки из обучения."
+        )
+    if context["audit"]["status"] == UNVERIFIED:
+        questions.append("Запустить аудит утечек и зафиксировать отчёт.")
+    if context["overall"]["ets"]["wape"] is None:
+        questions.append("Запустить ETS-бенчмарк на тех же фолдах.")
+    if context["acceptance"]["status"] == "FAIL":
+        questions.append(
+            "Улучшить модель либо оформить письменное решение о причинах "
+            "отклонения от acceptance."
+        )
+    if context["run"]["sampled"]:
+        questions.append("Повторить прогон на полной выборке до управленческого использования.")
+    if context["reconciliation"]["status"] != "PASS":
+        questions.append("Проверить иерархические доли и допуск согласования.")
+    if context["history"]["deficit_num"] and context["history"]["deficit_num"] > 0:
+        questions.append("Расширить историю до минимально требуемой длины.")
+    if context["exclusions"]["rows"]:
+        questions.append("Подтвердить корректность причин исключения строк.")
+    return questions
+
+
+def _actual_forecast_figure(
+    paths: dict[str, Any],
+    metadata: dict[str, Any],
+    forecast_meta: dict[str, Any] | None,
+) -> Any:
+    """Строит график факта и прогноза с интервалом."""
+    import plotly.graph_objects as go
+
+    metric = str(metadata.get("metric") or "units")
+    actual_col, forecast_col, lower_col, upper_col = METRIC_COLUMNS.get(
+        metric, METRIC_COLUMNS["units"]
+    )
+    source = str(paths.get("cleaned_fact", "data/cleaned_fact.parquet"))
+    facts = _read_parquet(source, ["Дата", actual_col])
+    forecast = _read_parquet(str(forecast_meta.get("file"))) if forecast_meta else None
+    if facts is None or forecast is None or "Дата" not in forecast:
+        return None
+    facts = facts.copy()
+    facts["Дата"] = pd.to_datetime(facts["Дата"], errors="coerce")
+    facts[actual_col] = pd.to_numeric(facts[actual_col], errors="coerce").fillna(0.0)
+    daily = facts.dropna(subset=["Дата"]).groupby("Дата")[actual_col].sum()
+    window = int((forecast_meta or {}).get("history_window_days", 120))
+    start = daily.index.max() - pd.Timedelta(days=window)
+    daily = daily[daily.index >= start]
+    future = forecast.copy()
+    future["Дата"] = pd.to_datetime(future["Дата"], errors="coerce")
+    future[forecast_col] = pd.to_numeric(future[forecast_col], errors="coerce").fillna(0.0)
+    future_daily = future.dropna(subset=["Дата"]).groupby("Дата")[forecast_col].sum()
+    figure = go.Figure()
+    figure.add_trace(go.Scatter(x=daily.index, y=daily.values, name="Факт", mode="lines"))
+    figure.add_trace(
+        go.Scatter(x=future_daily.index, y=future_daily.values, name="Прогноз", mode="lines")
+    )
+    if {lower_col, upper_col}.issubset(forecast.columns):
+        lower = pd.to_numeric(forecast[lower_col], errors="coerce").fillna(0.0)
+        upper = pd.to_numeric(forecast[upper_col], errors="coerce").fillna(0.0)
+        band = pd.DataFrame({"Дата": future["Дата"], "low": lower, "high": upper}).dropna()
+        band = band.groupby("Дата")[["low", "high"]].sum()
+        figure.add_trace(
+            go.Scatter(
+                x=band.index,
+                y=band["low"],
+                mode="lines",
+                line={"width": 0},
+                showlegend=False,
+            )
+        )
+        figure.add_trace(
+            go.Scatter(
+                x=band.index,
+                y=band["high"],
+                mode="lines",
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor="rgba(30,120,180,0.18)",
+                name="80% интервал",
+            )
+        )
+    figure.update_layout(
+        title="Факт и прогноз",
+        xaxis_title="Дата",
+        yaxis_title=actual_col,
+        template="plotly_white",
+        height=420,
+        margin={"l": 50, "r": 20, "t": 50, "b": 40},
+    )
+    return figure
+
+
+def _segment_figure(segments: dict[str, Any]) -> Any:
+    """Строит график WAPE LightGBM и наивного прогноза по сегментам."""
+    import plotly.graph_objects as go
+
+    rows = [row for row in segments.get("rows", []) if row.get("lgbm_value") is not None][:20]
+    if not rows:
+        return None
+    labels = [row["label"] for row in rows]
+    figure = go.Figure()
+    figure.add_trace(
+        go.Bar(x=labels, y=[row["lgbm_value"] for row in rows], name="LightGBM")
+    )
+    figure.add_trace(
+        go.Bar(x=labels, y=[row.get("naive_value") for row in rows], name="Наивный прогноз")
+    )
+    figure.update_layout(
+        title="WAPE по сегментам",
+        xaxis_title="Сегмент",
+        yaxis_title="WAPE",
+        barmode="group",
+        template="plotly_white",
+        height=420,
+        margin={"l": 50, "r": 20, "t": 50, "b": 120},
+    )
+    return figure
+
+
+def _coverage_figure(coverage: dict[str, Any]) -> Any:
+    """Строит график покрытия интервалов по фолдам."""
+    import plotly.graph_objects as go
+
+    rows = [row for row in coverage.get("by_fold", []) if row.get("raw") is not None]
+    if not rows:
+        return None
+    figure = go.Figure()
+    figure.add_trace(
+        go.Bar(
+            x=[f"fold {row['fold']}" for row in rows],
+            y=[row["raw"] for row in rows],
+            name="Покрытие 80%",
+        )
+    )
+    target = coverage.get("target_raw")
+    if target is not None:
+        figure.add_hline(
+            y=target,
+            line_dash="dash",
+            line_color="firebrick",
+            annotation_text="Порог",
+        )
+    figure.update_layout(
+        title="Покрытие 80% интервала",
+        yaxis_title="Доля",
+        yaxis_tickformat=".0%",
+        template="plotly_white",
+        height=380,
+        margin={"l": 50, "r": 20, "t": 50, "b": 40},
+    )
+    return figure
+
+
+@lru_cache(maxsize=1)
+def _plotly_js() -> str:
+    """Возвращает встроенный plotly.js без обращения к CDN."""
+    from plotly.offline import get_plotlyjs
+
+    return get_plotlyjs()
+
+
+def _figure_html(figure: Any, div_id: str) -> str:
+    """Сериализует фигуру без внешних script src."""
+    return figure.to_html(
+        full_html=False,
+        include_plotlyjs=False,
+        div_id=div_id,
+        config={"displayModeBar": False, "responsive": True},
+    )
+
+
+def _charts(
+    paths: dict[str, Any],
+    metadata: dict[str, Any],
+    forecast_meta: dict[str, Any] | None,
+    segments: dict[str, Any],
+    coverage: dict[str, Any],
+) -> dict[str, Any]:
+    """Готовит inline-графики Plotly или честные пометки об их отсутствии."""
+    try:
+        actual = _actual_forecast_figure(paths, metadata, forecast_meta)
+        segment = _segment_figure(segments)
+        coverage_figure = _coverage_figure(coverage)
+        payload = {
+            "actual_vs_forecast": _figure_html(actual, "chart-actual-forecast") if actual else "",
+            "segments": _figure_html(segment, "chart-segments") if segment else "",
+            "coverage": _figure_html(coverage_figure, "chart-coverage") if coverage_figure else "",
+        }
+    except ImportError:
+        payload = {"actual_vs_forecast": "", "segments": "", "coverage": ""}
+        payload["reason"] = "Plotly не установлен"
+    else:
+        payload["reason"] = ""
+    payload["has_charts"] = bool(
+        payload["actual_vs_forecast"] or payload["segments"] or payload["coverage"]
+    )
+    payload["plotly_js"] = _plotly_js() if payload["has_charts"] else ""
+    return payload
+
+
+def _render(context: dict[str, Any]) -> tuple[str, str]:
+    """Рендерит Markdown и HTML из Jinja2-шаблонов."""
+    loader = FileSystemLoader(str(TEMPLATE_ROOT))
+    markdown_env = Environment(loader=loader, trim_blocks=True, lstrip_blocks=True)
+    html_env = Environment(
+        loader=loader,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    markdown = markdown_env.get_template("report.md.j2").render(**context)
+    html = html_env.get_template("report.html.j2").render(**context)
+    return markdown, html
+
+
+def _load_artifacts(
+    selected: str,
+    paths: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Загружает артефакты запуска, допуская отсутствие необязательных файлов."""
+    models = str(paths.get("models", "data/models"))
+    evaluations = str(paths.get("evaluations", "data/evaluations"))
+    audits = str(paths.get("audits", "data/audits"))
+    forecasts = str(paths.get("forecasts", "data/forecasts"))
+    manifest, manifest_path = _load_manifest(selected, paths)
+    return {
+        "metadata": _read_json(f"{models}/{selected}/metadata.json") or {},
+        "params": _read_json(f"{models}/{selected}/params.json") or {},
+        "evaluation": _read_json(f"{evaluations}/{selected}.json"),
+        "ets": _read_json(f"{evaluations}/{selected}_ets.json"),
+        "audit": _read_json(f"{audits}/{selected}_leakage.json"),
+        "forecast": _read_json(f"{forecasts}/{selected}/forecast_6w_metadata.json"),
+        "reconciliation": _read_json(
+            f"{forecasts}/{selected}/reconciliation_check.json"
+        ),
+        "ingest": _read_json(str(paths.get("ingest_log", "data/ingest_log.json"))),
+        "manifest": manifest,
+        "manifest_path": manifest_path,
+        "excluded": _read_parquet(
+            str(paths.get("excluded_rows", "data/excluded_rows.parquet"))
+        ),
+        "feature_importance": _read_csv(
+            f"{models}/{selected}/feature_importance.csv"
+        ),
+    }
+
+
+def _run_block(
+    selected: str,
+    artifacts: dict[str, Any],
+    config: dict[str, Any],
+    flow_run_id: str | None,
+) -> dict[str, Any]:
+    """Собирает паспорт запуска."""
+    metadata = artifacts["metadata"]
+    ingest = artifacts["ingest"]
+    forecast_meta = artifacts["forecast"]
+    manifest = artifacts["manifest"]
+    sampling = _sampling(metadata, artifacts["params"])
+    warnings: list[str] = []
+    if isinstance(metadata.get("warnings"), list):
+        warnings.extend(metadata["warnings"])
+    warnings.extend((forecast_meta or {}).get("warnings", []) or [])
+    return {
+        "run_id": selected,
+        "flow_run_id": (manifest or {}).get("flow_run_id") or flow_run_id or UNVERIFIED,
+        "launch_status": (
+            "completed" if forecast_meta else ("trained" if metadata else UNVERIFIED)
+        ),
+        "forecast_status": (forecast_meta or {}).get("status") or UNVERIFIED,
+        "as_of": metadata.get("as_of") or (ingest or {}).get("as_of") or UNVERIFIED,
+        "metric": (
+            metadata.get("metric")
+            or config.get("data", {}).get("metric")
+            or UNVERIFIED
+        ),
+        "candidate": metadata.get("candidate") or UNVERIFIED,
+        "created_at": (
+            metadata.get("created_at")
+            or (manifest or {}).get("started_at")
+            or UNVERIFIED
+        ),
+        "source": str(
+            metadata.get("data_input") or (ingest or {}).get("source") or UNVERIFIED
+        ),
+        "sampled": bool(sampling["illustrative"]),
+        "sampling": sampling,
+        "warnings": warnings,
+    }
+
+
+def _build_context(
+    selected: str,
+    artifacts: dict[str, Any],
+    config: dict[str, Any],
+    flow_run_id: str | None,
+) -> dict[str, Any]:
+    """Собирает контекст шаблонов и вердикт приёмки."""
+    metadata = artifacts["metadata"]
+    evaluation = artifacts["evaluation"]
+    ets = artifacts["ets"]
+    ingest = artifacts["ingest"]
+    manifest = artifacts["manifest"]
+    forecast_meta = artifacts["forecast"]
+    run = _run_block(selected, artifacts, config, flow_run_id)
+    folds = _fold_rows(metadata, evaluation, ets, run["sampled"])
+    overall = _overall_metrics(evaluation, ets)
+    segments = _segment_rows(evaluation, run["sampled"])
+    audit = _audit_context(artifacts["audit"])
+    post_hoc = _post_hoc_context(artifacts["audit"])
+    feature_importance = _feature_importance_context(artifacts["feature_importance"])
+    coverage = _coverage_context(evaluation, config.get("acceptance", {}))
+    reconciliation = _reconciliation_context(artifacts["reconciliation"])
+    exclusions = _exclusion_rows(ingest, artifacts["excluded"])
+    data_quality = _data_quality_context(ingest, run, exclusions)
+    acceptance = _acceptance_context(
+        config,
+        overall,
+        coverage,
+        len(folds),
+        audit,
+        reconciliation,
+        run["sampled"],
+        forecast_meta is not None,
+        manifest is not None,
+    )
+    context = {
+        "title": f"ML-отчёт {selected}",
+        "run": run,
+        "generated_at": _utc_now(),
+        "hashes": _hash_rows(manifest, ingest),
+        "environment": _environment_rows(manifest, artifacts["manifest_path"]),
+        "history": _history_context(ingest),
+        "folds": folds,
+        "overall": overall,
+        "segments": segments,
+        "audit": audit,
+        "post_hoc": post_hoc,
+        "feature_importance": feature_importance,
+        "coverage": coverage,
+        "reconciliation": reconciliation,
+        "acceptance": acceptance,
+        "exclusions": exclusions,
+        "data_quality": data_quality,
+        "limitations": [],
+        "questions": [],
+        "charts": {},
+        "unverified": UNVERIFIED,
+        "illustrative": ILLUSTRATIVE,
+    }
+    context["limitations"] = _limitations(context, ets, manifest)
+    context["questions"] = _open_questions(context)
+    return context
+
+
+def generate_report(
+    run_id: str | None = None,
+    config_path: str = DEFAULT_CONFIG,
+    *,
+    output_dir: str | None = None,
+    flow_run_id: str | None = None,
+) -> dict[str, Any]:
+    """Создаёт Markdown и self-contained HTML-отчёт по артефактам запуска.
+
+    Args:
+        run_id: идентификатор модели; по умолчанию последняя обученная.
+        config_path: конфигурация путей и порогов acceptance.
+        output_dir: необязательный каталог отчётов вместо ``paths.reports``.
+        flow_run_id: необязательный идентификатор Prefect-flow.
+
+    Returns:
+        Пути отчётов, статус приёмки и список ограничений.
+    """
+    config = storage.load_yaml_config(config_path, required=("paths",))
+    paths = config["paths"]
+    selected = _resolve_run_id(run_id, paths)
+    artifacts = _load_artifacts(selected, paths, config)
+    context = _build_context(selected, artifacts, config, flow_run_id)
+    metadata = artifacts["metadata"]
+    context["charts"] = _charts(
+        paths,
+        metadata,
+        artifacts["forecast"],
+        context["segments"],
+        context["coverage"],
+    )
+    markdown, html = _render(context)
+    reports = output_dir or str(paths.get("reports", DEFAULT_REPORTS))
+    markdown_relative = f"{reports}/{selected}.md"
+    html_relative = f"{reports}/{selected}.html"
+    storage.write_text_atomic(markdown_relative, markdown)
+    storage.write_text_atomic(html_relative, html)
+    return {
+        "run_id": selected,
+        "markdown": markdown_relative,
+        "html": html_relative,
+        "acceptance_status": context["acceptance"]["status"],
+        "acceptance_reasons": context["acceptance"]["reasons"],
+        "manifest": artifacts["manifest_path"],
+        "charts": {
+            key: bool(context["charts"].get(key))
+            for key in ("actual_vs_forecast", "segments", "coverage")
+        },
+    }
+
+
+def _run_status_rows(runs: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Готовит строки реестра для статического dashboard."""
+    rows = []
+    for run in runs:
+        rows.append(
+            {
+                "run_id": str(run.get("run_id") or UNVERIFIED),
+                "started": str(run.get("started_at") or UNVERIFIED),
+                "finished": str(run.get("finished_at") or UNVERIFIED),
+                "status": str(run.get("status") or UNVERIFIED),
+                "acceptance": str(run.get("acceptance_status") or UNVERIFIED),
+                "sampled": "да" if run.get("sampled_flag") else "нет",
+                "days": _fmt(run.get("days_available"), 0),
+                "rows": _fmt(run.get("rows_used"), 0),
+            }
+        )
+    return rows
+
+
+def _forecast_rows(
+    paths: dict[str, Any],
+    selected: str | None,
+    metric: str = "units",
+) -> dict[str, Any]:
+    """Суммирует прогноз по датам и клиентам для статического dashboard."""
+    if not selected:
+        return {"by_date": [], "by_client": [], "reason": "Запуск не выбран"}
+    forecasts = str(paths.get("forecasts", "data/forecasts"))
+    frame = _read_parquet(f"{forecasts}/{selected}/forecast_6w.parquet")
+    if frame is None or frame.empty:
+        return {"by_date": [], "by_client": [], "reason": "Файл прогноза отсутствует"}
+    columns = METRIC_COLUMNS.get(metric, METRIC_COLUMNS["units"])
+    date_column, target = "Дата", columns[1]
+    lower, upper = columns[2], columns[3]
+    required = [date_column, target, lower, upper]
+    if any(name not in frame.columns for name in required):
+        return {"by_date": [], "by_client": [], "reason": "Нет колонок прогноза"}
+    work = frame.loc[:, required + (["Клиент"] if "Клиент" in frame else [])].copy()
+    work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
+    work = work.dropna(subset=[date_column])
+    by_date = (
+        work.groupby(date_column, as_index=False)[[target, lower, upper]]
+        .sum()
+        .sort_values(date_column)
+    )
+    dates = [
+        {
+            "date": row[date_column].strftime("%Y-%m-%d"),
+            "forecast": _fmt(row[target], 0),
+            "lower": _fmt(row[lower], 0),
+            "upper": _fmt(row[upper], 0),
+        }
+        for _, row in by_date.iterrows()
+    ]
+    clients: list[dict[str, str]] = []
+    if "Клиент" in work.columns:
+        top = (
+            work.groupby("Клиент", as_index=False)[target]
+            .sum()
+            .sort_values(target, ascending=False)
+            .head(10)
+        )
+        clients = [
+            {"client": str(row["Клиент"]), "forecast": _fmt(row[target], 0)}
+            for _, row in top.iterrows()
+        ]
+    return {"by_date": dates, "by_client": clients, "reason": ""}
+
+
+def build_dashboard_context(
+    config_path: str = DEFAULT_CONFIG,
+    *,
+    run_id: str | None = None,
+    output_dir: str | None = None,
+) -> dict[str, Any]:
+    """Собирает данные дашборда для HTML-отчёта и Tkinter-окна.
+
+    Args:
+        config_path: конфигурация путей и параметров дашборда.
+        run_id: идентификатор запуска; по умолчанию latest-модель.
+        output_dir: необязательный каталог отчётов.
+
+    Returns:
+        Контекст с реестром, метриками, прогнозом, аудитом и манифестом.
+
+    Raises:
+        ValueError: конфигурация или артефакты запуска повреждены.
+        OSError: файлы конфигурации или артефактов недоступны.
+    """
+    config = storage.load_yaml_config(config_path, required=("paths",))
+    paths = config["paths"]
+    runs = dashboard_data.read_runs(paths)
+    selected = dashboard_data.resolve_run(runs, run_id)
+    if not selected:
+        try:
+            selected = _resolve_run_id(None, paths)
+        except ValueError:
+            selected = None
+    context: dict[str, Any] = {
+        "title": "ML dashboard",
+        "generated_at": _utc_now(),
+        "runs": _run_status_rows(runs),
+        "selected": selected or UNVERIFIED,
+        "report_link": "",
+        "metric": str(config.get("data", {}).get("metric") or "units"),
+        "forecast": {"by_date": [], "by_client": [], "reason": "Запуск не выбран"},
+        "run": {},
+        "folds": [],
+        "overall": {},
+        "segments": {"rows": [], "total": 0, "truncated": 0},
+        "audit": _audit_context(None),
+        "post_hoc": _post_hoc_context(None),
+        "feature_importance": _feature_importance_context(None),
+        "reconciliation": _reconciliation_context(None),
+        "exclusions": _exclusion_rows(None, None),
+        "data_quality": _data_quality_context(None, {}, _exclusion_rows(None, None)),
+        "history": _history_context(None),
+        "acceptance": {"status": UNVERIFIED, "checks": [], "reasons": []},
+        "hashes": [],
+        "environment": _environment_rows(None, ""),
+        "artifacts": [],
+        "decisions": [],
+        "metrics": [],
+        "unverified": UNVERIFIED,
+        "illustrative": ILLUSTRATIVE,
+    }
+    if selected:
+        artifacts = _load_artifacts(selected, paths, config)
+        built = _build_context(selected, artifacts, config, None)
+        children = dashboard_data.read_children(selected, paths)
+        context.update(
+            {
+                "run": built["run"],
+                "folds": built["folds"],
+                "overall": built["overall"],
+                "segments": built["segments"],
+                "audit": built["audit"],
+                "post_hoc": built["post_hoc"],
+                "feature_importance": built["feature_importance"],
+                "reconciliation": built["reconciliation"],
+                "exclusions": built["exclusions"],
+                "data_quality": built["data_quality"],
+                "history": built["history"],
+                "acceptance": built["acceptance"],
+                "hashes": built["hashes"],
+                "environment": built["environment"],
+                "artifacts": children["artifacts"],
+                "decisions": children["decisions"],
+                "metrics": children["metrics"],
+                "report_link": f"{selected}.html",
+                "forecast": _forecast_rows(
+                    paths,
+                    selected,
+                    str(config.get("data", {}).get("metric") or "units"),
+                ),
+            }
+        )
+    context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
+    return context
+
+
+def generate_static_dashboard(
+    config_path: str = DEFAULT_CONFIG,
+    *,
+    output_dir: str | None = None,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Создаёт автономный ``dashboard.html`` без Streamlit и сети."""
+    context = build_dashboard_context(
+        config_path, run_id=run_id, output_dir=output_dir
+    )
+    loader = FileSystemLoader(str(TEMPLATE_ROOT))
+    env = Environment(
+        loader=loader,
+        trim_blocks=True,
+        lstrip_blocks=True,
+        autoescape=select_autoescape(["html", "xml"]),
+    )
+    html = env.get_template("dashboard.html.j2").render(**context)
+    relative = f"{context['reports']}/{DEFAULT_DASHBOARD}"
+    storage.write_text_atomic(relative, html)
+    return {
+        "selected": context["selected"],
+        "html": relative,
+        "runs": len(context["runs"]),
+        "acceptance_status": context["acceptance"]["status"],
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Собирает CLI отчёта."""
+    parser = argparse.ArgumentParser(description="Markdown/HTML-отчёт по ML-запуску")
+    parser.add_argument("--run-id", default=None, help="run_id модели; по умолчанию latest")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="конфигурация модели")
+    parser.add_argument("--output-dir", default=None, help="каталог отчётов")
+    parser.add_argument(
+        "--static-dashboard",
+        action="store_true",
+        help="собрать data/reports/dashboard.html без веб-сервера",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Точка входа ``python -m src.report``."""
+    args = build_parser().parse_args(argv)
+    try:
+        if args.static_dashboard:
+            result = generate_static_dashboard(
+                config_path=args.config,
+                output_dir=args.output_dir,
+                run_id=args.run_id,
+            )
+            print(f"Dashboard: {result['html']}")
+            print(f"Запусков: {result['runs']}; выбран: {result['selected']}")
+            print(f"Приёмка: {result['acceptance_status']}")
+            return 0
+        result = generate_report(
+            args.run_id,
+            config_path=args.config,
+            output_dir=args.output_dir,
+        )
+    except (ValueError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"Markdown: {result['markdown']}")
+    print(f"HTML: {result['html']}")
+    print(f"Приёмка: {result['acceptance_status']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

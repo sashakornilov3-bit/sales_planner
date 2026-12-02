@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+:root { color-scheme: light; --ink:#17202a; --muted:#5b6b7b; --line:#d8e0e8;
+  --bg:#f6f8fb; --card:#ffffff; --accent:#1f5f8b; --fail:#b42318; --pass:#17663a; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.5 "Segoe UI", Arial, sans-serif; }
+header { background:var(--accent); color:#fff; padding:24px 32px; }
+header h1 { margin:0 0 4px; font-size:26px; }
+header p { margin:0; opacity:.9; }
+nav { position:sticky; top:0; background:#fff; border-bottom:1px solid var(--line);
+  padding:10px 32px; z-index:2; }
+nav a { color:var(--accent); text-decoration:none; margin-right:18px; font-weight:600; }
+main { padding:24px 32px 60px; max-width:1280px; margin:0 auto; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px;
+  padding:20px; margin:0 0 20px; }
+h2 { margin:0 0 14px; font-size:20px; }
+h3 { margin:18px 0 8px; font-size:16px; }
+p { margin:8px 0; }
+table { border-collapse:collapse; width:100%; font-size:14px; }
+th, td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+th { background:#eef3f8; }
+tr:nth-child(even) td { background:#fbfcfe; }
+code { background:#eef3f8; padding:1px 5px; border-radius:4px; font-size:13px; }
+.badge { display:inline-block; padding:2px 9px; border-radius:999px; font-weight:700;
+  font-size:12px; border:1px solid currentColor; }
+.pass { color:var(--pass); }
+.fail { color:var(--fail); }
+.muted { color:var(--muted); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
+.kpi { border:1px solid var(--line); border-radius:8px; padding:12px; background:#fbfcfe; }
+.kpi b { display:block; font-size:22px; margin-top:4px; }
+.wrap { overflow-x:auto; }
+footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+<h1>{{ title }}</h1>
+<p>Автономный снимок: только чтение registry.sqlite и data/, без внешних запросов и сервера.</p>
+<p>Сгенерировано: <code>{{ generated_at }}</code></p>
+</header>
+<nav>
+<a href="#runs">Реестр</a>
+<a href="#metrics">Метрики</a>
+<a href="#forecast">Прогноз</a>
+<a href="#audit">Аудит</a>
+<a href="#data">Данные</a>
+<a href="#manifest">Манифест</a>
+</nav>
+<main>
+
+<section id="runs">
+<h2>1. Реестр запусков и статусы</h2>
+{% if runs %}
+<div class="wrap">
+<table>
+<tr><th>run_id</th><th>Начат</th><th>Завершён</th><th>Статус</th><th>Приёмка</th><th>Выборка</th><th>Дней</th><th>Строк</th></tr>
+{% for row in runs %}
+<tr>
+<td><code>{{ row.run_id }}</code></td><td>{{ row.started }}</td><td>{{ row.finished }}</td>
+<td>{{ row.status }}</td>
+<td class="{% if row.acceptance == 'PASS' %}pass{% elif row.acceptance == 'FAIL' %}fail{% endif %}">{{ row.acceptance }}</td>
+<td>{{ row.sampled }}</td><td>{{ row.days }}</td><td>{{ row.rows }}</td>
+</tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Реестр пуст или registry.sqlite ещё не создан.</p>
+{% endif %}
+{% if run %}
+<p>Выбран запуск <code>{{ run.run_id }}</code>.
+{% if report_link %}<a href="{{ report_link }}">Полный отчёт</a>.{% endif %}</p>
+{% endif %}
+</section>
+
+{% if run %}
+<section id="metrics">
+<h2>2. Метрики LightGBM vs ETS, фолды и сегменты</h2>
+<div class="grid">
+<div class="kpi">WAPE LightGBM <b>{{ overall.lightgbm.wape_display }}</b></div>
+<div class="kpi">WAPE ETS <b>{{ overall.ets.wape_display }}</b></div>
+<div class="kpi">MASE LightGBM <b>{{ overall.lightgbm.mase_display }}</b></div>
+<div class="kpi">Покрытие 80% <b>{{ acceptance.status }}</b></div>
+</div>
+<h3>Средние метрики</h3>
+<div class="wrap">
+<table>
+<tr><th>Модель</th><th>WAPE</th><th>MASE</th><th>MAE</th><th>RMSE</th></tr>
+<tr><td>LightGBM</td><td>{{ overall.lightgbm.wape_display }}</td><td>{{ overall.lightgbm.mase_display }}</td><td>{{ overall.lightgbm.mae_display }}</td><td>{{ overall.lightgbm.rmse_display }}</td></tr>
+<tr><td>ETS</td><td>{{ overall.ets.wape_display }}</td><td>{{ overall.ets.mase_display }}</td><td>{{ overall.ets.mae_display }}</td><td>{{ overall.ets.rmse_display }}</td></tr>
+<tr><td>Наивный прогноз</td><td>{{ overall.naive.wape_display }}</td><td>{{ overall.naive.mase_display }}</td><td>{{ overall.naive.mae_display }}</td><td>{{ overall.naive.rmse_display }}</td></tr>
+</table>
+</div>
+<h3>Фолды</h3>
+<div class="wrap">
+<table>
+<tr><th>Фолд</th><th>Обучение</th><th>Тест</th><th>WAPE LGBM</th><th>WAPE ETS</th><th>WAPE naive</th><th>MASE LGBM</th><th>Покрытие 80%</th><th>Примечание</th></tr>
+{% for row in folds %}
+<tr><td>{{ row.fold }}</td><td>{{ row.train }}</td><td>{{ row.test }}</td><td>{{ row.lgbm_wape }}</td><td>{{ row.ets_wape }}</td><td>{{ row.naive_wape }}</td><td>{{ row.lgbm_mase }}</td><td>{{ row.coverage }}</td><td>{{ row.note }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Сегменты</h3>
+<p class="muted">Показано {{ segments.rows | length }} из {{ segments.total }} сегментов.</p>
+<div class="wrap">
+<table>
+<tr><th>Сегмент</th><th>WAPE LightGBM</th><th>WAPE naive</th><th>Покрытие 80%</th><th>Фолдов</th><th>Примечание</th></tr>
+{% for row in segments.rows %}
+<tr><td>{{ row.label }}</td><td>{{ row.lgbm_wape }}</td><td>{{ row.naive_wape }}</td><td>{{ row.coverage }}</td><td>{{ row.folds }}</td><td>{{ row.note }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Важность признаков</h3>
+{% if feature_importance.rows %}
+<p class="muted">Показано {{ feature_importance.shown }} из {{ feature_importance.total }} признаков.</p>
+<div class="wrap">
+<table>
+<tr><th>Признак</th><th>Важность</th><th>Доля</th></tr>
+{% for row in feature_importance.rows %}
+<tr><td>{{ row.feature }}</td><td>{{ row.importance }}</td><td>{{ row.share }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">{{ feature_importance.reason }}</p>
+{% endif %}
+<h3>Приёмка</h3>
+<p>Статус:
+<span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% endif %}">{{ acceptance.status }}</span></p>
+<div class="wrap">
+<table>
+<tr><th>Проверка</th><th>Факт</th><th>Цель</th><th>Статус</th></tr>
+{% for row in acceptance.checks %}
+<tr><td>{{ row.name }}</td><td>{{ row.actual }}</td><td>{{ row.target }}</td><td>{{ row.status }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% if acceptance.reasons %}<p class="fail">Причины: {{ acceptance.reasons | join('; ') }}</p>{% endif %}
+</section>
+
+<section id="forecast">
+<h2>3. Прогноз 6 недель с интервалами</h2>
+{% if forecast.reason %}
+<p class="muted">{{ forecast.reason }}</p>
+{% else %}
+<h3>Сумма по датам</h3>
+<div class="wrap">
+<table>
+<tr><th>Дата</th><th>Прогноз</th><th>Нижняя граница 80%</th><th>Верхняя граница 80%</th></tr>
+{% for row in forecast.by_date %}
+<tr><td>{{ row.date }}</td><td>{{ row.forecast }}</td><td>{{ row.lower }}</td><td>{{ row.upper }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Топ-10 клиентов по прогнозу</h3>
+<div class="wrap">
+<table>
+<tr><th>Клиент</th><th>Прогноз</th></tr>
+{% for row in forecast.by_client %}
+<tr><td>{{ row.client }}</td><td>{{ row.forecast }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<p class="muted">Интерактивные фильтры Клиент / Номенклатура / Адрес доступны в Streamlit-версии.</p>
+{% endif %}
+</section>
+
+<section id="audit">
+<h2>4. Аудит утечек и достаточность истории</h2>
+<h3>Аудит утечек</h3>
+<p>Статус: <span class="badge {% if audit.status == 'PASS' %}pass{% elif audit.status == 'FAIL' %}fail{% endif %}">{{ audit.status }}</span></p>
+{% if audit.reason %}<p class="muted">{{ audit.reason }}</p>{% endif %}
+{% if audit.blocking %}<p class="fail">Блокирующие проверки: {{ audit.blocking | join(', ') }}</p>{% endif %}
+<div class="wrap">
+<table>
+<tr><th>Проверка</th><th>Статус</th></tr>
+{% for row in audit.checks %}
+<tr><td>{{ row.name }}</td><td>{{ row.status }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Post-hoc признаки</h3>
+<p>Статус: <span class="badge {% if post_hoc.status == 'PASS' %}pass{% elif post_hoc.status == 'FAIL' %}fail{% endif %}">{{ post_hoc.status }}</span></p>
+{% if post_hoc.note %}<p class="muted">{{ post_hoc.note }}</p>{% endif %}
+{% if post_hoc.rows %}
+<div class="wrap">
+<table>
+<tr><th>Область</th><th>Признак</th><th>Статус</th></tr>
+{% for row in post_hoc.rows %}
+<tr><td>{{ row.scope }}</td><td>{{ row.feature }}</td><td>{{ row.status }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endif %}
+{% if post_hoc.errors %}<p class="fail">{{ post_hoc.errors | join('; ') }}</p>{% endif %}
+<h3>Согласование иерархии</h3>
+<p>Статус: <span class="badge {% if reconciliation.status == 'PASS' %}pass{% elif reconciliation.status == 'FAIL' %}fail{% endif %}">{{ reconciliation.status }}</span></p>
+<div class="grid">
+<div class="kpi">Допуск <b>{{ reconciliation.tolerance }}</b></div>
+<div class="kpi">Макс. отклонение <b>{{ reconciliation.max_deviation }}</b></div>
+<div class="kpi">Нарушения <b>{{ reconciliation.violations }}</b></div>
+</div>
+{% if reconciliation.deviations %}
+<div class="wrap">
+<table>
+<tr><th>Метрика</th><th>Отклонение</th><th>Статус</th></tr>
+{% for row in reconciliation.deviations %}
+<tr><td>{{ row.name }}</td><td>{{ row.deviation }}</td><td>{{ row.status }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endif %}
+{% if reconciliation.reason %}<p class="muted">{{ reconciliation.reason }}</p>{% endif %}
+<h3>Достаточность истории</h3>
+<div class="grid">
+<div class="kpi">Доступно дней <b>{{ history.available }}</b></div>
+<div class="kpi">Требуется дней <b>{{ history.required }}</b></div>
+<div class="kpi">Дефицит <b>{{ history.deficit }}</b></div>
+<div class="kpi">Достаточно <b>{{ 'да' if history.sufficient else 'нет' }}</b></div>
+</div>
+<p class="muted">Основание: {{ history.basis }}; мин. недель обучения: {{ history.min_train_weeks }}; фолдов: {{ history.n_folds }}.</p>
+</section>
+
+<section id="data">
+<h2>5. Данные и качество</h2>
+<div class="grid">
+<div class="kpi">Строк прочитано <b>{{ data_quality.read }}</b></div>
+<div class="kpi">Строк оставлено <b>{{ data_quality.kept }}</b></div>
+<div class="kpi">Строк исключено <b>{{ data_quality.excluded }}</b></div>
+<div class="kpi">Доля выборки <b>{{ data_quality.fraction }}</b></div>
+</div>
+{% if data_quality.sampled %}<p class="fail">{{ illustrative }} Использована выборка сущностей; прогноз нельзя использовать как утверждённый план.</p>{% endif %}
+<h3>Паспорт источника</h3>
+<div class="wrap">
+<table>
+<tr><th>Показатель</th><th>Значение</th></tr>
+{% for row in data_quality.rows %}
+<tr><td>{{ row.name }}</td><td>{{ row.value }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Исключённые строки</h3>
+{% if exclusions.rows %}
+<div class="wrap">
+<table>
+<tr><th>Причина</th><th>Область</th><th>Строк</th><th>Доля</th></tr>
+{% for row in exclusions.rows %}
+<tr><td>{{ row.reason }}</td><td>{{ row.scope }}</td><td>{{ row.count }}</td><td>{{ row.share }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Исключённые строки не зафиксированы.</p>
+{% endif %}
+{% if exclusions.info %}<p class="muted">{{ exclusions.info }}</p>{% endif %}
+<p class="muted">Хеш исключённых строк: <code>{{ data_quality.excluded_sha256 }}</code></p>
+</section>
+
+<section id="manifest">
+<h2>6. Манифест и хеши</h2>
+<h3>Паспортные хеши</h3>
+<div class="wrap">
+<table>
+<tr><th>Поле</th><th>Значение</th></tr>
+{% for row in hashes %}
+<tr><td>{{ row.name }}</td><td><code>{{ row.value }}</code></td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Окружение</h3>
+<div class="wrap">
+<table>
+<tr><th>Поле</th><th>Значение</th></tr>
+{% for row in environment %}
+<tr><td>{{ row.name }}</td><td>{{ row.value }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<h3>Артефакты реестра</h3>
+{% if artifacts %}
+<div class="wrap">
+<table>
+<tr><th>Тип</th><th>Путь</th><th>SHA-256</th><th>Байт</th></tr>
+{% for row in artifacts %}
+<tr><td>{{ row.kind }}</td><td><code>{{ row.path }}</code></td><td><code>{{ row.sha256 }}</code></td><td>{{ row.bytes }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Артефакты в реестре отсутствуют.</p>
+{% endif %}
+<h3>Решения человека</h3>
+{% if decisions %}
+<div class="wrap">
+<table>
+<tr><th>Решение</th><th>Автор</th><th>Время</th><th>Основание</th></tr>
+{% for row in decisions %}
+<tr><td>{{ row.decision }}</td><td>{{ row.decided_by }}</td><td>{{ row.decided_at }}</td><td>{{ row.basis }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Решения по запуску не зафиксированы.</p>
+{% endif %}
+</section>
+{% endif %}
+
+</main>
+<footer>Данные: registry.sqlite и data/. Внешние запросы не выполняются.</footer>
+</body>
+</html>

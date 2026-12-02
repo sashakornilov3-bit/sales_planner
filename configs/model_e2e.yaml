@@ -1,0 +1,181 @@
+data:
+  input: data/cleaned_fact.parquet
+  as_of: null
+  metric: units
+  max_rows_in_memory: 2000000
+target:
+  column: Отгружено шт
+  source_column: Отгружено, шт
+  aggregation: sum
+  grain:
+  - Клиент
+  - Номенклатура
+  - Адрес доставки
+  - Дата
+  exclude_promo: true
+  censoring_days: 7
+  note_column: Примечание
+  exclusions:
+    service_markers:
+    - итого
+    - итог
+    - сумма
+    - всего
+    - всего по компании
+    - подытог
+    - общий итог
+    - —
+    - '-'
+    - ''
+    row_pattern: test|тест|пример|шаблон
+  assumptions:
+  - Целевая переменная = валовая отгрузка
+  - Возвраты и недогрузы не вычитаются
+  - Промо-строки входят в ML как бинарный признак
+  - Последние 7 дней перед срезом исключаются из обучения
+metric_columns:
+  units: Отгружено шт
+  kg: Отгружено кг
+  amount: Сумма без НДС
+horizon:
+  weeks: 6
+  step: day
+validation:
+  scheme: rolling_origin
+  min_train_weeks: 52
+  test_window_weeks: 1
+  step_weeks: 1
+  n_folds: 4
+  embargo_days: 7
+  group_key:
+  - Клиент
+  - Номенклатура
+  - Адрес доставки
+model:
+  candidate: lightgbm
+  params:
+    n_estimators: 250
+    learning_rate: 0.05
+    max_depth: 6
+    num_leaves: 31
+    min_child_samples: 20
+    subsample: 0.8
+    colsample_bytree: 0.8
+  tuning:
+    enabled: true
+    max_candidates: 4
+    inner_splits: 2
+    grid:
+      n_estimators:
+      - 200
+      - 300
+      learning_rate:
+      - 0.05
+      - 0.1
+      num_leaves:
+      - 15
+      - 31
+      max_depth:
+      - 4
+      - 6
+      min_child_samples:
+      - 20
+      subsample:
+      - 0.8
+      colsample_bytree:
+      - 0.8
+  deterministic: true
+  num_threads: 1
+  seed: 42
+  include_promo: true
+  sampling:
+    fraction: 1.0
+    stratify_by: Категория
+features:
+  lags:
+  - 7
+  - 14
+  - 21
+  - 28
+  - 35
+  - 42
+  rolling_windows:
+  - 7
+  - 14
+  - 28
+  - 56
+  calendar: true
+  holidays_country: RU
+  hierarchy_levels:
+  - Группа
+  - Категория
+  - Торговая марка
+  promo:
+    enabled: true
+    known_at_planning: true
+    future_fill: 0
+  post_hoc:
+    enabled: false
+    require_audit: true
+    shelf_life: Остаточный срок годности %
+    return_amount: Доля согласованного возврата, руб. с НДС
+    shortfall_qty: Недогруз шт
+    unit_price: false
+  forbidden:
+  - Сумма с НДС
+  no_global_aggregates: true
+metrics:
+  primary: wape
+  secondary:
+  - mase
+  - mae
+  - rmse
+  interval_coverage: 0.8
+  bootstrap_iterations: 1000
+  bootstrap_seed: 42
+segments:
+- Супер Категория
+- Категория
+- Канал продаж
+- ФорматТТ
+- Область
+- zero_share
+reconciliation:
+  method: top_down_proportional
+  hierarchy_tolerance: 0.005
+forecast:
+  interval_level: 0.8
+  residual_quantiles:
+  - 0.1
+  - 0.9
+  history_window_days: 120
+  status: draft
+paths:
+  data: data
+  input: data/cleaned_fact.parquet
+  cleaned_fact: data/cleaned_fact.parquet
+  excluded_rows: data/excluded_rows.parquet
+  ingest_log: data/ingest_log.json
+  features: data/features
+  features_schema: data/features/features_schema.json
+  models: data/models
+  evaluations: data/evaluations
+  forecasts: data/forecasts
+  audits: data/audits
+  reports: data/reports
+  experiments: data/experiments.json
+  report: data/validation_report.json
+  registry: data/registry.sqlite
+  manifests: data/manifests
+  latest_model: data/models/latest.json
+  latest_forecast: data/forecasts/latest.json
+acceptance:
+  wape_max: 0.35
+  mase_max: 1.5
+  coverage_min: 0.7
+  hierarchy_tolerance: 0.005
+  min_folds: 4
+runtime:
+  allow_network: false
+  allow_paid_apis: false
+  allow_telemetry: false

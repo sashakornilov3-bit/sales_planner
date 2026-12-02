@@ -14,6 +14,8 @@ from workflow import (
     run_export,
     run_forecast,
     run_ingest,
+    run_ml_export,
+    run_ml_features,
     run_season,
     run_validate,
 )
@@ -96,6 +98,14 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_audit.add_argument("--config", default="configs/model.yaml")
     ml_audit.set_defaults(handler=handle_ml_audit)
 
+    ml_export = commands.add_parser("ml-export", help="экспортировать обучение и прогноз в Excel")
+    ml_export.add_argument("--run-id")
+    ml_export.add_argument("--horizon", default=defaults["ml_horizon"])
+    ml_export.add_argument("--output", default=defaults.get("ml_output") or None)
+    ml_export.add_argument("--max-rows", type=int)
+    ml_export.add_argument("--config", default="configs/model.yaml")
+    ml_export.set_defaults(handler=handle_ml_export)
+
     export = commands.add_parser("export", help="экспортировать версию плана")
     export.add_argument("--format", default=defaults["export_format"])
     export.add_argument("--version", required=True)
@@ -167,10 +177,8 @@ def handle_export(args: argparse.Namespace, config: dict[str, Any]) -> None:
 def handle_ml_features(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Строит point-in-time признаки и сохраняет Parquet."""
     del config
-    from ml.features import feature_dataset_run
-
     print_result(
-        feature_dataset_run(
+        run_ml_features(
             config_path=args.config,
             input_path=args.input,
             as_of=args.as_of,
@@ -242,6 +250,20 @@ def handle_ml_audit(args: argparse.Namespace, config: dict[str, Any]) -> None:
             "warnings": report["warnings"],
             "notes": [f"Отчёт: data/audits/{report['run_id']}_leakage.json"],
         }
+    )
+
+
+def handle_ml_export(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Экспортирует артефакты ML и прогноз в Excel."""
+    del config
+    print_result(
+        run_ml_export(
+            config_path=args.config,
+            run_id=args.run_id,
+            output=args.output,
+            horizon=args.horizon,
+            max_rows=args.max_rows,
+        )
     )
 
 

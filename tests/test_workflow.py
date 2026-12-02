@@ -16,11 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from storage import load_config, read_fact
 from workflow import (
+    export_dashboard,
+    load_dashboard,
     run_baseline,
     run_full_cycle,
     run_ingest,
     run_ml_audit,
     run_ml_evaluate,
+    run_ml_export,
     run_ml_features,
     run_ml_predict,
     run_ml_train,
@@ -135,17 +138,26 @@ class WorkflowTests(unittest.TestCase):
             "title": "ML-признаки",
             "rows": [{"строк": 10}],
             "warnings": [],
-            "metadata": {"output": "data/features/features.parquet"},
+            "metadata": {
+                "output": "data/features/features.parquet",
+                "schema": "data/features/features_schema.json",
+            },
         }
-        with patch("ml.features.feature_dataset_run", return_value=payload) as run:
+        with patch("src.features.run_features", return_value=payload) as run:
             result = run_ml_features("configs/model.yaml", "data.parquet", "2024-12-01", "kg")
         run.assert_called_once_with(
-            config_path="configs/model.yaml",
-            input_path="data.parquet",
-            as_of="2024-12-01",
+            "data.parquet",
+            "2024-12-01",
             metric="kg",
+            config_path="configs/model.yaml",
         )
-        self.assertEqual(result["notes"], ["Файл: data/features/features.parquet"])
+        self.assertEqual(
+            result["notes"],
+            [
+                "Файл: data/features/features.parquet",
+                "Схема: data/features/features_schema.json",
+            ],
+        )
         self.assertEqual(result["rows"], payload["rows"])
 
     def test_ml_train_returns_run_id(self) -> None:
@@ -219,6 +231,62 @@ class WorkflowTests(unittest.TestCase):
                 {"проверка": "target", "статус": "ok"},
             ],
         )
+
+    def test_run_ml_export_returns_output_path(self) -> None:
+        """ML-экспорт прокидывает параметры и путь XLSX в результат."""
+        payload = {
+            "title": "ML-экспорт",
+            "rows": [{"run_id": "abc123"}],
+            "warnings": ["прогноз не найден"],
+            "notes": ["Листы: Сводка"],
+            "run_id": "abc123",
+            "output": "exports/ml_abc123.xlsx",
+        }
+        with patch("ml.export.export_run", return_value=payload) as run:
+            result = run_ml_export(
+                "configs/model.yaml", "abc123", "exports/ml_abc123.xlsx", "3w", 100
+            )
+        run.assert_called_once_with(
+            run_id="abc123",
+            config_path="configs/model.yaml",
+            output="exports/ml_abc123.xlsx",
+            horizon="3w",
+            max_rows=100,
+        )
+        self.assertEqual(result["run_id"], "abc123")
+        self.assertEqual(result["output"], "exports/ml_abc123.xlsx")
+        self.assertEqual(result["warnings"], ["прогноз не найден"])
+
+    def test_load_dashboard_delegates_to_report_context(self) -> None:
+        """GUI получает контекст дашборда через общий workflow."""
+        payload = {"selected": "abc123", "runs": []}
+        with patch(
+            "src.report.build_dashboard_context", return_value=payload
+        ) as build:
+            result = load_dashboard("configs/model.yaml", "abc123")
+        build.assert_called_once_with("configs/model.yaml", run_id="abc123")
+        self.assertEqual(result, payload)
+
+    def test_export_dashboard_returns_html_contract(self) -> None:
+        """Экспорт дашборда возвращает путь HTML и статус приёмки."""
+        payload = {
+            "selected": "abc123",
+            "html": "data/reports/dashboard.html",
+            "runs": 1,
+            "acceptance_status": "PASS",
+        }
+        with patch(
+            "src.report.generate_static_dashboard", return_value=payload
+        ) as generate:
+            result = export_dashboard("configs/model.yaml", "abc123")
+        generate.assert_called_once_with(
+            "configs/model.yaml", run_id="abc123", output_dir=None
+        )
+        self.assertEqual(result["html"], payload["html"])
+        self.assertEqual(result["output"], payload["html"])
+        self.assertEqual(result["selected"], "abc123")
+        self.assertEqual(result["acceptance_status"], "PASS")
+        self.assertEqual(result["rows"][0]["запусков"], 1)
 
     def test_run_full_cycle_accepts_export_fixture(self) -> None:
         """Полный цикл проходит на 28-колоночной выгрузке во временном data-root."""

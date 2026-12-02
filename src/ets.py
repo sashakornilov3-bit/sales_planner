@@ -1,0 +1,485 @@
+from __future__ import annotations
+
+"""ETS-бенчмарк и fallback для ML-прогноза отгрузок."""
+
+import math
+import multiprocessing
+import os
+import warnings
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from ml.evaluate import mae, mase, wape
+from ml.features import DATE, ENTITY_KEYS, TARGET, parse_as_of, read_ml_fact
+from ml.splits import select_fold
+from storage import (
+    load_config,
+    load_yaml_config,
+    read_json,
+    read_parquet,
+    write_json_atomic,
+)
+
+WEEK_DAYS = 7
+SEASONAL_PERIODS = 52
+MIN_SEASONAL_WEEKS = 52
+
+
+def _resolve_run_id(run_id: str | None, paths: dict[str, Any]) -> str:
+    """Берёт явный run_id или последнюю обученную модель."""
+    if run_id:
+        return run_id
+    try:
+        latest = read_json(str(paths["latest_model"]))
+    except ValueError as exc:
+        raise ValueError("Нет обученной модели: сначала выполните ml-train") from exc
+    value = latest.get("run_id") if isinstance(latest, dict) else None
+    if not value:
+        raise ValueError("В latest_model.json нет run_id")
+    return str(value)
+
+
+def _weekly_matrix(
+    daily: pd.DataFrame,
+    keys: list[str],
+    anchor: pd.Timestamp,
+    value: str,
+) -> pd.DataFrame:
+    """Агрегирует дневные значения до недель, заканчивающихся в anchor."""
+    work = daily[[*keys, DATE, value]].copy()
+    work[DATE] = pd.to_datetime(work[DATE], errors="coerce")
+    work = work[work[DATE].notna() & (work[DATE] <= anchor)]
+    if work.empty:
+        return pd.DataFrame()
+    weeks_back = ((anchor - work[DATE]).dt.days // WEEK_DAYS).astype("int64")
+    work["_week_end"] = anchor - pd.to_timedelta(weeks_back * WEEK_DAYS, unit="D")
+    grouped = work.groupby([*keys, "_week_end"], sort=False, dropna=False)[value].sum()
+    matrix = grouped.unstack("_week_end")
+    if matrix.empty:
+        return matrix
+    weeks = pd.date_range(matrix.columns.min(), anchor, freq=f"{WEEK_DAYS}D")
+    matrix = matrix.reindex(columns=weeks)
+    first = work.groupby(keys, sort=False, dropna=False)[DATE].min()
+    first = first.reindex(matrix.index)
+    first_week = anchor - pd.to_timedelta(
+        ((anchor - first).dt.days // WEEK_DAYS) * WEEK_DAYS, unit="D"
+    )
+    partial = (first_week - pd.Timedelta(days=WEEK_DAYS - 1)) < first
+    first_week = first_week.where(~partial, first_week - pd.Timedelta(days=WEEK_DAYS))
+    mask = weeks.to_numpy()[None, :] >= first_week.to_numpy()[:, None]
+    matrix = matrix.where(mask).fillna(0.0)
+    return matrix
+
+
+def _fit_ets(values: np.ndarray, steps: int, seasonal: bool) -> np.ndarray:
+    """Подгоняет ETSModel с фиксированной спецификацией."""
+    from statsmodels.tsa.exponential_smoothing.ets import ETSModel
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = ETSModel(
+            values,
+            error="add",
+            trend="add",
+            damped_trend=False,
+            seasonal="add" if seasonal else None,
+            seasonal_periods=SEASONAL_PERIODS if seasonal else None,
+            initialization_method="estimated",
+        )
+        fitted = model.fit(disp=False, maxiter=1000)
+        forecast = np.asarray(fitted.forecast(steps), dtype=float)
+    return np.clip(np.nan_to_num(forecast, nan=0.0), 0.0, None)
+
+
+def _fit_forecast(
+    values: np.ndarray,
+    steps: int,
+) -> tuple[np.ndarray, str, float | None, bool, bool]:
+    """Строит ETS-прогноз без тюнинга и с детерминированным fallback."""
+    clean = np.nan_to_num(np.asarray(values, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
+    clean = np.clip(clean, 0.0, None)
+    if len(clean) == 0:
+        return np.zeros(steps), "none", 1.0, True, False
+    if float(clean.sum()) == 0.0:
+        return np.zeros(steps), "none", 1.0, False, False
+    seasonal = len(clean) >= MIN_SEASONAL_WEEKS
+    if seasonal:
+        try:
+            return _fit_ets(clean, steps, True), "add", None, False, False
+        except (ValueError, TypeError, RuntimeError, np.linalg.LinAlgError):
+            pass
+    try:
+        return _fit_ets(clean, steps, False), "none", 1.0, False, seasonal
+    except (ValueError, TypeError, RuntimeError, np.linalg.LinAlgError):
+        naive = np.repeat(clean[-1], steps)
+        return np.clip(naive, 0.0, None), "none", 1.0, True, seasonal
+
+
+def _worker_count() -> int:
+    """Возвращает число процессов ETS из ``ML_ETS_WORKERS``."""
+    try:
+        requested = int(os.environ.get("ML_ETS_WORKERS", "1"))
+    except ValueError:
+        requested = 1
+    limit = max(1, int(os.cpu_count() or 1))
+    return min(max(1, requested), limit)
+
+
+def _fit_many(
+    values: list[np.ndarray],
+    steps: int,
+) -> list[tuple[np.ndarray, str, float | None, bool, bool]]:
+    """Считает ETS для серий параллельно с сохранением порядка."""
+    workers = _worker_count()
+    if workers <= 1 or len(values) < 2:
+        return [_fit_forecast(item, steps) for item in values]
+    tasks = [steps for _ in values]
+    try:
+        method = os.environ.get(
+            "ML_ETS_START_METHOD", "spawn" if os.name == "nt" else "fork"
+        )
+        context = multiprocessing.get_context(method)
+        with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
+            return list(pool.map(_fit_forecast, values, tasks, chunksize=16))
+    except (OSError, RuntimeError, ValueError):
+        return [_fit_forecast(item, steps) for item in values]
+
+
+def _series_values(matrix: pd.DataFrame, key: tuple[Any, ...]) -> np.ndarray:
+    """Возвращает недельный ряд сущности без ведущих пропусков."""
+    if key not in matrix.index:
+        return np.asarray([], dtype=float)
+    values = matrix.loc[key]
+    if isinstance(values, pd.DataFrame):
+        values = values.iloc[0]
+    return pd.to_numeric(values, errors="coerce").fillna(0.0).to_numpy(dtype=float)
+
+
+def _test_weekly(
+    test: pd.DataFrame,
+    keys: list[str],
+    anchor: pd.Timestamp,
+) -> pd.DataFrame:
+    """Агрегирует тестовые дни в недельные шаги после anchor."""
+    work = test[[*keys, DATE, TARGET]].copy()
+    work[DATE] = pd.to_datetime(work[DATE], errors="coerce")
+    work = work[work[DATE].notna()]
+    work["_step"] = ((work[DATE] - (anchor + pd.Timedelta(days=1))).dt.days // WEEK_DAYS) + 1
+    work = work[work["_step"] >= 1]
+    return (
+        work.groupby([*keys, "_step"], sort=False, dropna=False)[TARGET]
+        .sum()
+        .unstack("_step")
+    )
+
+
+def _fold_report(
+    snapshot: pd.DataFrame,
+    fold: dict[str, Any],
+    keys: list[str],
+) -> tuple[dict[str, Any], list[str]]:
+    """Считает WAPE/MASE на одном LightGBM-фолде."""
+    train, test = select_fold(snapshot, fold, DATE)
+    warnings_list: list[str] = []
+    if train.empty or test.empty:
+        raise ValueError(f"Фолд {fold.get('fold')} пуст в features.parquet")
+    anchor = pd.Timestamp(fold["train_end"]).normalize()
+    test_end = pd.Timestamp(fold["test_end"]).normalize()
+    steps = max(1, math.ceil((test_end - anchor).days / WEEK_DAYS))
+    matrix = _weekly_matrix(train, keys, anchor, TARGET)
+    actual_matrix = _test_weekly(test, keys, anchor)
+    if matrix.empty or actual_matrix.empty:
+        raise ValueError(f"Фолд {fold.get('fold')} не дал недельных рядов")
+    actual_values: list[float] = []
+    predicted_values: list[float] = []
+    baseline_values: list[float] = []
+    short_series = 0
+    fallback_series = 0
+    seasonal_fallback = 0
+    keys_list = list(actual_matrix.index)
+    values_list = [_series_values(matrix, key) for key in keys_list]
+    fits = _fit_many(values_list, steps)
+    for key, values, fit in zip(keys_list, values_list, fits, strict=True):
+        history = len(values)
+        if history < MIN_SEASONAL_WEEKS:
+            short_series += 1
+        forecast, _, _, fallback, seasonal_failed = fit
+        if fallback:
+            fallback_series += 1
+        if seasonal_failed and not fallback:
+            seasonal_fallback += 1
+        baseline = float(values[-1]) if history else 0.0
+        row = actual_matrix.loc[key]
+        if isinstance(row, pd.DataFrame):
+            row = row.iloc[0]
+        for step, actual in row.items():
+            index = int(step) - 1
+            if index < 0 or index >= steps or pd.isna(actual):
+                continue
+            actual_values.append(float(actual))
+            predicted_values.append(float(forecast[index]))
+            baseline_values.append(baseline)
+    actual_array = np.asarray(actual_values, dtype=float)
+    predicted_array = np.asarray(predicted_values, dtype=float)
+    baseline_array = np.asarray(baseline_values, dtype=float)
+    if not len(actual_array):
+        raise ValueError(f"Фолд {fold.get('fold')} не дал пар факт/прогноз")
+    report = {
+        "fold": int(fold["fold"]),
+        "train_start": fold["train_start"],
+        "train_end": fold["train_end"],
+        "test_start": fold["test_start"],
+        "test_end": fold["test_end"],
+        "forecast_start": (anchor + pd.Timedelta(days=1)).strftime("%Y-%m-%d"),
+        "forecast_end": (anchor + pd.Timedelta(days=steps * WEEK_DAYS)).strftime("%Y-%m-%d"),
+        "steps": steps,
+        "series": int(actual_matrix.shape[0]),
+        "rows": int(len(actual_array)),
+        "short_series": short_series,
+        "seasonal_fallback": seasonal_fallback,
+        "fallback_series": fallback_series,
+        "metrics": {
+            "wape": wape(actual_array, predicted_array),
+            "mase": mase(actual_array, predicted_array, baseline_array),
+            "mae": mae(actual_array, predicted_array),
+        },
+    }
+    if short_series:
+        warnings_list.append(
+            f"Фолд {fold['fold']}: сезонность отключена для {short_series} серий "
+            f"с историей <{MIN_SEASONAL_WEEKS} недель; сезонный индекс 1.0"
+        )
+    if seasonal_fallback:
+        warnings_list.append(
+            f"Фолд {fold['fold']}: сезонный ETS недоступен для {seasonal_fallback} "
+            "серий; использован ETS без сезонности"
+        )
+    if fallback_series:
+        warnings_list.append(
+            f"Фолд {fold['fold']}: ETS не сошёлся для {fallback_series} серий, "
+            "использован последний недельный уровень"
+        )
+    return report, warnings_list
+
+
+def _final_forecast(
+    source_daily: pd.DataFrame,
+    entity_keys: pd.DataFrame,
+    keys: list[str],
+    anchor: pd.Timestamp,
+    horizon_weeks: int,
+    metric: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Строит шестинедельный ETS-прогноз по каждой серии."""
+    daily = source_daily.merge(entity_keys, on=keys, how="inner")
+    matrix = _weekly_matrix(daily, keys, anchor, metric)
+    if matrix.empty:
+        raise ValueError("Не удалось построить недельные ряды для ETS-прогноза")
+    rows: list[dict[str, Any]] = []
+    forecast_by_week: dict[int, float] = {week: 0.0 for week in range(1, horizon_weeks + 1)}
+    short_series = 0
+    fallback_series = 0
+    seasonal_fallback = 0
+    keys_list = list(matrix.index)
+    values_list = [_series_values(matrix, key) for key in keys_list]
+    fits = _fit_many(values_list, horizon_weeks)
+    for key, values, fit in zip(keys_list, values_list, fits, strict=True):
+        history = len(values)
+        if history < MIN_SEASONAL_WEEKS:
+            short_series += 1
+        forecast, seasonality, seasonal_index, fallback, seasonal_failed = fit
+        if fallback:
+            fallback_series += 1
+        if seasonal_failed and not fallback:
+            seasonal_fallback += 1
+        for week in range(1, horizon_weeks + 1):
+            week_end = anchor + pd.Timedelta(days=week * WEEK_DAYS)
+            week_start = week_end - pd.Timedelta(days=WEEK_DAYS - 1)
+            value = float(forecast[week - 1])
+            forecast_by_week[week] += value
+            rows.append(
+                {
+                    "Клиент": key[0],
+                    "Номенклатура": key[1],
+                    "Адрес доставки": key[2],
+                    "неделя": week,
+                    "week_start": week_start.strftime("%Y-%m-%d"),
+                    "week_end": week_end.strftime("%Y-%m-%d"),
+                    "forecast": round(value, 6),
+                    "history_weeks": history,
+                    "seasonality": seasonality,
+                    "seasonal_index": seasonal_index,
+                    "fallback": fallback,
+                }
+            )
+    totals = []
+    for week in range(1, horizon_weeks + 1):
+        week_end = anchor + pd.Timedelta(days=week * WEEK_DAYS)
+        week_start = week_end - pd.Timedelta(days=WEEK_DAYS - 1)
+        totals.append(
+            {
+                "неделя": week,
+                "week_start": week_start.strftime("%Y-%m-%d"),
+                "week_end": week_end.strftime("%Y-%m-%d"),
+                "forecast": round(forecast_by_week[week], 6),
+                "series": int(matrix.shape[0]),
+            }
+        )
+    warnings_list: list[str] = []
+    if short_series:
+        warnings_list.append(
+            f"Сезонность отключена для {short_series} серий с историей "
+            f"<{MIN_SEASONAL_WEEKS} недель; сезонный индекс 1.0"
+        )
+    if seasonal_fallback:
+        warnings_list.append(
+            f"Сезонный ETS недоступен для {seasonal_fallback} серий; "
+            "использован ETS без сезонности"
+        )
+    if fallback_series:
+        warnings_list.append(
+            f"ETS не сошёлся для {fallback_series} серий, использован последний "
+            "недельный уровень"
+        )
+    return rows, totals, warnings_list
+
+
+def run_ets(
+    run_id: str | None = None,
+    config_path: str = "configs/model.yaml",
+    input_path: str | None = None,
+) -> dict[str, Any]:
+    """Считает ETS-бенчмарк на фолдах LightGBM и прогноз на 6 недель.
+
+    Args:
+        run_id: идентификатор LightGBM-прогона; по умолчанию последний.
+        config_path: путь к конфигурации ML.
+        input_path: необязательный источник факта для финального прогноза.
+
+    Returns:
+        Сводка с метриками фолдов и путём к JSON-отчёту.
+
+    Raises:
+        ValueError: нет run-артефактов, истории или валидных недельных рядов.
+    """
+    config = load_yaml_config(
+        config_path,
+        required=("data", "horizon", "paths", "target", "validation"),
+    )
+    horizons = load_config()
+    paths = config["paths"]
+    selected = _resolve_run_id(run_id, paths)
+    run_dir = f"{paths['models']}/{selected}"
+    try:
+        metadata = read_json(f"{run_dir}/metadata.json")
+        snapshot = read_parquet(f"{run_dir}/features.parquet")
+    except ValueError as exc:
+        raise ValueError(f"Нет артефактов LightGBM-прогона {selected}: {exc}") from exc
+    folds = metadata.get("folds")
+    if not isinstance(folds, list) or not folds:
+        raise ValueError(f"В metadata.json прогона {selected} нет фолдов")
+    keys = list(config["validation"].get("group_key", ENTITY_KEYS))
+    missing = [name for name in (DATE, TARGET, *keys) if name not in snapshot.columns]
+    if missing:
+        raise ValueError(f"В features.parquet отсутствуют колонки: {', '.join(missing)}")
+    horizon_weeks = int(config.get("horizon", {}).get("weeks", 6))
+    if horizon_weeks < 1:
+        raise ValueError("Горизонт ETS должен быть не меньше одной недели")
+    metric = str(metadata.get("metric", config["data"].get("metric", "units")))
+    target_column = str(metadata.get("target_column") or metric)
+    source = input_path or str(metadata.get("data_input") or config["data"]["input"])
+    source_frame = read_ml_fact(source, horizons, config, metric)
+    max_date = source_frame[DATE].max().normalize()
+    requested = metadata.get("as_of") or config["data"].get("as_of")
+    anchor = parse_as_of(requested) if requested else max_date
+    warnings_list: list[str] = []
+    if anchor > max_date:
+        warnings_list.append(
+            f"Дата среза {anchor.date()} позже данных {max_date.date()}; "
+            f"использована {max_date.date()}"
+        )
+        anchor = max_date
+    source_frame = source_frame[source_frame[DATE] <= anchor].copy()
+    if target_column not in source_frame.columns:
+        raise ValueError(f"В источнике нет целевой колонки: {target_column}")
+    source_daily = source_frame[[*keys, DATE, target_column]].rename(
+        columns={target_column: metric}
+    )
+    entity_keys = snapshot[keys].drop_duplicates()
+    fold_reports: list[dict[str, Any]] = []
+    for fold in folds:
+        report, fold_warnings = _fold_report(snapshot, fold, keys)
+        fold_reports.append(report)
+        warnings_list.extend(fold_warnings)
+    forecast_rows, totals, forecast_warnings = _final_forecast(
+        source_daily,
+        entity_keys,
+        keys,
+        anchor,
+        horizon_weeks,
+        metric,
+    )
+    warnings_list.extend(forecast_warnings)
+    if metadata.get("sampling", {}).get("illustrative"):
+        warnings_list.append(
+            "ETS использует ту же иллюстративную выборку сущностей, что и LightGBM"
+        )
+    wape_values = [item["metrics"]["wape"] for item in fold_reports]
+    mase_values = [item["metrics"]["mase"] for item in fold_reports]
+    mae_values = [item["metrics"]["mae"] for item in fold_reports]
+    overall = {
+        "wape": float(np.nanmean(wape_values)) if wape_values else math.nan,
+        "mase": float(np.nanmean(mase_values)) if mase_values else math.nan,
+        "mae": float(np.nanmean(mae_values)) if mae_values else math.nan,
+        "folds": len(fold_reports),
+    }
+    output = f"{paths['evaluations']}/{selected}_ets.json"
+    payload = {
+        "run_id": selected,
+        "model": "ets",
+        "role": "benchmark_fallback",
+        "metric": metric,
+        "as_of": anchor.strftime("%Y-%m-%d"),
+        "horizon_weeks": horizon_weeks,
+        "weekly_aggregation": "7-day buckets ending at fold train_end or as_of",
+        "seasonality_rule": {
+            "period_weeks": SEASONAL_PERIODS,
+            "min_history_weeks": MIN_SEASONAL_WEEKS,
+            "short_history_index": 1.0,
+        },
+        "folds": fold_reports,
+        "metrics": overall,
+        "forecast": forecast_rows,
+        "totals": totals,
+        "warnings": warnings_list,
+    }
+    write_json_atomic(output, payload)
+    rows = [
+        {
+            "run_id": selected,
+            "WAPE (среднее)": overall["wape"],
+            "MASE (среднее)": overall["mase"],
+            "фолдов": overall["folds"],
+            "серий в прогнозе": int(entity_keys.shape[0]),
+            "файл": output,
+        }
+    ]
+    return {
+        "title": "ETS-бенчмарк",
+        "rows": rows,
+        "warnings": warnings_list,
+        "run_id": selected,
+        "output": output,
+        "metrics": overall,
+        "metadata": {
+            "run_id": selected,
+            "as_of": payload["as_of"],
+            "metric": metric,
+            "horizon_weeks": horizon_weeks,
+            "forecast_rows": len(forecast_rows),
+            "output": output,
+        },
+    }

@@ -11,6 +11,7 @@ from disaggregate import disaggregate
 from seasonality import build_forecast, compute_indices
 from storage import (
     load_version,
+    load_yaml_config,
     next_version_id,
     read_fact,
     read_json,
@@ -215,20 +216,27 @@ def run_ml_features(
     metric: str | None = None,
 ) -> Result:
     """Строит ML-признаки и возвращает сводку для CLI/GUI."""
-    from ml.features import feature_dataset_run
+    from src.features import run_features
 
-    payload = feature_dataset_run(
-        config_path=config_path,
-        input_path=input_path,
-        as_of=as_of,
+    model = load_yaml_config(config_path, required=("data", "paths"))
+    source = input_path or str(model["data"].get("input", model["paths"]["input"]))
+    payload = run_features(
+        source,
+        as_of,
         metric=metric,
+        config_path=config_path,
     )
     metadata = payload.get("metadata", {})
     return make_result(
         str(payload.get("title", "ML-признаки")),
         payload.get("rows"),
         payload.get("warnings"),
-        [f"Файл: {metadata.get('output', '')}"] if metadata.get("output") else [],
+        [
+            f"Файл: {metadata.get('output', '')}",
+            f"Схема: {metadata.get('schema', '')}",
+        ]
+        if metadata.get("output")
+        else [],
         metadata=metadata,
     )
 
@@ -330,6 +338,74 @@ def run_ml_audit(
         run_id=selected,
         status=report.get("status"),
         critical=report.get("critical", []),
+    )
+
+
+def run_ml_export(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    output: str | None = None,
+    horizon: str | None = None,
+    max_rows: int | None = None,
+) -> Result:
+    """Экспортирует обучение и прогноз ML в Excel и возвращает сводку."""
+    from ml.export import export_run
+
+    payload = export_run(
+        run_id=run_id,
+        config_path=config_path,
+        output=output,
+        horizon=horizon,
+        max_rows=max_rows,
+    )
+    return make_result(
+        str(payload.get("title", "ML-экспорт")),
+        payload.get("rows"),
+        payload.get("warnings"),
+        payload.get("notes"),
+        run_id=payload.get("run_id"),
+        output=payload.get("output"),
+    )
+
+
+def load_dashboard(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Возвращает данные ML-дашборда для GUI без запуска сервера."""
+    from src.report import build_dashboard_context
+
+    return build_dashboard_context(config_path, run_id=run_id)
+
+
+def export_dashboard(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    output_dir: str | None = None,
+) -> Result:
+    """Генерирует автономный HTML-дашборд и возвращает путь к файлу."""
+    from src.report import generate_static_dashboard
+
+    payload = generate_static_dashboard(
+        config_path, run_id=run_id, output_dir=output_dir
+    )
+    html = str(payload.get("html", ""))
+    return make_result(
+        "ML-дашборд",
+        [
+            {
+                "run_id": payload.get("selected"),
+                "запусков": payload.get("runs"),
+                "приёмка": payload.get("acceptance_status"),
+                "файл": html,
+            }
+        ],
+        notes=[f"Файл: {html}"] if html else [],
+        html=html,
+        output=html,
+        selected=payload.get("selected"),
+        acceptance_status=payload.get("acceptance_status"),
+        runs=payload.get("runs"),
     )
 
 

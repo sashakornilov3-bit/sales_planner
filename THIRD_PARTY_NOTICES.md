@@ -12,6 +12,10 @@ APIs, external model services, telemetry endpoints, or cloud storage at runtime.
 | python-holidays | MIT | Local Russian holiday calendar |
 | LightGBM | MIT | Local gradient boosting |
 | statsmodels | BSD-3-Clause | Local ETS baseline |
+| Prefect | Apache-2.0 | Local SQLite flow orchestration; no Cloud/telemetry |
+| Jinja2 | BSD-3-Clause | Local Markdown/HTML report templates |
+| Plotly | MIT | Self-contained interactive charts in local HTML reports; no CDN |
+| Streamlit | Apache-2.0 | Local dashboard at `127.0.0.1`; telemetry disabled |
 | pytest | MIT | Test runner only |
 
 The authoritative license text and copyright notices for each package are

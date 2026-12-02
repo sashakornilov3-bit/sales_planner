@@ -12,6 +12,10 @@ target:
   grain: ["Клиент", "Номенклатура", "Адрес доставки", "Дата"]
   exclude_promo: true  # baseline only; the ML model keeps promo rows
   censoring_days: 7
+  note_column: "Примечание"
+  exclusions:
+    service_markers: ["итого", "итог", "сумма", "всего", "всего по компании", "подытог", "общий итог", "—", "-", ""]
+    row_pattern: "test|тест|пример|шаблон"
   assumptions:
     - "Целевая переменная = валовая отгрузка"
     - "Возвраты и недогрузы не вычитаются"
@@ -115,13 +119,20 @@ forecast:
 paths:
   data: data
   input: data/cleaned_fact.parquet
+  cleaned_fact: data/cleaned_fact.parquet
+  excluded_rows: data/excluded_rows.parquet
+  ingest_log: data/ingest_log.json
   features: data/features
+  features_schema: data/features/features_schema.json
   models: data/models
   evaluations: data/evaluations
   forecasts: data/forecasts
   audits: data/audits
+  reports: data/reports
   experiments: data/experiments.json
   report: data/validation_report.json
+  registry: data/registry.sqlite
+  manifests: data/manifests
   latest_model: data/models/latest.json
   latest_forecast: data/forecasts/latest.json
 

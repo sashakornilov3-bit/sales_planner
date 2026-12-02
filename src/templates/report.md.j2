@@ -1,0 +1,179 @@
+# {{ title }}
+
+Сформирован: `{{ generated_at }}`
+
+## 1. Паспорт запуска
+
+| Поле | Значение |
+|---|---|
+| run_id | `{{ run.run_id }}` |
+| flow_run_id | `{{ run.flow_run_id }}` |
+| Статус запуска | {{ run.launch_status }} |
+| Статус прогноза | {{ run.forecast_status }} |
+| Срез (as_of) | {{ run.as_of }} |
+| Метрика | {{ run.metric }} |
+| Кандидат | {{ run.candidate }} |
+| Источник данных | `{{ run.source }}` |
+| Создан | {{ run.created_at }} |
+| Выборка | {% if run.sampled %}иллюстративная {{ illustrative }}{% else %}полная{% endif %} |
+
+{% if run.sampled %}
+> Внимание: отчёт построен по иллюстративной выборке {{ illustrative }}. Доля: {{ run.sampling.fraction }}; сущностей до: {{ run.sampling.entities_before }}, после: {{ run.sampling.entities_after }}. Выводы нельзя переносить на полный набор без повторного прогона.
+{% endif %}
+
+### Хеши артефактов
+
+| Артефакт | SHA-256 |
+|---|---|
+{% for item in hashes -%}
+| {{ item.name }} | `{{ item.value }}` |
+{% endfor %}
+
+### Окружение и манифест
+
+| Поле | Значение |
+|---|---|
+{% for item in environment -%}
+| {{ item.name }} | {{ item.value }} |
+{% endfor %}
+
+## 2. Достаточность истории
+
+| Доступно дней | Требуется дней | Дефицит | Минимум недель | Фолдов | Основание |
+|---|---|---|---|---|---|
+| {{ history.available }} | {{ history.required }} | {{ history.deficit }} | {{ history.min_train_weeks }} | {{ history.n_folds }} | {{ history.basis }} |
+
+{% if history.sufficient -%}
+История достаточна для заявленной rolling-origin схемы.
+{% else -%}
+**История недостаточна:** дефицит {{ history.deficit }} дн. Интерпретация метрик ограничена.
+{% endif %}
+
+## 3. Метрики по фолдам
+
+| Фолд | Обучение с | Тест до | WAPE LightGBM | WAPE ETS | WAPE naive | MASE LightGBM | MASE ETS | MASE naive | Покрытие 80% | Примечание |
+|---|---|---|---|---|---|---|---|---|---|---|
+{% for row in folds -%}
+| {{ row.fold }} | {{ row.train }} | {{ row.test }} | {{ row.lgbm_wape }} | {{ row.ets_wape }} | {{ row.naive_wape }} | {{ row.lgbm_mase }} | {{ row.ets_mase }} | {{ row.naive_mase }} | {{ row.coverage }} | {{ row.note }} |
+{% endfor %}
+
+### Средние метрики
+
+| Модель | WAPE | MASE | MAE | RMSE |
+|---|---|---|---|---|
+| LightGBM | {{ overall.lightgbm.wape_display }} | {{ overall.lightgbm.mase_display }} | {{ overall.lightgbm.mae_display }} | {{ overall.lightgbm.rmse_display }} |
+| ETS | {{ overall.ets.wape_display }} | {{ overall.ets.mase_display }} | {{ overall.ets.mae_display }} | {{ overall.ets.rmse_display }} |
+| Наивный прогноз | {{ overall.naive.wape_display }} | {{ overall.naive.mase_display }} | {{ overall.naive.mae_display }} | {{ overall.naive.rmse_display }} |
+
+Числа MAE/RMSE приведены без округления в единицах целевой метрики; сравнивать их между запусками следует только при одинаковом срезе и выборке.
+
+## 4. Сегментные ошибки
+
+Показано {{ segments.rows | length }} из {{ segments.total }} сегментов.{% if segments.truncated %} Скрыто {{ segments.truncated }} сегментов с меньшим WAPE.{% endif %}
+
+
+| Сегмент | WAPE LightGBM | WAPE naive | WAPE ETS | Покрытие 80% | Фолдов | Примечание |
+|---|---|---|---|---|---|---|
+{% for row in segments.rows -%}
+| {{ row.label }} | {{ row.lgbm_wape }} | {{ row.naive_wape }} | {{ row.ets_wape }} | {{ row.coverage }} | {{ row.folds }} | {{ row.note }} |
+{% endfor %}
+
+## 5. Аудит утечек
+
+Статус: **{{ audit.status }}**
+
+{% if audit.blocking -%}
+Блокирующие проверки: {{ audit.blocking | join(", ") }}.
+{% endif %}
+{% if audit.reason -%}
+{{ audit.reason }}
+{% endif %}
+
+| Проверка | Статус |
+|---|---|
+{% for row in audit.checks -%}
+| {{ row.name }} | {{ row.status }} |
+{% endfor %}
+
+## 6. Покрытие интервалов
+
+Итоговое покрытие 80%: **{{ coverage.overall }}** при целевом пороге {{ coverage.target }}.
+
+| Фолд | Покрытие 80% |
+|---|---|
+{% for row in coverage.by_fold -%}
+| {{ row.fold }} | {{ row.value }} |
+{% endfor %}
+
+## 7. Согласование иерархии
+
+| Поле | Значение |
+|---|---|
+| Статус | **{{ reconciliation.status }}** |
+| Метод | {{ reconciliation.method }} |
+| Допуск | {{ reconciliation.tolerance }} |
+| Максимальное отклонение | {{ reconciliation.max_deviation }} |
+| Нарушения | {{ reconciliation.violations }} |
+
+{% if reconciliation.reason -%}
+{{ reconciliation.reason }}
+{% endif %}
+
+## 8. Приёмка
+
+Итоговый вердикт: **{{ acceptance.status }}**
+
+| Проверка | Факт | Порог | Статус |
+|---|---|---|---|
+{% for row in acceptance.checks -%}
+| {{ row.name }} | {{ row.actual }} | {{ row.target }} | {{ row.status }} |
+{% endfor %}
+
+{% if acceptance.reasons -%}
+Причины:
+{% for reason in acceptance.reasons -%}
+- {{ reason }}
+{% endfor %}
+{% endif %}
+
+## 9. Исключённые строки
+
+Прочитано строк: {{ exclusions.read }}. Исключено: {{ exclusions.total }}.
+
+| Причина | Область | Строк | Доля от прочитанных |
+|---|---|---|---|
+{% for row in exclusions.rows -%}
+| {{ row.reason }} | {{ row.scope }} | {{ row.count }} | {{ row.share }} |
+{% endfor %}
+
+{% if exclusions.info -%}
+{{ exclusions.info }}.
+{% endif %}
+
+## 10. Интерактивные графики
+
+{% if charts.has_charts -%}
+Графики включены в HTML-версию отчёта: факт и прогноз, WAPE по сегментам, покрытие интервалов по фолдам. HTML использует встроенный plotly.js и не обращается к CDN.
+{% else -%}
+Графики не построены: {{ charts.reason or "нет данных для отображения" }} {{ unverified }}
+{% endif %}
+
+## 11. Ограничения
+
+{% for item in limitations -%}
+- {{ item }}
+{% else -%}
+- Существенных ограничений в загруженных артефактах не зафиксировано.
+{% endfor %}
+
+## 12. Открытые вопросы
+
+{% for item in questions -%}
+- {{ item }}
+{% else -%}
+- Открытых вопросов в загруженных артефактах не зафиксировано.
+{% endfor %}
+
+---
+
+Данный отчёт носит исключительно информационно-справочный характер и не заменяет профессиональной управленческой оценки. Прогноз не является планом продаж; финальное решение принимает владелец процесса. Неподтверждённые значения помечены как {{ unverified }}, иллюстративные — как {{ illustrative }}.

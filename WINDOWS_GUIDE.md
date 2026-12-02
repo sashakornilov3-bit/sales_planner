@@ -6,6 +6,19 @@
 Все команды ниже приведены для **cmd**. В PowerShell вместо `cd /d path`
 используйте `Set-Location path`, а вместо `%ERRORLEVEL%` — `$LASTEXITCODE`.
 
+```mermaid
+flowchart TD
+    A["Нужен запуск под Windows"] --> B{"Есть готовая сборка?"}
+    B -- нет --> C["Python с python.org + tkinter"]
+    C --> D["pip install -r requirements.txt"]
+    D --> E["py -3 planner.py gui / CLI"]
+    C --> F["build_windows.bat"]
+    F --> G["dist/SalesPlanner + dist/SalesPlannerGUI"]
+    B -- да --> H["Запустить exe из папки dist"]
+    E --> I["data/ внутри проекта"]
+    H --> J["%LOCALAPPDATA%/SalesPlanner/data"]
+```
+
 ## Содержание
 
 - [0. Что понадобится](#0-что-понадобится)
@@ -87,6 +100,21 @@ configs\horizons.yaml
 tests\fixtures\sales_fact.csv
 ```
 
+Структура исходников и мест хранения:
+
+```mermaid
+flowchart TB
+    SRC["C:/Users/user/sales_planner"] --> CODE["planner.py · gui.py · workflow.py"]
+    SRC --> CONF["configs/horizons.yaml · configs/model.yaml"]
+    SRC --> ML["ml/ и src/"]
+    SRC --> TESTS["tests/ и tests/fixtures/"]
+    CODE --> DATA["data/ — результаты из исходников"]
+    CONF --> BUILD["build_windows.bat"]
+    ML --> BUILD
+    BUILD --> DIST["dist/ — onedir-пакеты"]
+    DIST --> APPDATA["%LOCALAPPDATA%/SalesPlanner/data — результаты сборки"]
+```
+
 ### 1.2. Установка зависимостей
 
 ```cmd
@@ -94,7 +122,9 @@ py -3 -m pip install -r requirements.txt
 ```
 
 `requirements.txt` включает `pandas`, `openpyxl`, `pyarrow`, `PyYAML`,
-`holidays`, `lightgbm`, `statsmodels` и `pytest`. Runtime работает без сети.
+`holidays`, `lightgbm`, `statsmodels`, `prefect`, `jinja2`, `plotly`,
+`streamlit` и `pytest`. Runtime работает без сети; Streamlit слушает только
+`127.0.0.1` и не отправляет телеметрию.
 
 Проверка:
 
@@ -121,9 +151,27 @@ py -3 planner.py gui
 ```
 
 Отдельные кнопки запускают каждую команду по отдельности. Блок `ML` содержит
-кнопки `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`;
-они выполняются синхронно и пишут результат в общий лог. Результаты пишутся
-в `data\` внутри папки проекта.
+кнопки `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`,
+`ML-экспорт`; они выполняются синхронно и пишут результат в общий лог.
+Результаты пишутся в `data\` внутри папки проекта.
+
+```mermaid
+flowchart TB
+    G["Главное окно GUI"] --> C["Полный цикл"]
+    G --> M["Блок ML"]
+    G --> L["Общий лог"]
+    M --> D["Дашборд"]
+    D --> W["Окно ML-дашборд"]
+    W --> T1["Реестр"]
+    W --> T2["Метрики"]
+    W --> T3["Прогноз"]
+    W --> T4["Аудит"]
+    W --> T5["Данные и качество"]
+    W --> T6["Манифест"]
+    W --> H["Сгенерировать / Открыть HTML"]
+    C --> L
+    M --> L
+```
 
 ### 1.4. Запуск CLI
 
@@ -191,6 +239,26 @@ py -3 planner.py validate --check hierarchy,sums
 py -3 planner.py export --format xlsx --version v1
 ```
 
+Порядок вызовов внутри «Полного цикла»:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Пользователь
+    participant G as GUI
+    participant W as workflow.py
+    participant S as data/
+    U->>G: Полный цикл
+    G->>W: ingest → baseline → season
+    W->>S: sales_fact.json, baseline.json, seasonal_indices.json
+    G->>W: forecast → disaggregate
+    W->>S: forecast_6w.json, versions/vN.json, plan_3w.json
+    G->>W: validate → export
+    W->>S: validation_report.json, exports/vN.xlsx
+    W-->>G: итоговый Result
+    G-->>U: строка в общем логе
+```
+
 На демонстрационной фикстуре:
 
 - `ingest`: 10 строк и 25 колонок;
@@ -237,6 +305,18 @@ build_windows.bat
 Первая сборка может занять несколько минут. Антивирус может временно
 замедлить запись файлов — это нормально.
 
+```mermaid
+flowchart LR
+    A["build_windows.bat"] --> B["pip install requirements + pyinstaller"]
+    B --> C["PyInstaller: build_cli.spec"]
+    B --> D["PyInstaller: build_gui.spec"]
+    C --> E["dist/SalesPlanner/SalesPlanner.exe"]
+    D --> F["dist/SalesPlannerGUI/SalesPlannerGUI.exe"]
+    E --> G["_internal: DLL, Python, шаблоны"]
+    F --> G
+    G --> H["Запуск только вместе с папкой dist"]
+```
+
 ### 2.3. Что получилось
 
 ```text
@@ -268,7 +348,15 @@ build_windows.bat
 
 ## 3. Запуск готовой сборки
 
-### 3.1. GUI
+```mermaid
+flowchart TD
+    A["Готовая папка dist"] --> B{"Нужен графический интерфейс?"}
+    B -- да --> C["SalesPlannerGUI.exe"]
+    B -- нет --> D["SalesPlanner.exe --help / команда"]
+    C --> E["data в %LOCALAPPDATA%/SalesPlanner"]
+    D --> E
+    E --> F["versions / exports / reports / registry.sqlite"]
+```
 
 Двойной клик:
 
@@ -345,6 +433,17 @@ explorer "%LOCALAPPDATA%\SalesPlanner\data"
 Если переменная `LOCALAPPDATA` недоступна, приложение использует
 `%USERPROFILE%\AppData\Local\SalesPlanner\data`.
 
+```mermaid
+flowchart LR
+    EXE["SalesPlanner.exe / SalesPlannerGUI.exe"] --> CFG["configs/horizons.yaml внутри пакета"]
+    EXE --> DATA["%LOCALAPPDATA%/SalesPlanner/data"]
+    DATA --> FACT["sales_fact.json · baseline.json · прогнозы"]
+    DATA --> VER["versions/ · exports/"]
+    DATA --> MLART["registry.sqlite · manifests/ · reports/ · dashboard.html"]
+    SRC["configs/horizons.yaml в исходниках"] --> BUILD["Пересборка build_windows.bat"]
+    BUILD --> CFG
+```
+
 `configs\horizons.yaml` вшит в `.exe` и не копируется в `%LOCALAPPDATA%`.
 Чтобы изменить константы, правьте конфиг в исходниках и пересоберите приложение.
 
@@ -401,6 +500,9 @@ copy tests\fixtures\sales_fact.csv C:\data\sales_fact.csv
 5. Убедитесь, что в логе появились все этапы и нет диалога ошибки.
 6. Откройте `%LOCALAPPDATA%\SalesPlanner\data` и проверьте файлы результатов.
 7. Откройте `exports\v1.xlsx` в Excel.
+8. Нажмите `Дашборд`, проверьте шесть вкладок и кнопку `Сгенерировать HTML`.
+9. Убедитесь, что появился `reports\dashboard.html`; кнопка `Открыть HTML`
+   должна открыть его в браузере по умолчанию.
 
 ### 6.3. Что должно сохраниться
 
@@ -473,19 +575,31 @@ py -3 -m unittest discover -s tests -v
 Ожидаемо:
 
 ```text
-Ran 68 tests ... OK
+Ran 111 tests ... OK (E2E без ML_E2E=1 пропускается)
 ```
 
 Тесты покрывают чтение CSV/XLSX, кодировки, разделители, выбор листа,
-нормализацию заголовков, полный цикл, GUI, ML-признаки, rolling-origin,
-аудит утечек, обучение, оценку и прогноз, а также коды ошибок. Сборку проверяйте
-отдельно запуском обоих `.exe`, как описано в разделе 6.
+нормализацию заголовков, полный цикл, GUI, публичный контекст дашборда,
+шесть вкладок, контракты `load_dashboard`/`export_dashboard`, ML-признаки,
+rolling-origin, аудит утечек, обучение, оценку и прогноз, а также коды ошибок.
+Сборку проверяйте отдельно запуском обоих `.exe`, как описано в разделе 6.
 
 ---
 
 ## 9. Частые проблемы
 
-| Симптом | Что сделать |
+```mermaid
+flowchart TD
+    A["Проблема при запуске"] --> B{"Ошибка Python/import?"}
+    B -- да --> C["Проверить PATH, pip и tkinter"]
+    B -- нет --> D{"Ошибка данных?"}
+    D -- да --> E["Путь, лист, кодировка, разделитель, колонки"]
+    D -- нет --> F{"Ошибка сборки?"}
+    F -- да --> G["cmd в корне проекта, интернет, удалить build/ и dist/"]
+    F -- нет --> H{"GUI не открывается?"}
+    H -- да --> I["Обычный сеанс Windows, tkinter, не service-сессия"]
+    H -- нет --> J["Проверить код возврата и текст в stderr"]
+```
 |---|---|
 | `py is not recognized` | Переустановите Python с python.org с флагом `Add Python to PATH` или вызовите Python полным путём |
 | `No module named pandas` | `py -3 -m pip install -r requirements.txt` |

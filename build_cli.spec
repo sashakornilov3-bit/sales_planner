@@ -1,7 +1,7 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
-datas = [("configs", "configs")]
-for package in ("openpyxl", "lightgbm", "holidays", "statsmodels"):
+datas = [("configs", "configs"), ("src/templates", "src/templates")]
+for package in ("openpyxl", "lightgbm", "holidays", "statsmodels", "plotly"):
     datas += collect_data_files(package)
 binaries = collect_dynamic_libs("lightgbm")
 hidden = [
@@ -16,6 +16,13 @@ hidden = [
     "pyarrow",
     "pyarrow.parquet",
     "statsmodels.tsa.holtwinters",
+    "jinja2",
+    "src.report",
+    "src.dashboard_data",
+    "src.registry",
+    "plotly",
+    "plotly.graph_objects",
+    "plotly.offline",
 ]
 
 a = Analysis(

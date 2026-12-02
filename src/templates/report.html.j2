@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+:root { color-scheme: light; --ink:#1f2933; --muted:#52606d; --line:#d9e2ec; --bg:#f7f9fb; --accent:#1e78b4; --warn:#b44d12; --bad:#b42318; --ok:#0f7b4f; }
+* { box-sizing: border-box; }
+body { margin:0; font:15px/1.55 "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg); }
+main { max-width:1180px; margin:0 auto; padding:32px 24px 64px; }
+h1 { font-size:28px; margin:0 0 4px; }
+h2 { font-size:20px; margin:32px 0 10px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+h3 { font-size:16px; margin:20px 0 8px; }
+.meta { color:var(--muted); margin-bottom:20px; }
+table { width:100%; border-collapse:collapse; margin:10px 0 18px; background:#fff; font-size:13.5px; }
+th, td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+th { background:#eef2f7; font-weight:600; }
+tbody tr:nth-child(even) { background:#fafbfd; }
+code { font-family: Consolas, monospace; font-size:12.5px; word-break:break-all; }
+.badge { display:inline-block; padding:2px 9px; border-radius:999px; font-weight:600; font-size:12px; }
+.pass { background:#e3f4eb; color:var(--ok); }
+.fail { background:#fde8e7; color:var(--bad); }
+.pending { background:#fff3d6; color:#8a6100; }
+.unverified { background:#eef2f7; color:var(--muted); }
+.note { border-left:4px solid var(--accent); background:#eef7fc; padding:10px 14px; margin:14px 0; }
+.warn { border-left:4px solid var(--warn); background:#fff4ec; padding:10px 14px; margin:14px 0; }
+.chart { background:#fff; border:1px solid var(--line); border-radius:8px; padding:8px; margin:14px 0 22px; }
+footer { margin-top:36px; padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+ul { margin:6px 0 14px; padding-left:22px; }
+li { margin:4px 0; }
+</style>
+{% if charts.has_charts %}<script>{{ charts.plotly_js | safe }}</script>{% endif %}
+</head>
+<body>
+<main>
+<h1>{{ title }}</h1>
+<div class="meta">Сформирован: <code>{{ generated_at }}</code></div>
+
+<h2>1. Паспорт запуска</h2>
+<table>
+<tbody>
+<tr><th>run_id</th><td><code>{{ run.run_id }}</code></td></tr>
+<tr><th>flow_run_id</th><td>{{ run.flow_run_id }}</td></tr>
+<tr><th>Статус запуска</th><td>{{ run.launch_status }}</td></tr>
+<tr><th>Статус прогноза</th><td>{{ run.forecast_status }}</td></tr>
+<tr><th>Срез (as_of)</th><td>{{ run.as_of }}</td></tr>
+<tr><th>Метрика</th><td>{{ run.metric }}</td></tr>
+<tr><th>Кандидат</th><td>{{ run.candidate }}</td></tr>
+<tr><th>Источник данных</th><td><code>{{ run.source }}</code></td></tr>
+<tr><th>Создан</th><td>{{ run.created_at }}</td></tr>
+<tr><th>Выборка</th><td>{% if run.sampled %}иллюстративная {{ illustrative }}{% else %}полная{% endif %}</td></tr>
+</tbody>
+</table>
+
+{% if run.sampled %}
+<div class="warn">Внимание: отчёт построен по иллюстративной выборке {{ illustrative }}. Доля: {{ run.sampling.fraction }}; сущностей до: {{ run.sampling.entities_before }}, после: {{ run.sampling.entities_after }}. Выводы нельзя переносить на полный набор без повторного прогона.</div>
+{% endif %}
+
+<h3>Хеши артефактов</h3>
+<table>
+<thead><tr><th>Артефакт</th><th>SHA-256</th></tr></thead>
+<tbody>
+{% for item in hashes -%}
+<tr><td>{{ item.name }}</td><td><code>{{ item.value }}</code></td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h3>Окружение и манифест</h3>
+<table>
+<thead><tr><th>Поле</th><th>Значение</th></tr></thead>
+<tbody>
+{% for item in environment -%}
+<tr><td>{{ item.name }}</td><td>{{ item.value }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>2. Достаточность истории</h2>
+<table>
+<thead><tr><th>Доступно дней</th><th>Требуется дней</th><th>Дефицит</th><th>Минимум недель</th><th>Фолдов</th><th>Основание</th></tr></thead>
+<tbody><tr><td>{{ history.available }}</td><td>{{ history.required }}</td><td>{{ history.deficit }}</td><td>{{ history.min_train_weeks }}</td><td>{{ history.n_folds }}</td><td>{{ history.basis }}</td></tr></tbody>
+</table>
+{% if history.sufficient %}
+<div class="note">История достаточна для заявленной rolling-origin схемы.</div>
+{% else %}
+<div class="warn">История недостаточна: дефицит {{ history.deficit }} дн. Интерпретация метрик ограничена.</div>
+{% endif %}
+
+<h2>3. Метрики по фолдам</h2>
+<table>
+<thead><tr><th>Фолд</th><th>Обучение с</th><th>Тест до</th><th>WAPE LightGBM</th><th>WAPE ETS</th><th>WAPE naive</th><th>MASE LightGBM</th><th>MASE ETS</th><th>MASE naive</th><th>Покрытие 80%</th><th>Примечание</th></tr></thead>
+<tbody>
+{% for row in folds -%}
+<tr><td>{{ row.fold }}</td><td>{{ row.train }}</td><td>{{ row.test }}</td><td>{{ row.lgbm_wape }}</td><td>{{ row.ets_wape }}</td><td>{{ row.naive_wape }}</td><td>{{ row.lgbm_mase }}</td><td>{{ row.ets_mase }}</td><td>{{ row.naive_mase }}</td><td>{{ row.coverage }}</td><td>{{ row.note }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h3>Средние метрики</h3>
+<table>
+<thead><tr><th>Модель</th><th>WAPE</th><th>MASE</th><th>MAE</th><th>RMSE</th></tr></thead>
+<tbody>
+<tr><td>LightGBM</td><td>{{ overall.lightgbm.wape_display }}</td><td>{{ overall.lightgbm.mase_display }}</td><td>{{ overall.lightgbm.mae_display }}</td><td>{{ overall.lightgbm.rmse_display }}</td></tr>
+<tr><td>ETS</td><td>{{ overall.ets.wape_display }}</td><td>{{ overall.ets.mase_display }}</td><td>{{ overall.ets.mae_display }}</td><td>{{ overall.ets.rmse_display }}</td></tr>
+<tr><td>Наивный прогноз</td><td>{{ overall.naive.wape_display }}</td><td>{{ overall.naive.mase_display }}</td><td>{{ overall.naive.mae_display }}</td><td>{{ overall.naive.rmse_display }}</td></tr>
+</tbody>
+</table>
+
+<h2>4. Сегментные ошибки</h2>
+<p>Показано {{ segments.rows | length }} из {{ segments.total }} сегментов.{% if segments.truncated %} Скрыто {{ segments.truncated }} сегментов с меньшим WAPE.{% endif %}</p>
+<table>
+<thead><tr><th>Сегмент</th><th>WAPE LightGBM</th><th>WAPE naive</th><th>WAPE ETS</th><th>Покрытие 80%</th><th>Фолдов</th><th>Примечание</th></tr></thead>
+<tbody>
+{% for row in segments.rows -%}
+<tr><td>{{ row.label }}</td><td>{{ row.lgbm_wape }}</td><td>{{ row.naive_wape }}</td><td>{{ row.ets_wape }}</td><td>{{ row.coverage }}</td><td>{{ row.folds }}</td><td>{{ row.note }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>5. Аудит утечек</h2>
+<p>Статус: <span class="badge {% if audit.status == 'PASS' %}pass{% elif audit.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ audit.status }}</span></p>
+{% if audit.blocking %}<div class="warn">Блокирующие проверки: {{ audit.blocking | join(", ") }}.</div>{% endif %}
+{% if audit.reason %}<div class="warn">{{ audit.reason }}</div>{% endif %}
+<table>
+<thead><tr><th>Проверка</th><th>Статус</th></tr></thead>
+<tbody>
+{% for row in audit.checks -%}
+<tr><td>{{ row.name }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% elif row.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ row.status }}</span></td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>6. Покрытие интервалов</h2>
+<p>Итоговое покрытие 80%: <strong>{{ coverage.overall }}</strong> при целевом пороге {{ coverage.target }}.</p>
+<table>
+<thead><tr><th>Фолд</th><th>Покрытие 80%</th></tr></thead>
+<tbody>
+{% for row in coverage.by_fold -%}
+<tr><td>{{ row.fold }}</td><td>{{ row.value }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+
+<h2>7. Согласование иерархии</h2>
+<table>
+<tbody>
+<tr><th>Статус</th><td><span class="badge {% if reconciliation.status == 'PASS' %}pass{% elif reconciliation.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ reconciliation.status }}</span></td></tr>
+<tr><th>Метод</th><td>{{ reconciliation.method }}</td></tr>
+<tr><th>Допуск</th><td>{{ reconciliation.tolerance }}</td></tr>
+<tr><th>Максимальное отклонение</th><td>{{ reconciliation.max_deviation }}</td></tr>
+<tr><th>Нарушения</th><td>{{ reconciliation.violations }}</td></tr>
+</tbody>
+</table>
+{% if reconciliation.reason %}<div class="warn">{{ reconciliation.reason }}</div>{% endif %}
+
+<h2>8. Приёмка</h2>
+<p>Итоговый вердикт: <span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status }}</span></p>
+<table>
+<thead><tr><th>Проверка</th><th>Факт</th><th>Порог</th><th>Статус</th></tr></thead>
+<tbody>
+{% for row in acceptance.checks -%}
+<tr><td>{{ row.name }}</td><td>{{ row.actual }}</td><td>{{ row.target }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% else %}fail{% endif %}">{{ row.status }}</span></td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if acceptance.reasons %}
+<h3>Причины</h3>
+<ul>
+{% for reason in acceptance.reasons -%}
+<li>{{ reason }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+
+<h2>9. Исключённые строки</h2>
+<p>Прочитано строк: {{ exclusions.read }}. Исключено: {{ exclusions.total }}.</p>
+<table>
+<thead><tr><th>Причина</th><th>Область</th><th>Строк</th><th>Доля от прочитанных</th></tr></thead>
+<tbody>
+{% for row in exclusions.rows -%}
+<tr><td>{{ row.reason }}</td><td>{{ row.scope }}</td><td>{{ row.count }}</td><td>{{ row.share }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if exclusions.info %}<div class="note">{{ exclusions.info }}.</div>{% endif %}
+
+<h2>10. Интерактивные графики</h2>
+{% if charts.has_charts %}
+<div class="chart">{{ charts.actual_vs_forecast | safe }}</div>
+<div class="chart">{{ charts.segments | safe }}</div>
+<div class="chart">{{ charts.coverage | safe }}</div>
+{% else %}
+<div class="warn">Графики не построены: {{ charts.reason or "нет данных для отображения" }} {{ unverified }}</div>
+{% endif %}
+
+<h2>11. Ограничения</h2>
+<ul>
+{% for item in limitations -%}
+<li>{{ item }}</li>
+{% else -%}
+<li>Существенных ограничений в загруженных артефактах не зафиксировано.</li>
+{% endfor %}
+</ul>
+
+<h2>12. Открытые вопросы</h2>
+<ul>
+{% for item in questions -%}
+<li>{{ item }}</li>
+{% else -%}
+<li>Открытых вопросов в загруженных артефактах не зафиксировано.</li>
+{% endfor %}
+</ul>
+
+<footer>
+Данный отчёт носит исключительно информационно-справочный характер и не заменяет профессиональной управленческой оценки. Прогноз не является планом продаж; финальное решение принимает владелец процесса. Неподтверждённые значения помечены как {{ unverified }}, иллюстративные — как {{ illustrative }}.
+</footer>
+</main>
+</body>
+</html>

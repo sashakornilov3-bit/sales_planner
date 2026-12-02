@@ -26,6 +26,8 @@
 - [14. Тесты](#14-тесты)
 - [15. Windows](#15-windows)
 - [16. ML-прогноз](#16-ml-прогноз)
+- [17. ML-экспорт в Excel](#17-ml-экспорт-в-excel)
+- [18. Диагностика отчётов и дашбордов](#18-диагностика-отчётов-и-дашбордов)
 - [Приложение A. Шпаргалка команд](#приложение-a-шпаргалка-команд)
 
 ---
@@ -51,6 +53,46 @@
 - приложение не принимает финансовых решений и не заменяет планирование
   ответственного сотрудника;
 - результаты являются информационной поддержкой, а не утверждённым планом.
+
+### 1.1. Архитектура и режимы работы
+
+Один расчётный код используется CLI, Tkinter-GUI и Streamlit. Интерфейсы
+вызывают `workflow.py`, который выбирает доменный модуль, а запись выполняет
+только `storage.py`.
+
+```mermaid
+flowchart TB
+    U["Пользователь"] --> CLI["planner.py"]
+    U --> GUI["gui.py"]
+    U --> WEB["src/dashboard.py"]
+    CLI --> WF["workflow.py"]
+    GUI --> WF
+    WF --> BASE["Базовая линия и сезонность"]
+    WF --> ML["ML-цикл: features → train → audit → evaluate → predict"]
+    WF --> REP["src/report.py"]
+    BASE --> ST["storage.py"]
+    ML --> ST
+    REP --> REG[("registry.sqlite и артефакты")]
+    ST --> DATA[("data/")]
+    REG --> VIEW["Общий контекст дашборда"]
+    VIEW --> GUI
+    VIEW --> WEB
+    VIEW --> HTML["dashboard.html"]
+```
+
+Режимы работы:
+
+| Режим | Когда использовать | Что получает пользователь |
+|---|---|---|
+| CLI | автоматизация, скрипты, диагностика | таблицы в stdout и файлы в `data/` |
+| Tkinter GUI | ручной полный цикл без командной строки | окно с полями, логом и дашбордом |
+| Tkinter-дашборд | быстрый просмотр выбранного ML-запуска | 6 вкладок с таблицами, без браузера |
+| Streamlit | интерактивные фильтры прогноза | локальная веб-панель на `127.0.0.1` |
+| Автономный HTML | передача снимка коллеге | один `dashboard.html` без JS и сети |
+| Prefect flow | воспроизводимый полный ML-прогон | реестр, отчёт, артефакты, dashboard JSON/MD |
+
+Важно: ни один режим не выполняет расчёт «по-своему». Числа берутся из одних
+и тех же артефактов и одного контекста `src/report.py`.
 
 ---
 
@@ -273,6 +315,26 @@ python3 planner.py export --format xlsx --version v1
 
 Порядок обязателен. Каждая следующая команда читает результат предыдущей:
 
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Пользователь
+    participant CLI as planner.py
+    participant WF as workflow.py
+    participant ST as storage.py
+    participant DATA as data/
+    U->>CLI: ingest --input CSV/XLSX
+    CLI->>WF: run_ingest
+    WF->>ST: write sales_fact.json
+    ST->>DATA: сохранить нормализованный факт
+    U->>CLI: baseline → season → forecast
+    CLI->>WF: расчёт базовой линии и сезонности
+    WF->>DATA: baseline.json, seasonal_indices.json
+    U->>CLI: disaggregate → validate → export
+    CLI->>WF: дезагрегация, проверки, XLSX
+    WF->>DATA: plan_3w.json, validation_report.json, exports/vN.xlsx
+```
+
 ```text
 входной CSV/XLSX
    → data/sales_fact.json
@@ -307,6 +369,13 @@ python3 planner.py gui
 Нажмите «Полный цикл». Отдельные кнопки позволяют выполнить каждый этап
 по очереди. Блок `ML` запускает ML-команды теми же оркестраторами `workflow.py`,
 поэтому результаты и предупреждения совпадают с CLI.
+
+Кнопка `Дашборд` в блоке `ML` открывает отдельное немодальное окно с вкладками
+`Реестр`, `Метрики`, `Прогноз`, `Аудит`, `Данные и качество`, `Манифест`.
+Данные берутся из `load_dashboard` (`workflow.py`), то есть из того же контекста,
+что и автономный HTML. `Обновить` перечитывает выбранный `ML-run ID` или latest,
+`Сгенерировать HTML` пишет `data/reports/dashboard.html`, `Открыть HTML`
+передаёт файл браузеру по умолчанию. Streamlit и новые зависимости не нужны.
 
 ---
 
@@ -609,7 +678,30 @@ python3 planner.py gui
 ## 6. Графический интерфейс
 
 Окно называется «Планировщик продаж». Оно вызывает те же оркестраторы, что и
-CLI, и не содержит отдельной расчётной логики.
+CLI, и не содержит отдельной расчётной логики. Главное окно остаётся тонким:
+поля собирают параметры, кнопки вызывают `workflow.py`, лог показывает
+`Result`, а дашборд открывается отдельным окном.
+
+```mermaid
+flowchart TB
+    MAIN["Главное окно: Планировщик продаж"] --> CLASSIC["Параметры классического цикла"]
+    MAIN --> MLBOX["Блок ML"]
+    MAIN --> LOG["Общий лог результатов"]
+    CLASSIC --> C1["Полный цикл"]
+    CLASSIC --> C2["Ингест · baseline · season · forecast"]
+    CLASSIC --> C3["disaggregate · validate · export"]
+    MLBOX --> M1["ML-признаки · ML-обучение · ML-аудит"]
+    MLBOX --> M2["ML-оценка · ML-прогноз · ML-экспорт"]
+    MLBOX --> DASH["Кнопка Дашборд"]
+    DASH --> WIN["Отдельное окно: 6 вкладок"]
+    WIN --> W1["Реестр · Метрики · Прогноз"]
+    WIN --> W2["Аудит · Данные · Манифест"]
+    C1 --> LOG
+    C2 --> LOG
+    C3 --> LOG
+    M1 --> LOG
+    M2 --> LOG
+```
 
 ### 6.1. Поля
 
@@ -635,6 +727,7 @@ CLI, и не содержит отдельной расчётной логики
 | `ML-горизонт` | `1w`, `3w` или `6w` |
 | `ML-уровень` | уровень прогноза, например `sku,client,delivery_point` |
 | `ML-run ID` | идентификатор запуска; после обучения заполняется автоматически |
+| `ML-output` | относительный путь XLSX; пустое значение — `data/exports/ml_<run_id>.xlsx` |
 | `ML-as-of` | дата отсечения для ML-признаков |
 | `ML-seed` | целое зерно воспроизводимости |
 | `ML-segments` | сегменты для оценки через запятую |
@@ -651,9 +744,12 @@ CLI, и не содержит отдельной расчётной логики
 - `Ингест`, `Базовая линия`, `Сезонность`, `Прогноз`, `Дезагрегация`,
   `Валидация`, `Экспорт` — выполнение отдельной команды.
 - `Очистить лог` — очистка области вывода.
-- `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз` —
-  отдельные ML-команды. Они выполняются синхронно, поэтому окно блокируется
-  до завершения расчёта.
+- `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`,
+  `ML-экспорт` — отдельные ML-команды. Они выполняются синхронно, поэтому окно
+  блокируется до завершения расчёта.
+- `Дашборд` — открывает отдельное окно `ML-дашборд` с шестью вкладками. Кнопка
+  не запускает обучение и не меняет артефакты; она только читает реестр и
+  `data/`.
 
 После успешного «Прогноза» поле «Версия» заполняется созданным идентификатором,
 поэтому «Экспорт» сразу работает с новой версией. После «ML-обучения» поле
@@ -673,9 +769,96 @@ Parquet выводится в лог.
 
 и завершается с кодом `1`. Это ограничение среды, а не ошибка расчётов.
 
+### 6.4. Окно `ML-дашборд`
+
+Окно открывается кнопкой `Дашборд` в блоке `ML`. Это немодальный `Toplevel`:
+главное окно остаётся доступным. Повторное нажатие поднимает уже открытое окно
+и обновляет его, а не создаёт второе.
+
+```mermaid
+flowchart LR
+    BTN["Дашборд"] --> LOAD["workflow.load_dashboard"]
+    LOAD --> CTX["build_dashboard_context"]
+    CTX --> TABS["dashboard_sections"]
+    TABS --> VIEW["ttk.Notebook + ttk.Treeview"]
+    BTN2["Обновить"] --> LOAD
+    BTN3["Сгенерировать HTML"] --> EXP["workflow.export_dashboard"]
+    EXP --> HTML["data/reports/dashboard.html"]
+    BTN4["Открыть HTML"] --> EXP
+    HTML --> BROWSER["Браузер по умолчанию"]
+```
+
+Вкладки и содержимое:
+
+| Вкладка | Что показывает | Источник |
+|---|---|---|
+| `Реестр` | все запуски, выбранный `run_id`, статус, приёмка, причины FAIL/PENDING | `registry.sqlite`, манифест |
+| `Метрики` | средние WAPE/MASE/MAE/RMSE, фолды, сегменты, важность признаков | evaluation, feature importance |
+| `Прогноз` | сумма по датам, границы 80%, топ-10 клиентов | `forecast_6w.parquet` |
+| `Аудит` | проверки утечек, post-hoc, согласование иерархии, история | audit, reconciliation, ingest |
+| `Данные и качество` | паспорт источника, исключения, выборка, хеш | ingest, run metadata |
+| `Манифест` | SHA-256, окружение, артефакты, решения человека | manifest, registry |
+
+Поведение кнопок:
+
+1. `Обновить` — читает `ML-run ID`; если поле пустое, выбирается latest-модель.
+   Перед перечитыванием путь к старому HTML сбрасывается, чтобы нельзя было
+   открыть снимок другого запуска.
+2. `Сгенерировать HTML` — вызывает `workflow.export_dashboard`, пишет
+   `data/reports/dashboard.html` и добавляет путь в общий лог.
+3. `Открыть HTML` — если HTML ещё не генерировался, сначала генерирует его,
+   затем открывает файл через стандартный `webbrowser`. Это не запускает
+   Streamlit и не требует сети.
+
+Особенности:
+
+- окно показывает `Нет данных`, если раздел пуст, и отдельную причину, например
+  `Файл прогноза отсутствует`;
+- длинные таблицы прокручиваются вертикально и горизонтально;
+- ошибка загрузки показывается диалогом `Ошибка дашборда`, главное окно и лог
+  остаются доступными;
+- дашборд не является утверждённым планом: это снимок состояния артефактов.
+
+### 6.5. Streamlit и автономный HTML
+
+```bash
+# Интерактивная локальная панель
+streamlit run src/dashboard.py
+
+# Автономный снимок без сервера, JS и внешних запросов
+python3 -m src.report --static-dashboard
+```
+
+Streamlit слушает только `127.0.0.1`, телеметрия отключена в
+`.streamlit/config.toml`. Автономный HTML пишется в
+`data/reports/dashboard.html` и подходит для передачи вместе с результатами.
+Tkinter-дашборд, Streamlit и HTML используют один контекст, поэтому расхождения
+в цифрах между ними быть не должно.
+
 ---
 
 ## 7. Файлы и жизненный цикл данных
+
+```mermaid
+stateDiagram-v2
+    [*] --> Fact: ingest
+    Fact --> Baseline: baseline
+    Baseline --> Season: season
+    Season --> Forecast: forecast
+    Forecast --> Version: новая версия vN
+    Forecast --> Plan3w: disaggregate
+    Plan3w --> Validation: validate
+    Validation --> Export: export
+    Fact --> Features: ml-features
+    Features --> Model: ml-train
+    Model --> Audit: ml-audit
+    Model --> Evaluation: ml-evaluate
+    Evaluation --> MLForecast: ml-predict
+    MLForecast --> Registry: регистрация артефактов
+    Audit --> Registry
+    Registry --> Report: src.report
+    Registry --> Dashboard: Tkinter / Streamlit / HTML
+```
 
 | Путь | Создаётся | Содержимое | Можно ли удалять |
 |---|---|---|---|
@@ -693,6 +876,20 @@ Parquet выводится в лог.
 | `data/versions/vN.json` | `forecast` | история версий планов | да, если история не нужна |
 | `data/validation_report.json` | `validate` | последний отчёт проверок | да, пересоздаётся |
 | `data/exports/vN.xlsx` | `export` | выгрузка версии | да, если выгрузка не нужна |
+| `data/features/features.parquet` | `ml-features` | point-in-time матрица признаков | да, пересоздаётся |
+| `data/models/<run_id>/` | `ml-train` | модель, метаданные, fold-прогнозы | да, если запуск не нужен |
+| `data/audits/<run_id>_leakage.json` | `ml-audit` | проверки утечек и post-hoc | да, пересоздаётся |
+| `data/evaluations/<run_id>.json` | `ml-evaluate` | WAPE/MASE/MAE/RMSE, сегменты | да, пересоздаётся |
+| `data/forecasts/<run_id>/forecast_6w.parquet` | `ml-predict` | ML-прогноз и интервалы | да, если прогноз не нужен |
+| `data/manifests/<run_id>.json` | ML-цикл | хеши входа, конфига, кода и окружения | нет, нужен для приёмки |
+| `data/registry.sqlite` | ML-цикл | запуски, артефакты, метрики, решения | нет, это журнал аудита |
+| `data/reports/dashboard.html` | `src.report --static-dashboard` | автономный дашборд | да, пересоздаётся |
+| `data/reports/<run_id>.md/.html` | `src.report --run-id` | отчёт по конкретному запуску | да, пересоздаётся |
+| `data/dashboard.json`, `data/dashboard.md` | Prefect flow | сводка последнего flow | да, пересоздаётся |
+
+Дашборд и отчёт не заменяют реестр: `registry.sqlite` и `manifests/` — источник
+истины для приёмки и аудита. Удаление `reports/` или `dashboard.html` приведёт
+только к необходимости пересобрать представление.
 
 Важно:
 
@@ -745,7 +942,16 @@ rm -f data/validation_report.json
 | `paths` | пути к входу, данным, версиям, экспорту и отчёту |
 | `version.statuses` | допустимые статусы версий |
 | `defaults` | значения флагов по умолчанию |
-| `gui` | заголовок и геометрия окна |
+| `gui` | заголовок, геометрия главного окна и `dashboard_geometry` окна дашборда |
+
+`configs/model.yaml` — отдельный YAML для ML-контура. В нём заданы:
+
+- пути к факту, признакам, моделям, аудитам, прогнозам, реестру и отчётам;
+- target и метрика, параметры rolling-origin и число фолдов;
+- параметры LightGBM, ETS и bootstrap;
+- список признаков и post-hoc-флаги;
+- пороги `acceptance` для WAPE, MASE, покрытия и минимального числа фолдов;
+- ограничение `data.max_rows_in_memory` для иллюстративной выборки.
 
 Практические правила:
 
@@ -826,6 +1032,20 @@ python3 planner.py ingest --input net.csv; echo "exit=$?"
 | код `1`, `Неизвестные проверки` | используйте допустимые имена |
 | код `2`, `invalid choice` | проверьте `--metric` |
 | код `2`, `the following arguments are required` | добавьте обязательный флаг |
+
+Быстрая диагностика:
+
+```mermaid
+flowchart TD
+    A["Команда завершилась не с 0"] --> B{"Код 2?"}
+    B -- да --> C["Проверить --help, обязательные флаги, choices"]
+    B -- нет --> D["Прочитать Ошибка данных: в stderr"]
+    D --> E{"Файл или лист?"}
+    E -- да --> F["Проверить путь, кодировку, разделитель, --sheet"]
+    E -- нет --> G{"ML или отчёт?"}
+    G -- да --> H["Проверить --run-id, latest, manifest, audit"]
+    G -- нет --> I["Проверить версию, метрику и доменный флаг"]
+```
 
 ---
 
@@ -922,7 +1142,7 @@ Windows-сборке закройте приложение и удалите `%L
 python3 -m unittest discover -s tests -v
 ```
 
-Ожидаемо: `Ran 68 tests ... OK`.
+Ожидаемо: `Ran 111 tests ... OK` (E2E без `ML_E2E=1` пропускается).
 
 ---
 
@@ -932,6 +1152,8 @@ python3 -m unittest discover -s tests -v
   `15w`, `18m`, `5y` в нём недоступны.
 - ML-команды в GUI выполняются синхронно: на время обучения или прогноза окно
   не отвечает. Это осознанное упрощение, а не зависание.
+- Tkinter-дашборд — табличное представление, а не встроенный браузер: HTML
+  открывается отдельной кнопкой в системном браузере.
 - Нет моделирования промо-эффекта, есть только исключение промо-строк.
 - Нет горизонтов `15w`, `18m`, `5y`.
 - Базовый план использует JSON и JSON-совместимый YAML. ML-контур использует
@@ -981,14 +1203,15 @@ python3 -m unittest discover -s tests -v
 Ожидаемо:
 
 ```text
-Ran 68 tests ... OK
+Ran 111 tests ... OK (E2E без ML_E2E=1 пропускается)
 ```
 
 Тесты покрывают чтение CSV/XLSX, кодировки и разделители, выбор листа,
 нормализацию заголовков, базовую линию, сезонность, прогноз, дезагрегацию,
 валидацию, экспорт, GUI, ML-признаки, rolling-origin, аудит утечек,
-LightGBM-обучение, оценку и ML-прогноз. Они проверяют исходники, а не
-собранный Windows `.exe`.
+LightGBM-обучение, оценку, ML-прогноз, ML-экспорт, публичный контекст
+дашборда, его шесть вкладок и контракты `load_dashboard`/`export_dashboard`.
+Тесты проверяют исходники, а не собранный Windows `.exe`.
 
 ---
 
@@ -1017,6 +1240,24 @@ ML-контур — дополнительный статистический п
 базовую линию и не является утверждённым планом. Все вычисления локальны:
 сеть, платные API и телеметрия не используются.
 
+```mermaid
+flowchart LR
+    A["CSV / XLSX / Parquet"] --> B["ml-features"]
+    B --> C["features.parquet + registry"]
+    C --> D["ml-train"]
+    D --> E["model.txt + metadata + folds"]
+    E --> F["ml-audit"]
+    E --> G["ml-evaluate"]
+    F --> H["audit OK?"]
+    G --> H
+    H -- да --> I["ml-predict"]
+    I --> J["forecast_6w.parquet"]
+    J --> K["ml-export"]
+    H -- нет --> L["Блокировка прогноза и объяснение"]
+    J --> M["registry.sqlite"]
+    M --> N["report + dashboard"]
+```
+
 ### 16.1. Данные и допущения
 
 - Вход: CSV, XLSX или Parquet с тем же контрактом колонок.
@@ -1041,6 +1282,7 @@ python3 planner.py ml-train --config configs/model.yaml --seed 42
 python3 planner.py ml-audit --check point-in-time,group-overlap,post-hoc
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region --config configs/model.yaml
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client,delivery_point --config configs/model.yaml
+python3 planner.py ml-export --run-id <run_id> --horizon 6w
 ```
 
 `ml-audit` без `--run-id` проверяет последнюю модель. Критический аудит
@@ -1057,6 +1299,20 @@ data/models/<run_id>/fold_predictions.parquet
 data/audits/<run_id>_leakage.json
 data/evaluations/<run_id>.json
 data/forecasts/<run_id>/forecast_6w.parquet
+data/exports/ml_<run_id>.xlsx
+data/reports/<run_id>.md
+data/reports/<run_id>.html
+data/reports/dashboard.html
+data/registry.sqlite
+data/manifests/<run_id>.json
+```
+
+После появления артефактов откройте GUI → `Дашборд` или выполните:
+
+```bash
+python3 -m src.report --run-id <run_id>
+streamlit run src/dashboard.py
+python3 -m src.report --static-dashboard
 ```
 
 Прогноз содержит `Клиент`, `Номенклатура`, `Адрес доставки`, `Дата`,
@@ -1073,6 +1329,92 @@ data/forecasts/<run_id>/forecast_6w.parquet
   тесту фиксируются в `data/experiments.json`.
 - Прогноз — статистическая оценка; решение принимает владелец процесса.
 
+---
+
+## 17. ML-экспорт в Excel
+
+Команда `ml-export` собирает одну книгу `data/exports/ml_<run_id>.xlsx` из
+артефактов обучения и прогноза. Она не запускает обучение, оценку или прогноз
+автоматически: команды ML-цикла должны быть выполнены заранее. Если оценка или
+аудит отсутствуют, соответствующий лист содержит заглушку, а предупреждение
+попадает в результат.
+
+Основные листы:
+
+| Лист | Назначение |
+|---|---|
+| `Сводка` | run_id, дата среза, метрика, seed, файл прогноза |
+| `Прогноз fact` | прогноз в шапке `sales_fact.csv.csv` из 28 колонок |
+| `Прогноз ML` | прогноз с границами 80%, версией и статусом |
+| `Прогноз неделя` | недельная сводка |
+| `План 6w fact`, `План 3w fact` | классические планы в той же шапке |
+| `План 6w`, `План 3w` | исходные поля планов |
+| `Метрики фолдов`, `Оценка`, `Fold агрегат`, `Fold детализация` | качество модели |
+| `Важность признаков`, `Реестр признаков`, `Фолды`, `Аудит`, `Конфиг` | воспроизводимость |
+| `Ограничения` | допущения, выборка, предупреждения |
+
+В листе `Прогноз fact` значения сопоставляются так: `Клиент`, `Номенклатура`,
+`Адрес доставки`, `Дата` и измерение берутся из прогноза; `Прогноз шт` →
+`Отгружено, шт`, `Прогноз кг` → `Отгружено, кг`, `Прогноз сумма без НДС` →
+`Сумма без НДС, RUR`. Все остальные колонки, включая обе колонки
+`ВидОтклонияЦен`, `Сумма с НДС` и post-hoc показатели, остаются пустыми.
+Пустота означает отсутствие прогноза поля, а не ноль.
+
+```mermaid
+flowchart LR
+    A["forecast_6w.parquet"] --> B["ml-export"]
+    C["evaluation JSON"] --> B
+    D["audit JSON"] --> B
+    E["feature importance"] --> B
+    B --> F["Сводка"]
+    B --> G["Прогноз fact"]
+    B --> H["Прогноз ML + интервалы"]
+    B --> I["Метрики, фолды, аудит"]
+    B --> J["Ограничения"]
+```
+
+```bash
+python3 planner.py ml-export --run-id <run_id> --horizon 6w
+python3 planner.py ml-export --output data/exports/ml_black_friday.xlsx --max-rows 10000
+```
+
+В GUI для этого предназначены поле `ML-output` и кнопка `ML-экспорт`. Если
+`ML-run ID` пусто, используется последняя обученная модель.
+
+---
+
+## 18. Диагностика отчётов и дашбордов
+
+Если дашборд пуст или показывает не тот запуск, проверьте цепочку:
+
+```mermaid
+flowchart TD
+    A["Дашборд пуст или старые цифры"] --> B{"Есть data/registry.sqlite?"}
+    B -- нет --> C["Выполнить ML-цикл или Prefect flow"]
+    B -- да --> D{"ML-run ID указан?"}
+    D -- да --> E["Проверить, что run_id есть в Реестре"]
+    D -- нет --> F["Проверить latest_model и latest forecast"]
+    E --> G{"Есть forecast_6w.parquet?"}
+    F --> G
+    G -- нет --> H["Выполнить ml-predict — вкладка Прогноз покажет причину"]
+    G -- да --> I["Нажать Обновить и проверить вкладки"]
+    I --> J{"Нужен файл для передачи?"}
+    J -- да --> K["Сгенерировать HTML → data/reports/dashboard.html"]
+    J -- нет --> L["Работать в Tkinter или Streamlit"]
+```
+
+Типовые причины:
+
+| Симптом | Причина | Действие |
+|---|---|---|
+| `Реестр` пуст | нет `registry.sqlite` или не было ML-запуска | выполнить `ml-train`/flow |
+| Выбран не тот запуск | поле `ML-run ID` содержит старый id | очистить поле или ввести актуальный id |
+| `Прогноз` показывает причину | нет `forecast_6w.parquet` | выполнить `ml-predict` |
+| `Метрики` пусты | нет evaluation или запуск ещё `trained` | выполнить `ml-evaluate` |
+| `Аудит` содержит FAIL | сработали проверки утечек | прочитать причины и не использовать прогноз как план |
+| HTML не открывается | браузер не зарегистрирован в системе | открыть путь из лога вручную |
+| После обновления старый HTML | путь сбрасывается намеренно | нажать `Сгенерировать HTML` заново |
+| `Ошибка дашборда` | повреждён JSON/Parquet или нет прав чтения | проверить сообщение, реестр и права на `data/` |
 
 ---
 
@@ -1112,9 +1454,15 @@ python3 planner.py ml-train --config configs/model.yaml --seed 42
 python3 planner.py ml-audit
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client
+python3 planner.py ml-export --run-id <run_id> --horizon 6w
 
 # GUI
 python3 planner.py gui
+
+# Отчёты и дашборды
+python3 -m src.report --run-id <run_id>
+python3 -m src.report --static-dashboard
+streamlit run src/dashboard.py
 
 # Тесты
 python3 -m unittest discover -s tests -v

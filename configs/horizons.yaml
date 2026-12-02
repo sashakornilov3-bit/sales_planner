@@ -75,7 +75,7 @@
   "version": {"statuses": ["draft", "approved"], "default_status": "draft"},
   "export": {
     "max_rows_per_sheet": 50000,
-    "output_template": "exports/ml_{run_id}.xlsx",
+    "output_template": "data/exports/ml_{run_id}.xlsx",
     "forecast_horizon": "6w",
     "fact_header": [
       "Клиент",
@@ -149,5 +149,9 @@
     "ml_segments": "client,category,region",
     "ml_checks": "point-in-time,group-overlap,post-hoc"
   },
-  "gui": {"title": "Планировщик продаж", "geometry": "960x700"}
+  "gui": {
+    "title": "Планировщик продаж",
+    "geometry": "960x700",
+    "dashboard_geometry": "1180x760"
+  }
 }

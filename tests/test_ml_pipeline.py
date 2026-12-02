@@ -10,18 +10,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+from openpyxl import load_workbook
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ml.evaluate import evaluate_run
+from ml.export import export_run
 from ml.features import feature_dataset_run
 from ml.leakage_audit import audit_run
 from ml.predict import predict_run
 from ml.train import train_run
 from ml_fixtures import make_sales_frame
-from storage import load_yaml_config
+from storage import load_config, load_yaml_config
 
 
 class MlPipelineTests(unittest.TestCase):
@@ -45,6 +47,7 @@ class MlPipelineTests(unittest.TestCase):
                 patch("ml.predict.load_yaml_config", return_value=config),
                 patch("ml.leakage_audit.load_yaml_config", return_value=config),
                 patch("ml.features.load_yaml_config", return_value=config),
+                patch("ml.export.load_yaml_config", return_value=config),
             ):
                 features = feature_dataset_run(input_path=str(source))
                 self.assertTrue((root / "data/features/features.parquet").is_file())
@@ -92,6 +95,37 @@ class MlPipelineTests(unittest.TestCase):
                 self.assertTrue((output["Прогноз шт"] >= 0).all())
                 self.assertTrue((output["Прогноз кг"] >= 0).all())
                 self.assertTrue((output["Прогноз сумма без НДС"] >= 0).all())
+                exported = export_run(
+                    run_id, output="data/exports/ml_all.xlsx", horizon="1w"
+                )
+                path = root / "data/exports/ml_all.xlsx"
+                self.assertTrue(path.is_file())
+                book = load_workbook(path, read_only=True)
+                self.assertEqual(book.sheetnames[0], "Сводка")
+                for name in (
+                    "Прогноз fact",
+                    "Прогноз ML",
+                    "Прогноз неделя",
+                    "План 6w fact",
+                    "План 3w fact",
+                    "Ограничения",
+                ):
+                    self.assertIn(name, book.sheetnames)
+                header = [
+                    cell.value
+                    for cell in next(book["Прогноз fact"].iter_rows(min_row=1, max_row=1))
+                ]
+                book.close()
+                self.assertEqual(header, load_config()["export"]["fact_header"])
+                fact = pd.read_excel(
+                    path, sheet_name="Прогноз fact", dtype=str, keep_default_na=False
+                )
+                expected_qty = pd.to_numeric(fact["Отгружено, шт"]).round(6)
+                actual_qty = pd.Series(output["Прогноз шт"]).round(6)
+                self.assertTrue(expected_qty.eq(actual_qty).all())
+                self.assertTrue((fact["Юр.лицо"] == "").all())
+                self.assertTrue((fact["Сумма с НДС, RUR"] == "").all())
+                self.assertEqual(exported["output"], "data/exports/ml_all.xlsx")
 
     def test_audit_detects_short_history_before_training(self) -> None:
         """Короткая история не даёт обучить модель и не создаёт артефакты."""
