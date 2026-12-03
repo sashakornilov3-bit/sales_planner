@@ -107,9 +107,25 @@ def resolve_run(
     runs: list[dict[str, Any]],
     run_id: str | None = None,
 ) -> str | None:
-    """Выбирает явный запуск или самый свежий из реестра."""
+    """Выбирает явный запуск или самый свежий из реестра.
+
+    Args:
+        runs: строки реестра запусков.
+        run_id: явный идентификатор; пустое значение означает latest-запуск.
+
+    Returns:
+        Идентификатор выбранного запуска или ``None`` для пустого реестра.
+
+    Raises:
+        ValueError: явный ``run_id`` отсутствует в реестре.
+    """
     available = {str(row.get("run_id")) for row in runs}
-    if run_id and run_id in available:
+    if run_id:
+        if run_id not in available:
+            raise ValueError(
+                f"Запуск {run_id} отсутствует в реестре. "
+                "Выполните полный ML-цикл или flow, либо очистите ML-run ID."
+            )
         return run_id
     if runs:
         return str(runs[0].get("run_id"))

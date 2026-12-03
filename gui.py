@@ -960,7 +960,11 @@ class App(tk.Tk):
         notebook = ttk.Notebook(window)
         notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
         self.dashboard_notebook = notebook
-        self._refresh_dashboard()
+        self.dashboard_status_var.set("Загрузка...")
+        window.update_idletasks()
+        window.lift()
+        window.focus_force()
+        window.after(10, self._refresh_dashboard)
 
     def _close_dashboard(self) -> None:
         """Закрывает окно дашборда и очищает ссылки на виджеты."""

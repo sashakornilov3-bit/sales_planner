@@ -354,6 +354,27 @@ class ReportTests(unittest.TestCase):
             self.assertIn(key, context)
         self.assertEqual(context["acceptance"]["status"], "PASS")
 
+    def test_dashboard_context_rejects_unknown_run_id(self) -> None:
+        """Явный run_id вне реестра не подменяется старым запуском."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            with patch("storage.data_root", return_value=root):
+                with self.assertRaises(ValueError) as raised:
+                    report.build_dashboard_context(
+                        "configs/model.yaml", run_id="missing123456"
+                    )
+        self.assertIn("отсутствует в реестре", str(raised.exception))
+
+    def test_resolve_run_keeps_latest_fallback_only_without_explicit_id(self) -> None:
+        """Пустой run_id выбирает latest реестра, явный отсутствующий — ошибка."""
+        runs = [{"run_id": "aaaa"}, {"run_id": "bbbb"}]
+        self.assertEqual(dashboard_data.resolve_run(runs), "aaaa")
+        self.assertEqual(dashboard_data.resolve_run(runs, "bbbb"), "bbbb")
+        with self.assertRaises(ValueError):
+            dashboard_data.resolve_run(runs, "cccc")
+
     def test_registry_read_does_not_create_database(self) -> None:
         """Чтение отсутствующего реестра не создаёт SQLite-файл."""
         with tempfile.TemporaryDirectory() as folder:
