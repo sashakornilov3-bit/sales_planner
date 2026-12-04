@@ -15,7 +15,7 @@ import pandas as pd
 import streamlit as st
 
 import storage
-from src import dashboard_data, report
+from src import dashboard_data, dashboard_view, report
 
 try:
     import plotly.graph_objects as go
@@ -48,22 +48,18 @@ def _load_runs(path: str) -> list[dict[str, Any]]:
 
 
 @st.cache_data(show_spinner=False)
-def _load_run(path: str, run_id: str) -> dict[str, Any]:
-    """Собирает отчётный контекст и реестровые записи выбранного запуска."""
-    config = _load_config(path)
-    paths = config["paths"]
-    artifacts = report._load_artifacts(run_id, paths, config)
-    context = report._build_context(run_id, artifacts, config, None)
-    children = dashboard_data.read_children(run_id, paths)
+def _load_run(path: str, run_id: str | None) -> dict[str, Any]:
+    """Возвращает единый контекст дашборда и реестровые записи запуска."""
+    context = report.build_dashboard_context(path, run_id=run_id)
     return {
         "context": context,
-        "children": children,
-        "evaluation": artifacts["evaluation"],
-        "ets": artifacts["ets"],
-        "metadata": artifacts["metadata"],
-        "forecast_meta": artifacts["forecast"],
-        "manifest": artifacts["manifest"],
-        "manifest_path": artifacts["manifest_path"],
+        "children": {
+            "artifacts": context.get("artifacts") or [],
+            "metrics": context.get("metrics") or [],
+            "decisions": context.get("decisions") or [],
+        },
+        "manifest": context.get("manifest") or {},
+        "manifest_path": context.get("manifest_path") or report.UNVERIFIED,
     }
 
 
@@ -77,30 +73,23 @@ def _load_forecast(path: str, run_id: str) -> pd.DataFrame | None:
 
 
 def _fold_chart(payload: dict[str, Any]) -> Any:
-    """Строит WAPE по фолдам из сырых отчётов оценки."""
-    evaluation = payload.get("evaluation") or {}
-    ets = payload.get("ets") or {}
-    lgbm = {
-        int(row["fold"]): row.get("metrics", {}).get("wape")
-        for row in evaluation.get("splits", [])
-        if isinstance(row, dict) and row.get("fold") is not None
-    }
-    ets_values = {
-        int(row["fold"]): row.get("metrics", {}).get("wape")
-        for row in ets.get("folds", [])
-        if isinstance(row, dict) and row.get("fold") is not None
-    }
-    folds = sorted(set(lgbm) | set(ets_values))
-    if not folds or go is None:
+    """Строит WAPE по фолдам из единого контекста дашборда."""
+    context = payload.get("context") or {}
+    folds = context.get("folds") or []
+    labels = []
+    lgbm = []
+    ets = []
+    for row in folds:
+        if not isinstance(row, dict):
+            continue
+        labels.append(f"fold {row.get('fold')}")
+        lgbm.append(dashboard_view.number_value(row.get("lgbm_wape")))
+        ets.append(dashboard_view.number_value(row.get("ets_wape")))
+    if not labels or go is None:
         return None
     figure = go.Figure()
-    labels = [f"fold {fold}" for fold in folds]
-    figure.add_trace(
-        go.Bar(x=labels, y=[lgbm.get(fold) for fold in folds], name="LightGBM")
-    )
-    figure.add_trace(
-        go.Bar(x=labels, y=[ets_values.get(fold) for fold in folds], name="ETS")
-    )
+    figure.add_trace(go.Bar(x=labels, y=lgbm, name="LightGBM"))
+    figure.add_trace(go.Bar(x=labels, y=ets, name="ETS"))
     figure.update_layout(
         barmode="group",
         title="WAPE по фолдам",
@@ -158,12 +147,13 @@ def _importance_chart(context: dict[str, Any]) -> Any:
 
 def _status_badge(status: str) -> None:
     """Показывает статус встроенным элементом Streamlit."""
+    label = dashboard_view.status_label(status)
     if status == "PASS":
-        st.success(status)
+        st.success(label)
     elif status == "FAIL":
-        st.error(status)
+        st.error(label)
     else:
-        st.warning(status)
+        st.warning(label)
 
 
 def _page_runs(payload: dict[str, Any], runs: list[dict[str, Any]]) -> None:
@@ -180,16 +170,24 @@ def _page_runs(payload: dict[str, Any], runs: list[dict[str, Any]]) -> None:
     run = context["run"]
     st.subheader("Выбранный запуск")
     columns = st.columns(4)
-    columns[0].metric("Статус запуска", str(run.get("launch_status", report.UNVERIFIED)))
-    columns[1].metric("Статус прогноза", str(run.get("forecast_status", report.UNVERIFIED)))
-    columns[2].metric("Приёмка", context["acceptance"]["status"])
+    columns[0].metric(
+        "Статус запуска",
+        str(run.get("launch_status_display") or run.get("launch_status", report.UNVERIFIED)),
+    )
+    columns[1].metric(
+        "Статус прогноза",
+        str(run.get("forecast_status_display") or run.get("forecast_status", report.UNVERIFIED)),
+    )
+    columns[2].metric(
+        "Приёмка", dashboard_view.status_label(context["acceptance"]["status"])
+    )
     columns[3].metric("Выборка", "иллюстративная" if run.get("sampled") else "полная")
     st.write(
         {
             "run_id": run.get("run_id"),
             "flow_run_id": run.get("flow_run_id"),
             "as_of": run.get("as_of"),
-            "metric": run.get("metric"),
+            "metric": f"{run.get('metric_display') or run.get('metric')} ({run.get('metric')})",
             "created_at": run.get("created_at"),
         }
     )
@@ -234,7 +232,17 @@ def _page_metrics(payload: dict[str, Any]) -> None:
         st.error("; ".join(context["acceptance"]["reasons"]))
     if context["acceptance"]["checks"]:
         st.dataframe(
-            pd.DataFrame(context["acceptance"]["checks"]),
+            pd.DataFrame(
+                [
+                    {
+                        "Проверка": row["name"],
+                        "Факт": row["actual"],
+                        "Порог": row["target"],
+                        "Статус": row.get("status_display") or row["status"],
+                    }
+                    for row in context["acceptance"]["checks"]
+                ]
+            ),
             width="stretch",
             hide_index=True,
         )
@@ -284,11 +292,27 @@ def _page_metrics(payload: dict[str, Any]) -> None:
     else:
         st.info(importance["reason"])
     st.subheader("Покрытие интервалов")
+    coverage_context = context.get("coverage") or {}
+    coverage_rows = coverage_context.get("by_fold") or []
+    if coverage_rows:
+        st.caption(
+            f"Среднее: {coverage_context.get('overall') or '—'}; "
+            f"цель: {coverage_context.get('target') or '—'}."
+        )
+        st.dataframe(
+            pd.DataFrame(coverage_rows), width="stretch", hide_index=True
+        )
     coverage = _coverage_chart(context)
     if coverage is not None:
         st.plotly_chart(coverage, width="stretch")
     else:
         st.info("Покрытие 80% не рассчитано.")
+    st.subheader("Метрики реестра")
+    metric_rows = dashboard_view.registry_metric_rows(context.get("metrics") or [])
+    if metric_rows:
+        st.dataframe(pd.DataFrame(metric_rows), width="stretch", hide_index=True)
+    else:
+        st.info("Метрики реестра отсутствуют.")
 
 
 def _filtered_forecast(frame: pd.DataFrame) -> pd.DataFrame:
@@ -400,7 +424,15 @@ def _page_audit(payload: dict[str, Any]) -> None:
         st.error(f"Блокирующие проверки: {', '.join(audit['blocking'])}")
     if audit["checks"]:
         st.dataframe(
-            pd.DataFrame(audit["checks"]),
+            pd.DataFrame(
+                [
+                    {
+                        "Проверка": row.get("name_display") or row["name"],
+                        "Статус": row.get("status_display") or row["status"],
+                    }
+                    for row in audit["checks"]
+                ]
+            ),
             width="stretch",
             hide_index=True,
         )
@@ -438,9 +470,9 @@ def _page_audit(payload: dict[str, Any]) -> None:
             pd.DataFrame(
                 [
                     {
-                        "Метрика": row["name"],
+                        "Метрика": row.get("name_display") or row["name"],
                         "Отклонение": row["deviation"],
-                        "Статус": row["status"],
+                        "Статус": row.get("status_display") or row["status"],
                     }
                     for row in reconciliation["deviations"]
                 ]
@@ -502,6 +534,18 @@ def _page_data_quality(payload: dict[str, Any]) -> None:
         width="stretch",
         hide_index=True,
     )
+    st.subheader("Ограничения")
+    limitations = dashboard_view.limitation_rows(context.get("limitations") or [])
+    if limitations:
+        st.dataframe(pd.DataFrame(limitations), width="stretch", hide_index=True)
+    else:
+        st.info("Ограничения не зафиксированы.")
+    st.subheader("Открытые вопросы")
+    questions = dashboard_view.question_rows(context.get("questions") or [])
+    if questions:
+        st.dataframe(pd.DataFrame(questions), width="stretch", hide_index=True)
+    else:
+        st.info("Открытых вопросов нет.")
 
 
 def _page_manifest(payload: dict[str, Any]) -> None:
@@ -520,6 +564,8 @@ def _page_manifest(payload: dict[str, Any]) -> None:
         width="stretch",
         hide_index=True,
     )
+    st.subheader("Путь к манифесту")
+    st.code(str(payload.get("manifest_path") or report.UNVERIFIED))
     st.subheader("Манифест")
     st.caption(payload.get("manifest_path", report.UNVERIFIED))
     if manifest:
@@ -529,7 +575,8 @@ def _page_manifest(payload: dict[str, Any]) -> None:
             file_name=f"{context['run']['run_id']}_manifest.json",
             mime="application/json",
         )
-        with st.expander("Содержимое манифеста", expanded=False):
+        st.subheader("Содержимое манифеста")
+        with st.expander("Показать JSON", expanded=False):
             st.json(manifest)
     else:
         st.warning("Манифест отсутствует; приёмка не может быть PASS.")
@@ -571,8 +618,9 @@ def main() -> None:
         selected = fallback
         st.sidebar.warning(f"registry.sqlite пуст; выбран latest_model {selected}")
     page = st.sidebar.radio("Страница", PAGES)
+    selection = str(selected) if available else None
     try:
-        payload = _load_run(CONFIG_PATH, str(selected))
+        payload = _load_run(CONFIG_PATH, selection)
     except (ValueError, OSError) as exc:
         st.error(str(exc))
         st.stop()

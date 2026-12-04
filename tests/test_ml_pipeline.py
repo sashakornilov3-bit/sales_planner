@@ -40,6 +40,7 @@ class MlPipelineTests(unittest.TestCase):
             root = Path(folder)
             source = root / "input.parquet"
             frame.to_parquet(source, index=False)
+            as_of = frame["Дата"].max().date().isoformat()
             with (
                 patch("storage.data_root", return_value=root),
                 patch("ml.train.load_yaml_config", return_value=config),
@@ -52,8 +53,11 @@ class MlPipelineTests(unittest.TestCase):
                 features = feature_dataset_run(input_path=str(source))
                 self.assertTrue((root / "data/features/features.parquet").is_file())
                 self.assertGreater(features["metadata"]["rows"], 0)
-                trained = train_run("configs/model.yaml", seed=11, input_path=str(source))
+                trained = train_run(
+                    "configs/model.yaml", seed=11, input_path=str(source), as_of=as_of
+                )
                 run_id = trained["run_id"]
+                self.assertEqual(trained["metadata"]["as_of"], as_of)
                 self.assertTrue((root / f"data/models/{run_id}/model.txt").is_file())
                 report = audit_run(run_id)
                 self.assertNotEqual(report["status"], "critical")
@@ -73,6 +77,11 @@ class MlPipelineTests(unittest.TestCase):
                     "1w",
                     "client,sku",
                     input_path=str(source),
+                    as_of=as_of,
+                )
+                self.assertEqual(forecast["metadata"]["as_of"], as_of)
+                self.assertFalse(
+                    any("отличается от даты обучения" in item for item in forecast["warnings"])
                 )
                 output = forecast["forecast"]
                 self.assertEqual(len(output), 28)

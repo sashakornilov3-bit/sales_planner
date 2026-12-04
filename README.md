@@ -45,7 +45,7 @@
 | Prefect flow | `python -m src.flow` | локальный `ml_demo`: полный ML-цикл, реестр, отчёт и dashboard |
 | Экспорт | `export` | XLSX выбранной версии плана |
 | GUI | `gui` | окно с теми же операциями |
-| Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок по выбранному ML-запуску |
+| Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок, поиск/сортировка и Canvas-графики |
 | Streamlit | `streamlit run src/dashboard.py` | локальная интерактивная панель |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | `data/reports/dashboard.html` без JS и сети |
 
@@ -113,6 +113,8 @@ sequenceDiagram
   `configs/horizons.yaml` и `configs/model.yaml`, а не хардкодятся.
 - `src/report.py` собирает единый контекст для Markdown/HTML/Streamlit/Tkinter,
   чтобы все представления показывали одинаковые цифры.
+- `src/dashboard_view.py` хранит чистые хелперы представления: статусы, фильтры,
+  сортировку, полосы покрытия/важности и реестровые метрики.
 - Runtime не обращается к сети, Prefect Cloud и телеметрии.
 
 ## Быстрый старт из исходников
@@ -143,11 +145,11 @@ python3 planner.py export --format xlsx --version v1
 ML-цикл (нужен файл с историей не менее 52 недель после прогрева лагов):
 
 ```bash
-python3 planner.py ml-features --input data/cleaned_fact.parquet
-python3 planner.py ml-train --config configs/model.yaml --seed 42
+python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
+python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2026-06-01
 python3 planner.py ml-audit
 python3 planner.py ml-evaluate --segments client,category,region
-python3 planner.py ml-predict --horizon 6w --level sku,client,delivery_point
+python3 planner.py ml-predict --horizon 6w --level sku,client,delivery_point --as-of 2026-06-01
 python3 planner.py ml-export --horizon 6w
 ```
 
@@ -298,10 +300,13 @@ python3 planner.py gui
 
 | Режим | Запуск | Что показывает | Запись |
 |---|---|---|---|
-| Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок с таблицами | только по кнопке `Сгенерировать HTML` |
+| Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
 | Streamlit | `streamlit run src/dashboard.py` | интерактивные страницы и фильтры | нет |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | self-contained снимок без JS и сети | `data/reports/dashboard.html` |
 | Markdown/HTML отчёт запуска | `python3 -m src.report --run-id <run_id>` | паспорт запуска, метрики, прогноз, аудит | `data/reports/<run_id>.md/.html` |
+
+Tkinter-дашборд собирает данные без `jinja2`; пакет нужен только для
+`Сгенерировать HTML` и Markdown/HTML-отчёта.
 
 ### Общий поток данных дашборда
 
@@ -312,17 +317,22 @@ flowchart LR
     E[("data/evaluations и data/audits")] --> C
     M[("data/manifests/RUN_ID.json")] --> C
     I[("data/ingest/RUN_ID.json")] --> C
-    C --> T["Tkinter: dashboard_sections → ttk.Treeview"]
+    C --> T["Tkinter: dashboard_sections → ttk.Treeview + Canvas"]
     C --> S["Streamlit: src/dashboard.py"]
     C --> J["Jinja2: dashboard.html.j2"]
+    V["dashboard_view: статусы/фильтры/полосы"] --> T
+    V --> S
+    V --> J
     J --> H["data/reports/dashboard.html"]
 ```
 
 `build_dashboard_context` — публичная функция `src/report.py`. Она выбирает
 явный `run_id` или latest-запуск реестра (latest-модель — только при пустом
 реестре), читает артефакты, считает метрики,
-сегменты, важность признаков, пост-хок детали, согласование иерархии и качество
-данных. Tkinter и HTML не пересчитывают эти значения independently.
+сегменты, важность признаков, покрытие интервалов, пост-хок детали, согласование
+иерархии и качество данных, а также отдаёт манифест, ограничения, открытые
+вопросы и реестровые метрики. Tkinter, Streamlit и HTML не пересчитывают эти
+значения независимо.
 
 ### Tkinter-дашборд
 
@@ -348,12 +358,12 @@ flowchart TB
 
 | Вкладка | Разделы |
 |---|---|
-| `Реестр` | список запусков, паспорт выбранного запуска, проверки приёмки и причины FAIL/PENDING |
-| `Метрики` | средние WAPE/MASE/MAE/RMSE для LightGBM/ETS/naive, фолды, сегменты, топ важности признаков |
+| `Реестр` | список запусков, паспорт выбранного запуска, проверки приёмки, причины FAIL/PENDING, ограничения и открытые вопросы |
+| `Метрики` | средние WAPE/MASE/MAE/RMSE для LightGBM/ETS/naive, фолды, сегменты, топ важности признаков, покрытие интервалов с диаграммой и метрики реестра |
 | `Прогноз` | сумма по датам с границами 80% и топ-10 клиентов; при отсутствии файла — явная причина |
 | `Аудит` | проверки утечек, post-hoc признаки и ошибки, согласование иерархии с отклонениями, достаточность истории |
 | `Данные и качество` | паспорт источника, исключённые строки, доля выборки, хеш исключённых строк |
-| `Манифест` | паспортные SHA-256, окружение, артефакты реестра, решения человека |
+| `Манифест` | путь и содержимое манифеста, паспортные SHA-256, окружение, артефакты реестра, решения человека |
 
 Кнопки:
 
@@ -369,9 +379,11 @@ flowchart TB
   запускается.
 
 Таблицы используют `ttk.Treeview` с вертикальной и горизонтальной прокруткой.
-Если данных нет, показывается `Нет данных`, а причина (например, отсутствующий
-прогноз) выводится отдельной строкой. Ошибки загрузки показываются диалогом
-`Ошибка дашборда` и не закрывают главное окно.
+Каждая таблица имеет поле поиска и сортировку по клику на заголовок; покрытие
+интервалов и важность признаков дополнительно рисуются на `tk.Canvas` без новых
+зависимостей. Если данных нет, показывается `Нет данных`, а причина (например,
+отсутствующий прогноз) выводится отдельной строкой. Ошибки загрузки
+показываются диалогом `Ошибка дашборда` и не закрывают главное окно.
 
 Поток кнопок дашборда:
 
@@ -405,11 +417,14 @@ streamlit run src/dashboard.py
 ```
 
 Настройки `.streamlit/config.toml` отключают телеметрию
-(`browser.gatherUsageStats=false`), включают headless-режим и адрес
-`127.0.0.1`. Страницы: реестр запусков, метрики LightGBM/ETS с фолдами,
-сегментами и важностью признаков, прогноз 6 недель с фильтрами
+(`browser.gatherUsageStats=false`), включают headless-режим, адрес
+`127.0.0.1` и тему в палитре проекта. Панель использует тот же
+`build_dashboard_context`, что Tkinter и HTML. Страницы: реестр запусков,
+метрики LightGBM/ETS с фолдами, сегментами, важностью признаков, покрытием и
+реестровыми метриками, прогноз 6 недель с фильтрами
 Клиент/Номенклатура/Адрес, аудит утечек с post-hoc-деталями и согласованием
-иерархии, данные и качество, манифест и хеши.
+иерархии, данные и качество с ограничениями и открытыми вопросами, манифест и
+хеши.
 
 ### Автономный HTML
 
@@ -419,7 +434,9 @@ python3 -m src.report --static-dashboard
 ```
 
 HTML не содержит `<script>`, внешних ссылок и запросов: стили встроены, Plotly
-для этого режима не требуется. Его можно передать коллеге вместе с пояснением,
+для этого режима не требуется. Покрытие и важность признаков показываются
+CSS-полосами, а ограничения, открытые вопросы, реестровые метрики и манифест
+входят в тот же снимок. Его можно передать коллеге вместе с пояснением,
 что снимок отражает состояние реестра на момент генерации.
 
 ```mermaid
@@ -465,9 +482,9 @@ flowchart LR
 | `disaggregate` | `--from`, `--to`, `--method` | `data/plan_3w.json` |
 | `validate` | `--check`, `--metric` | `data/validation_report.json` |
 | `ml-features` | `--input`, `--as-of`, `--metric` | `data/features/` |
-| `ml-train` | `--config`, `--input`, `--seed`, `--metric` | `data/models/<run_id>/` |
+| `ml-train` | `--config`, `--input`, `--as-of`, `--seed`, `--metric` | `data/models/<run_id>/` |
 | `ml-evaluate` | `--run-id`, `--segments`, `--config` | `data/evaluations/<run_id>.json` |
-| `ml-predict` | `--run-id`, `--horizon`, `--level`, `--input`, `--config` | `data/forecasts/<run_id>/` |
+| `ml-predict` | `--run-id`, `--horizon`, `--level`, `--input`, `--as-of`, `--config` | `data/forecasts/<run_id>/` |
 | `ml-audit` | `--run-id`, `--check`, `--config` | `data/audits/<run_id>_leakage.json` |
 | `ml-export` | `--run-id`, `--horizon`, `--output`, `--max-rows`, `--config` | `data/exports/ml_<run_id>.xlsx` |
 | `export` | `--format xlsx`, `--version` | `data/exports/<version>.xlsx` |
@@ -481,9 +498,9 @@ python3 planner.py baseline --weeks 52 --metric amount --exclude-promo
 python3 planner.py forecast --horizon 6w --level sku,client --version promo_v1
 python3 planner.py validate --check duplicates,continuity,hierarchy,sums
 python3 planner.py export --format xlsx --version promo_v1
-python3 planner.py ml-train --input data/cleaned_fact.parquet --seed 42
+python3 planner.py ml-train --input data/cleaned_fact.parquet --seed 42 --as-of 2026-06-01
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,region
-python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client
+python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
 ```
 

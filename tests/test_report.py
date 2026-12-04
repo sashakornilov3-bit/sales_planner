@@ -226,6 +226,10 @@ def _prepare_registry(root: Path) -> Path:
             "INSERT INTO decisions (run_id, decision, decided_by, decided_at, basis) VALUES (?, ?, ?, ?, ?)",
             (RUN_ID, "approve", "analyst", "2026-01-02T00:00:00Z", "manual review"),
         )
+        connection.execute(
+            "INSERT INTO metrics (run_id, metric, value, segment, fold) VALUES (?, ?, ?, ?, ?)",
+            (RUN_ID, "wape", 0.2, "overall", None),
+        )
         connection.commit()
     return path
 
@@ -249,6 +253,10 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(all(result["charts"].values()))
         self.assertIn("Приёмка", markdown)
         self.assertIn("**PASS**", markdown)
+        self.assertIn("Пройдено (PASS)", markdown)
+        self.assertIn("шт (units)", markdown)
+        self.assertIn("Данные на момент прогноза", markdown)
+        self.assertIn("Сверху вниз, пропорционально", markdown)
         self.assertIn(report.UNVERIFIED, markdown)
         self.assertNotIn("**FAIL**", markdown)
         self.assertIn("chart-actual-forecast", html)
@@ -317,6 +325,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Остаточный срок годности", html)
         self.assertIn("1.000e-03", html)
         self.assertIn("Строк оставлено", html)
+        for section in (
+            "Покрытие интервалов",
+            "Метрики реестра",
+            "Ограничения",
+            "Открытые вопросы",
+            "Путь к манифесту",
+            "Содержимое манифеста",
+        ):
+            self.assertIn(section, html)
+        self.assertIn("flow12345678", html)
         self.assertNotIn("<script", html)
         self.assertNotIn("http://", html)
         self.assertNotIn("https://", html)
@@ -342,17 +360,47 @@ class ReportTests(unittest.TestCase):
             "audit",
             "post_hoc",
             "feature_importance",
+            "coverage",
             "reconciliation",
             "data_quality",
             "exclusions",
             "history",
             "hashes",
             "environment",
+            "manifest",
+            "manifest_path",
+            "limitations",
+            "questions",
             "artifacts",
             "decisions",
+            "metrics",
         ):
             self.assertIn(key, context)
         self.assertEqual(context["acceptance"]["status"], "PASS")
+        self.assertEqual(context["metrics"][0]["metric"], "wape")
+        self.assertEqual(context["coverage"]["overall"], "80.0%")
+
+    def test_dashboard_context_does_not_require_jinja2(self) -> None:
+        """Контекст GUI-дашборда собирается без установленного jinja2."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            with (
+                patch("storage.data_root", return_value=root),
+                patch.dict(sys.modules, {"jinja2": None}),
+            ):
+                context = report.build_dashboard_context(
+                    "configs/model.yaml", run_id=RUN_ID
+                )
+        self.assertEqual(context["selected"], RUN_ID)
+        self.assertEqual(context["acceptance"]["status"], "PASS")
+
+    def test_render_without_jinja2_reports_install_hint(self) -> None:
+        """Рендер без jinja2 даёт понятную подсказку вместо ImportError."""
+        with patch.dict(sys.modules, {"jinja2": None}):
+            with self.assertRaisesRegex(ValueError, "pip install jinja2"):
+                report._render({})
 
     def test_dashboard_context_rejects_unknown_run_id(self) -> None:
         """Явный run_id вне реестра не подменяется старым запуском."""

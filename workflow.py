@@ -246,6 +246,7 @@ def run_ml_train(
     seed: int = 42,
     input_path: str | None = None,
     metric: str | None = None,
+    as_of: str | None = None,
 ) -> Result:
     """Обучает ML-модель и возвращает run_id и метрики."""
     from ml.train import train_run
@@ -255,6 +256,7 @@ def run_ml_train(
         seed=seed,
         input_path=input_path,
         metric=metric,
+        as_of=as_of,
     )
     return make_result(
         str(payload.get("title", "ML-обучение")),
@@ -291,6 +293,7 @@ def run_ml_predict(
     horizon: str = "6w",
     level: str | list[str] | None = None,
     input_path: str | None = None,
+    as_of: str | None = None,
 ) -> Result:
     """Строит ML-прогноз и возвращает недельную сводку."""
     from ml.predict import predict_run
@@ -301,6 +304,7 @@ def run_ml_predict(
         level=level,
         config_path=config_path,
         input_path=input_path,
+        as_of=as_of,
     )
     output = str(payload.get("output", ""))
     return make_result(

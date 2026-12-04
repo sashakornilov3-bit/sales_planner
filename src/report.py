@@ -3,6 +3,7 @@ from __future__ import annotations
 """Самодостаточный Markdown/HTML-отчёт по артефактам ML-запуска."""
 
 import argparse
+import json
 import math
 import platform
 import sys
@@ -12,10 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 import storage
-from src import dashboard_data, registry
+from src import dashboard_data, dashboard_view, registry
 
 DEFAULT_CONFIG = "configs/model.yaml"
 DEFAULT_REPORTS = "data/reports"
@@ -33,6 +33,35 @@ METRIC_COLUMNS = {
     ),
 }
 TEMPLATE_ROOT = Path(storage.resource_root()) / "src" / "templates"
+
+
+def _jinja_environment(*, autoescape_html: bool = False) -> Any:
+    """Создаёт Jinja2-окружение с ленивым импортом шаблонизатора.
+
+    Контекст GUI-дашборда не требует шаблонов, поэтому отсутствие jinja2
+    не должно блокировать вкладки. Импорт выполняется только при рендере.
+
+    Args:
+        autoescape_html: включить экранирование для HTML/XML-шаблонов.
+
+    Returns:
+        Настроенное окружение Jinja2.
+
+    Raises:
+        ValueError: пакет jinja2 не установлен.
+    """
+    try:
+        from jinja2 import Environment, FileSystemLoader, select_autoescape
+    except ImportError as exc:
+        raise ValueError(
+            "Для генерации HTML/Markdown установите jinja2: "
+            "py -3 -m pip install jinja2"
+        ) from exc
+    loader = FileSystemLoader(str(TEMPLATE_ROOT))
+    options: dict[str, Any] = {"trim_blocks": True, "lstrip_blocks": True}
+    if autoescape_html:
+        options["autoescape"] = select_autoescape(["html", "xml"])
+    return Environment(loader=loader, **options)
 
 
 def _utc_now() -> str:
@@ -394,6 +423,7 @@ def _feature_importance_context(
             "reason": "Файл важности не содержит числовых значений",
         }
     total = float(work[importance_column].sum())
+    maximum = float(work[importance_column].max())
     work = work.sort_values(importance_column, ascending=False)
     rows = [
         {
@@ -401,6 +431,9 @@ def _feature_importance_context(
             "importance": _fmt(row[importance_column], 3),
             "share": _pct(float(row[importance_column]) / total) if total else UNVERIFIED,
             "raw": float(row[importance_column]),
+            "width": dashboard_view.bar_width(
+                float(row[importance_column]), maximum
+            ),
         }
         for _, row in work.head(limit).iterrows()
     ]
@@ -417,6 +450,7 @@ def _post_hoc_context(audit: dict[str, Any] | None) -> dict[str, Any]:
     if not audit:
         return {
             "status": UNVERIFIED,
+            "status_display": dashboard_view.status_label(UNVERIFIED),
             "rows": [],
             "errors": [],
             "note": "Отчёт аудита отсутствует",
@@ -456,13 +490,15 @@ def _post_hoc_context(audit: dict[str, Any] | None) -> dict[str, Any]:
     note = ""
     if not rows:
         note = "Активных post-hoc признаков нет"
+    status = str(
+        post.get("status")
+        or point.get("status")
+        or audit.get("status")
+        or UNVERIFIED
+    )
     return {
-        "status": str(
-            post.get("status")
-            or point.get("status")
-            or audit.get("status")
-            or UNVERIFIED
-        ),
+        "status": status,
+        "status_display": dashboard_view.status_label(status),
         "rows": rows,
         "errors": errors,
         "note": note,
@@ -534,18 +570,26 @@ def _audit_context(audit: dict[str, Any] | None) -> dict[str, Any]:
     if not audit:
         return {
             "status": UNVERIFIED,
+            "status_display": dashboard_view.status_label(UNVERIFIED),
             "blocking": [],
             "checks": [],
             "reason": "Отчёт аудита утечек отсутствует",
         }
     checks = audit.get("checks", {})
     rows = [
-        {"name": name, "status": str(value.get("status", UNVERIFIED))}
+        {
+            "name": name,
+            "name_display": dashboard_view.parameter_label("ml_check", name),
+            "status": str(value.get("status", UNVERIFIED)),
+            "status_display": dashboard_view.status_label(value.get("status", UNVERIFIED)),
+        }
         for name, value in checks.items()
         if isinstance(value, dict)
     ]
+    status = str(audit.get("status") or UNVERIFIED)
     return {
-        "status": str(audit.get("status") or UNVERIFIED),
+        "status": status,
+        "status_display": dashboard_view.status_label(status),
         "blocking": list(audit.get("blocking_checks", [])),
         "checks": rows,
         "reason": "",
@@ -558,21 +602,28 @@ def _coverage_context(
 ) -> dict[str, Any]:
     """Собирает покрытие интервалов по фолдам."""
     splits = (evaluation or {}).get("splits", [])
-    by_fold = [
-        {
-            "fold": item.get("fold", UNVERIFIED),
-            "value": _pct(item.get("coverage")),
-            "raw": _finite(item.get("coverage")),
-        }
-        for item in splits
-    ]
+    by_fold = []
+    for item in splits:
+        raw = _finite(item.get("coverage"))
+        by_fold.append(
+            {
+                "fold": item.get("fold", UNVERIFIED),
+                "value": _pct(raw),
+                "raw": raw,
+                "width": dashboard_view.bar_width(raw, 1.0) if raw is not None else 0.0,
+            }
+        )
     overall = _mean([item["raw"] for item in by_fold])
+    target = _finite(acceptance.get("coverage_min"))
     return {
         "by_fold": by_fold,
         "overall": _pct(overall),
         "overall_raw": overall,
-        "target": _pct(acceptance.get("coverage_min")),
-        "target_raw": _finite(acceptance.get("coverage_min")),
+        "overall_width": (
+            dashboard_view.bar_width(overall, 1.0) if overall is not None else 0.0
+        ),
+        "target": _pct(target),
+        "target_raw": target,
     }
 
 
@@ -581,7 +632,9 @@ def _reconciliation_context(reconciliation: dict[str, Any] | None) -> dict[str, 
     if not reconciliation:
         return {
             "status": UNVERIFIED,
+            "status_display": dashboard_view.status_label(UNVERIFIED),
             "method": UNVERIFIED,
+            "method_display": UNVERIFIED,
             "tolerance": UNVERIFIED,
             "tolerance_raw": None,
             "max_deviation": UNVERIFIED,
@@ -604,9 +657,13 @@ def _reconciliation_context(reconciliation: dict[str, Any] | None) -> dict[str, 
             rows.append(
                 {
                     "name": str(name),
+                    "name_display": dashboard_view.metric_label(name),
                     "deviation": _sci(raw),
                     "raw": raw,
                     "status": "PASS" if passed else ("FAIL" if raw is not None else UNVERIFIED),
+                    "status_display": dashboard_view.status_label(
+                        "PASS" if passed else ("FAIL" if raw is not None else UNVERIFIED)
+                    ),
                 }
             )
     else:
@@ -619,17 +676,27 @@ def _reconciliation_context(reconciliation: dict[str, Any] | None) -> dict[str, 
         rows.append(
             {
                 "name": "максимум",
+                "name_display": "максимум",
                 "deviation": _sci(raw),
                 "raw": raw,
                 "status": "PASS" if passed else UNVERIFIED,
+                "status_display": dashboard_view.status_label(
+                    "PASS" if passed else UNVERIFIED
+                ),
             }
         )
     values = [_finite(row["raw"]) for row in rows]
     finite_values = [abs(value) for value in values if value is not None]
     max_raw = max(finite_values) if finite_values else None
+    method = str(reconciliation.get("method") or UNVERIFIED)
+    status = str(reconciliation.get("status") or UNVERIFIED)
     return {
-        "status": str(reconciliation.get("status") or UNVERIFIED),
-        "method": str(reconciliation.get("method") or UNVERIFIED),
+        "status": status,
+        "status_display": dashboard_view.status_label(status),
+        "method": method,
+        "method_display": dashboard_view.parameter_label(
+            "reconciliation_method", method
+        ),
         "tolerance": _pct(tolerance_raw),
         "tolerance_raw": tolerance_raw,
         "max_deviation": _sci(max_raw),
@@ -650,12 +717,14 @@ def _append_check(
     reason: str,
 ) -> None:
     """Добавляет проверку приёмки и причину её провала."""
+    status = "PASS" if passed else "FAIL"
     checks.append(
         {
             "name": name,
             "actual": actual,
             "target": target,
-            "status": "PASS" if passed else "FAIL",
+            "status": status,
+            "status_display": dashboard_view.status_label(status),
         }
     )
     if not passed:
@@ -776,7 +845,12 @@ def _acceptance_context(
         reasons.append("прогноз ещё не финализирован")
     else:
         status = "PASS"
-    return {"status": status, "checks": checks, "reasons": reasons}
+    return {
+        "status": status,
+        "status_display": dashboard_view.status_label(status),
+        "checks": checks,
+        "reasons": reasons,
+    }
 
 
 def _exclusion_rows(
@@ -1066,14 +1140,8 @@ def _charts(
 
 def _render(context: dict[str, Any]) -> tuple[str, str]:
     """Рендерит Markdown и HTML из Jinja2-шаблонов."""
-    loader = FileSystemLoader(str(TEMPLATE_ROOT))
-    markdown_env = Environment(loader=loader, trim_blocks=True, lstrip_blocks=True)
-    html_env = Environment(
-        loader=loader,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        autoescape=select_autoescape(["html", "xml"]),
-    )
+    markdown_env = _jinja_environment()
+    html_env = _jinja_environment(autoescape_html=True)
     markdown = markdown_env.get_template("report.md.j2").render(**context)
     html = html_env.get_template("report.html.j2").render(**context)
     return markdown, html
@@ -1128,20 +1196,28 @@ def _run_block(
     if isinstance(metadata.get("warnings"), list):
         warnings.extend(metadata["warnings"])
     warnings.extend((forecast_meta or {}).get("warnings", []) or [])
+    launch_status = (
+        "completed" if forecast_meta else ("trained" if metadata else UNVERIFIED)
+    )
+    forecast_status = (forecast_meta or {}).get("status") or UNVERIFIED
+    metric = (
+        metadata.get("metric")
+        or config.get("data", {}).get("metric")
+        or UNVERIFIED
+    )
+    candidate = metadata.get("candidate") or UNVERIFIED
     return {
         "run_id": selected,
         "flow_run_id": (manifest or {}).get("flow_run_id") or flow_run_id or UNVERIFIED,
-        "launch_status": (
-            "completed" if forecast_meta else ("trained" if metadata else UNVERIFIED)
-        ),
-        "forecast_status": (forecast_meta or {}).get("status") or UNVERIFIED,
+        "launch_status": launch_status,
+        "launch_status_display": dashboard_view.status_label(launch_status),
+        "forecast_status": forecast_status,
+        "forecast_status_display": dashboard_view.status_label(forecast_status),
         "as_of": metadata.get("as_of") or (ingest or {}).get("as_of") or UNVERIFIED,
-        "metric": (
-            metadata.get("metric")
-            or config.get("data", {}).get("metric")
-            or UNVERIFIED
-        ),
-        "candidate": metadata.get("candidate") or UNVERIFIED,
+        "metric": metric,
+        "metric_display": dashboard_view.metric_label(metric),
+        "candidate": candidate,
+        "candidate_display": dashboard_view.parameter_label("candidate", candidate),
         "created_at": (
             metadata.get("created_at")
             or (manifest or {}).get("started_at")
@@ -1209,6 +1285,8 @@ def _build_context(
         "acceptance": acceptance,
         "exclusions": exclusions,
         "data_quality": data_quality,
+        "manifest": manifest or {},
+        "manifest_path": artifacts["manifest_path"],
         "limitations": [],
         "questions": [],
         "charts": {},
@@ -1275,13 +1353,19 @@ def _run_status_rows(runs: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Готовит строки реестра для статического dashboard."""
     rows = []
     for run in runs:
+        acceptance = str(run.get("acceptance_status") or UNVERIFIED)
+        status = str(run.get("status") or UNVERIFIED)
         rows.append(
             {
                 "run_id": str(run.get("run_id") or UNVERIFIED),
                 "started": str(run.get("started_at") or UNVERIFIED),
                 "finished": str(run.get("finished_at") or UNVERIFIED),
-                "status": str(run.get("status") or UNVERIFIED),
-                "acceptance": str(run.get("acceptance_status") or UNVERIFIED),
+                "status": status,
+                "status_label": dashboard_view.status_label(status),
+                "status_tone": dashboard_view.status_tone(status),
+                "acceptance": acceptance,
+                "acceptance_label": dashboard_view.status_label(acceptance),
+                "acceptance_tone": dashboard_view.status_tone(acceptance),
                 "sampled": "да" if run.get("sampled_flag") else "нет",
                 "days": _fmt(run.get("days_available"), 0),
                 "rows": _fmt(run.get("rows_used"), 0),
@@ -1363,6 +1447,7 @@ def build_dashboard_context(
     """
     config = storage.load_yaml_config(config_path, required=("paths",))
     paths = config["paths"]
+    metric = str(config.get("data", {}).get("metric") or "units")
     runs = dashboard_data.read_runs(paths)
     selected = dashboard_data.resolve_run(runs, run_id)
     if not selected:
@@ -1376,7 +1461,8 @@ def build_dashboard_context(
         "runs": _run_status_rows(runs),
         "selected": selected or UNVERIFIED,
         "report_link": "",
-        "metric": str(config.get("data", {}).get("metric") or "units"),
+        "metric": metric,
+        "metric_label": dashboard_view.metric_label(metric),
         "forecast": {"by_date": [], "by_client": [], "reason": "Запуск не выбран"},
         "run": {},
         "folds": [],
@@ -1385,13 +1471,24 @@ def build_dashboard_context(
         "audit": _audit_context(None),
         "post_hoc": _post_hoc_context(None),
         "feature_importance": _feature_importance_context(None),
+        "coverage": _coverage_context(None, {}),
         "reconciliation": _reconciliation_context(None),
         "exclusions": _exclusion_rows(None, None),
         "data_quality": _data_quality_context(None, {}, _exclusion_rows(None, None)),
         "history": _history_context(None),
-        "acceptance": {"status": UNVERIFIED, "checks": [], "reasons": []},
+        "acceptance": {
+            "status": UNVERIFIED,
+            "status_display": dashboard_view.status_label(UNVERIFIED),
+            "checks": [],
+            "reasons": [],
+        },
         "hashes": [],
         "environment": _environment_rows(None, ""),
+        "manifest": {},
+        "manifest_json": "",
+        "manifest_path": UNVERIFIED,
+        "limitations": [],
+        "questions": [],
         "artifacts": [],
         "decisions": [],
         "metrics": [],
@@ -1411,6 +1508,7 @@ def build_dashboard_context(
                 "audit": built["audit"],
                 "post_hoc": built["post_hoc"],
                 "feature_importance": built["feature_importance"],
+                "coverage": built["coverage"],
                 "reconciliation": built["reconciliation"],
                 "exclusions": built["exclusions"],
                 "data_quality": built["data_quality"],
@@ -1418,15 +1516,20 @@ def build_dashboard_context(
                 "acceptance": built["acceptance"],
                 "hashes": built["hashes"],
                 "environment": built["environment"],
+                "manifest": built["manifest"],
+                "manifest_json": (
+                    json.dumps(built["manifest"], ensure_ascii=False, indent=2)
+                    if built["manifest"]
+                    else ""
+                ),
+                "manifest_path": built["manifest_path"],
+                "limitations": built["limitations"],
+                "questions": built["questions"],
                 "artifacts": children["artifacts"],
                 "decisions": children["decisions"],
                 "metrics": children["metrics"],
                 "report_link": f"{selected}.html",
-                "forecast": _forecast_rows(
-                    paths,
-                    selected,
-                    str(config.get("data", {}).get("metric") or "units"),
-                ),
+                "forecast": _forecast_rows(paths, selected, metric),
             }
         )
     context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
@@ -1443,13 +1546,7 @@ def generate_static_dashboard(
     context = build_dashboard_context(
         config_path, run_id=run_id, output_dir=output_dir
     )
-    loader = FileSystemLoader(str(TEMPLATE_ROOT))
-    env = Environment(
-        loader=loader,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        autoescape=select_autoescape(["html", "xml"]),
-    )
+    env = _jinja_environment(autoescape_html=True)
     html = env.get_template("dashboard.html.j2").render(**context)
     relative = f"{context['reports']}/{DEFAULT_DASHBOARD}"
     storage.write_text_atomic(relative, html)

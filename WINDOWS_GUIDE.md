@@ -604,6 +604,7 @@ flowchart TD
 | `py is not recognized` | Переустановите Python с python.org с флагом `Add Python to PATH` или вызовите Python полным путём |
 | `No module named pandas` | `py -3 -m pip install -r requirements.txt` |
 | `No module named openpyxl` | `py -3 -m pip install openpyxl` |
+| `No module named jinja2` | `py -3 -m pip install jinja2`; вкладки GUI-дашборда работают и без него, но HTML/Markdown-отчёты требуют пакет |
 | `No module named lightgbm` | `py -3 -m pip install lightgbm` |
 | `scikit-learn is required` | Используйте обновлённый `ml/`; sklearn не требуется |
 | `Дата среза позже последней даты данных` | Укажите `--as-of` не позже максимума в файле |

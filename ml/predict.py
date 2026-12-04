@@ -187,6 +187,7 @@ def predict_run(
     level: str | list[str] | None = None,
     config_path: str = "configs/model.yaml",
     input_path: str | None = None,
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Строит рекурсивный прогноз и сохраняет forecast_<N>w.parquet."""
     horizons = load_config()
@@ -194,6 +195,8 @@ def predict_run(
         config_path,
         required=("data", "forecast", "paths", "target", "features"),
     )
+    if as_of is not None and str(as_of).strip():
+        config["data"]["as_of"] = str(as_of).strip()
     paths = config["paths"]
     selected_run = _resolve_run_id(run_id, paths)
     metadata = read_json(f"{paths['models']}/{selected_run}/metadata.json")
@@ -213,6 +216,12 @@ def predict_run(
     if as_of > max_date:
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
+        )
+    slice_warnings: list[str] = []
+    trained_as_of = str(metadata.get("as_of") or "").strip()
+    if trained_as_of and as_of.strftime("%Y-%m-%d") != trained_as_of:
+        slice_warnings.append(
+            f"Дата среза {as_of.date()} отличается от даты обучения {trained_as_of}"
         )
     panel = prepare_panel(frame, horizons, config, metric, as_of)
     days = parse_horizon_days(horizon, int(config["forecast"].get("default_horizon_weeks", 6)))
@@ -340,7 +349,8 @@ def predict_run(
                 ["Выборка иллюстративная: результаты не для управленческих решений"]
                 if status == "иллюстративно"
                 else []
-            ),
+            )
+            + slice_warnings,
             "sampling": entity_sampling,
         },
     )
@@ -359,7 +369,8 @@ def predict_run(
             ["Панель прогноза ограничена стратифицированной выборкой [ИЛЛЮСТРАТИВНО]"]
             if entity_sampling.get("illustrative")
             else []
-        ),
+        )
+        + slice_warnings,
         "forecast": output,
         "metadata": {
             "run_id": selected_run,

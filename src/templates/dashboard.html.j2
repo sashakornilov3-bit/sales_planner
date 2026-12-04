@@ -31,10 +31,19 @@ code { background:#eef3f8; padding:1px 5px; border-radius:4px; font-size:13px; }
   font-size:12px; border:1px solid currentColor; }
 .pass { color:var(--pass); }
 .fail { color:var(--fail); }
+.pending { color:#9a6700; }
+.unknown { color:var(--muted); }
 .muted { color:var(--muted); }
 .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
 .kpi { border:1px solid var(--line); border-radius:8px; padding:12px; background:#fbfcfe; }
 .kpi b { display:block; font-size:22px; margin-top:4px; }
+.bar { position:relative; height:12px; min-width:120px; background:#eef3f8;
+  border-radius:999px; overflow:hidden; }
+.bar span { display:block; height:100%; background:var(--accent); border-radius:999px; }
+.bar span.fail { background:var(--fail); }
+.bar span.pass { background:var(--pass); }
+pre { background:#eef3f8; border:1px solid var(--line); border-radius:8px; padding:12px;
+  overflow-x:auto; font-size:13px; }
 .wrap { overflow-x:auto; }
 footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:center; }
 </style>
@@ -43,6 +52,7 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <header>
 <h1>{{ title }}</h1>
 <p>Автономный снимок: только чтение registry.sqlite и data/, без внешних запросов и сервера.</p>
+<p>Запуск: <code>{{ selected }}</code>; метрика: <code>{{ metric_label }}</code>.</p>
 <p>Сгенерировано: <code>{{ generated_at }}</code></p>
 </header>
 <nav>
@@ -64,8 +74,8 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 {% for row in runs %}
 <tr>
 <td><code>{{ row.run_id }}</code></td><td>{{ row.started }}</td><td>{{ row.finished }}</td>
-<td>{{ row.status }}</td>
-<td class="{% if row.acceptance == 'PASS' %}pass{% elif row.acceptance == 'FAIL' %}fail{% endif %}">{{ row.acceptance }}</td>
+<td class="{{ row.status_tone }}">{{ row.status_label }}</td>
+<td class="{{ row.acceptance_tone }}">{{ row.acceptance_label }}</td>
 <td>{{ row.sampled }}</td><td>{{ row.days }}</td><td>{{ row.rows }}</td>
 </tr>
 {% endfor %}
@@ -87,7 +97,9 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <div class="kpi">WAPE LightGBM <b>{{ overall.lightgbm.wape_display }}</b></div>
 <div class="kpi">WAPE ETS <b>{{ overall.ets.wape_display }}</b></div>
 <div class="kpi">MASE LightGBM <b>{{ overall.lightgbm.mase_display }}</b></div>
-<div class="kpi">Покрытие 80% <b>{{ acceptance.status }}</b></div>
+<div class="kpi">Покрытие 80% <b>{{ coverage.overall }}</b></div>
+<div class="kpi">Цель покрытия <b>{{ coverage.target }}</b></div>
+<div class="kpi">Приёмка <b class="{% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status_display or acceptance.status }}</b></div>
 </div>
 <h3>Средние метрики</h3>
 <div class="wrap">
@@ -131,9 +143,39 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 {% else %}
 <p class="muted">{{ feature_importance.reason }}</p>
 {% endif %}
+<h3>Покрытие интервалов</h3>
+{% if coverage.by_fold %}
+<div class="wrap">
+<table>
+<tr><th>Фолд</th><th>Покрытие 80%</th><th>Шкала</th></tr>
+{% for row in coverage.by_fold %}
+<tr>
+<td>{{ row.fold }}</td><td>{{ row.value }}</td>
+<td><div class="bar"><span class="{% if row.raw is not none and coverage.target_raw is not none and row.raw < coverage.target_raw %}fail{% else %}pass{% endif %}" style="width: {{ row.width }}%"></span></div></td>
+</tr>
+{% endfor %}
+<tr><td><b>Среднее</b></td><td><b>{{ coverage.overall }}</b></td><td><div class="bar"><span style="width: {{ coverage.overall_width }}%"></span></div></td></tr>
+</table>
+</div>
+{% else %}
+<p class="muted">Покрытие 80% не рассчитано.</p>
+{% endif %}
+<h3>Метрики реестра</h3>
+{% if metrics %}
+<div class="wrap">
+<table>
+<tr><th>Метрика</th><th>Значение</th><th>Сегмент</th><th>Фолд</th></tr>
+{% for row in metrics %}
+<tr><td>{{ row.metric }}</td><td>{{ row.value }}</td><td>{{ row.segment }}</td><td>{{ row.fold }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% else %}
+<p class="muted">Метрики реестра отсутствуют.</p>
+{% endif %}
 <h3>Приёмка</h3>
 <p>Статус:
-<span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% endif %}">{{ acceptance.status }}</span></p>
+<span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% endif %}">{{ acceptance.status_display or acceptance.status }}</span></p>
 <div class="wrap">
 <table>
 <tr><th>Проверка</th><th>Факт</th><th>Цель</th><th>Статус</th></tr>
@@ -261,10 +303,34 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 {% endif %}
 {% if exclusions.info %}<p class="muted">{{ exclusions.info }}</p>{% endif %}
 <p class="muted">Хеш исключённых строк: <code>{{ data_quality.excluded_sha256 }}</code></p>
+<h3>Ограничения</h3>
+{% if limitations %}
+<ul>
+{% for item in limitations %}<li>{{ item }}</li>{% endfor %}
+</ul>
+{% else %}
+<p class="muted">Ограничения не зафиксированы.</p>
+{% endif %}
+<h3>Открытые вопросы</h3>
+{% if questions %}
+<ul>
+{% for item in questions %}<li>{{ item }}</li>{% endfor %}
+</ul>
+{% else %}
+<p class="muted">Открытых вопросов нет.</p>
+{% endif %}
 </section>
 
 <section id="manifest">
 <h2>6. Манифест и хеши</h2>
+<h3>Путь к манифесту</h3>
+<p><code>{{ manifest_path }}</code></p>
+<h3>Содержимое манифеста</h3>
+{% if manifest_json %}
+<pre>{{ manifest_json }}</pre>
+{% else %}
+<p class="muted">Манифест отсутствует; приёмка не может быть PASS.</p>
+{% endif %}
 <h3>Паспортные хеши</h3>
 <div class="wrap">
 <table>

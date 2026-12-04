@@ -42,11 +42,11 @@ li { margin:4px 0; }
 <tbody>
 <tr><th>run_id</th><td><code>{{ run.run_id }}</code></td></tr>
 <tr><th>flow_run_id</th><td>{{ run.flow_run_id }}</td></tr>
-<tr><th>Статус запуска</th><td>{{ run.launch_status }}</td></tr>
-<tr><th>Статус прогноза</th><td>{{ run.forecast_status }}</td></tr>
+<tr><th>Статус запуска</th><td>{{ run.launch_status_display or run.launch_status }}</td></tr>
+<tr><th>Статус прогноза</th><td>{{ run.forecast_status_display or run.forecast_status }}</td></tr>
 <tr><th>Срез (as_of)</th><td>{{ run.as_of }}</td></tr>
-<tr><th>Метрика</th><td>{{ run.metric }}</td></tr>
-<tr><th>Кандидат</th><td>{{ run.candidate }}</td></tr>
+<tr><th>Метрика</th><td>{{ run.metric_display or run.metric }} ({{ run.metric }})</td></tr>
+<tr><th>Кандидат</th><td>{{ run.candidate_display or run.candidate }} ({{ run.candidate }})</td></tr>
 <tr><th>Источник данных</th><td><code>{{ run.source }}</code></td></tr>
 <tr><th>Создан</th><td>{{ run.created_at }}</td></tr>
 <tr><th>Выборка</th><td>{% if run.sampled %}иллюстративная {{ illustrative }}{% else %}полная{% endif %}</td></tr>
@@ -120,14 +120,14 @@ li { margin:4px 0; }
 </table>
 
 <h2>5. Аудит утечек</h2>
-<p>Статус: <span class="badge {% if audit.status == 'PASS' %}pass{% elif audit.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ audit.status }}</span></p>
+<p>Статус: <span class="badge {% if audit.status == 'PASS' %}pass{% elif audit.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ audit.status }}</span> — {{ audit.status_display or audit.status }}</p>
 {% if audit.blocking %}<div class="warn">Блокирующие проверки: {{ audit.blocking | join(", ") }}.</div>{% endif %}
 {% if audit.reason %}<div class="warn">{{ audit.reason }}</div>{% endif %}
 <table>
 <thead><tr><th>Проверка</th><th>Статус</th></tr></thead>
 <tbody>
 {% for row in audit.checks -%}
-<tr><td>{{ row.name }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% elif row.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ row.status }}</span></td></tr>
+<tr><td>{{ row.name_display or row.name }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% elif row.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ row.status_display or row.status }}</span></td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -146,8 +146,8 @@ li { margin:4px 0; }
 <h2>7. Согласование иерархии</h2>
 <table>
 <tbody>
-<tr><th>Статус</th><td><span class="badge {% if reconciliation.status == 'PASS' %}pass{% elif reconciliation.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ reconciliation.status }}</span></td></tr>
-<tr><th>Метод</th><td>{{ reconciliation.method }}</td></tr>
+<tr><th>Статус</th><td><span class="badge {% if reconciliation.status == 'PASS' %}pass{% elif reconciliation.status == 'FAIL' %}fail{% else %}unverified{% endif %}">{{ reconciliation.status }}</span> — {{ reconciliation.status_display or reconciliation.status }}</td></tr>
+<tr><th>Метод</th><td>{{ reconciliation.method_display or reconciliation.method }}</td></tr>
 <tr><th>Допуск</th><td>{{ reconciliation.tolerance }}</td></tr>
 <tr><th>Максимальное отклонение</th><td>{{ reconciliation.max_deviation }}</td></tr>
 <tr><th>Нарушения</th><td>{{ reconciliation.violations }}</td></tr>
@@ -156,12 +156,12 @@ li { margin:4px 0; }
 {% if reconciliation.reason %}<div class="warn">{{ reconciliation.reason }}</div>{% endif %}
 
 <h2>8. Приёмка</h2>
-<p>Итоговый вердикт: <span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status }}</span></p>
+<p>Итоговый вердикт: <span class="badge {% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status }}</span> — {{ acceptance.status_display or acceptance.status }}</p>
 <table>
 <thead><tr><th>Проверка</th><th>Факт</th><th>Порог</th><th>Статус</th></tr></thead>
 <tbody>
 {% for row in acceptance.checks -%}
-<tr><td>{{ row.name }}</td><td>{{ row.actual }}</td><td>{{ row.target }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% else %}fail{% endif %}">{{ row.status }}</span></td></tr>
+<tr><td>{{ row.name }}</td><td>{{ row.actual }}</td><td>{{ row.target }}</td><td><span class="badge {% if row.status == 'PASS' %}pass{% else %}fail{% endif %}">{{ row.status_display or row.status }}</span></td></tr>
 {% endfor %}
 </tbody>
 </table>

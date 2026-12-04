@@ -8,11 +8,11 @@
 |---|---|
 | run_id | `{{ run.run_id }}` |
 | flow_run_id | `{{ run.flow_run_id }}` |
-| Статус запуска | {{ run.launch_status }} |
-| Статус прогноза | {{ run.forecast_status }} |
+| Статус запуска | {{ run.launch_status_display or run.launch_status }} |
+| Статус прогноза | {{ run.forecast_status_display or run.forecast_status }} |
 | Срез (as_of) | {{ run.as_of }} |
-| Метрика | {{ run.metric }} |
-| Кандидат | {{ run.candidate }} |
+| Метрика | {{ run.metric_display or run.metric }} ({{ run.metric }}) |
+| Кандидат | {{ run.candidate_display or run.candidate }} ({{ run.candidate }}) |
 | Источник данных | `{{ run.source }}` |
 | Создан | {{ run.created_at }} |
 | Выборка | {% if run.sampled %}иллюстративная {{ illustrative }}{% else %}полная{% endif %} |
@@ -80,7 +80,7 @@
 
 ## 5. Аудит утечек
 
-Статус: **{{ audit.status }}**
+Статус: **{{ audit.status }}** — {{ audit.status_display or audit.status }}
 
 {% if audit.blocking -%}
 Блокирующие проверки: {{ audit.blocking | join(", ") }}.
@@ -92,7 +92,7 @@
 | Проверка | Статус |
 |---|---|
 {% for row in audit.checks -%}
-| {{ row.name }} | {{ row.status }} |
+| {{ row.name_display or row.name }} | {{ row.status_display or row.status }} |
 {% endfor %}
 
 ## 6. Покрытие интервалов
@@ -109,8 +109,8 @@
 
 | Поле | Значение |
 |---|---|
-| Статус | **{{ reconciliation.status }}** |
-| Метод | {{ reconciliation.method }} |
+| Статус | **{{ reconciliation.status }}** — {{ reconciliation.status_display or reconciliation.status }} |
+| Метод | {{ reconciliation.method_display or reconciliation.method }} |
 | Допуск | {{ reconciliation.tolerance }} |
 | Максимальное отклонение | {{ reconciliation.max_deviation }} |
 | Нарушения | {{ reconciliation.violations }} |
@@ -121,12 +121,12 @@
 
 ## 8. Приёмка
 
-Итоговый вердикт: **{{ acceptance.status }}**
+Итоговый вердикт: **{{ acceptance.status }}** — {{ acceptance.status_display or acceptance.status }}
 
 | Проверка | Факт | Порог | Статус |
 |---|---|---|---|
 {% for row in acceptance.checks -%}
-| {{ row.name }} | {{ row.actual }} | {{ row.target }} | {{ row.status }} |
+| {{ row.name }} | {{ row.actual }} | {{ row.target }} | {{ row.status_display or row.status }} |
 {% endfor %}
 
 {% if acceptance.reasons -%}

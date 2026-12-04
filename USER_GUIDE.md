@@ -729,7 +729,7 @@ flowchart TB
 | `ML-уровень` | уровень прогноза, например `sku,client,delivery_point` |
 | `ML-run ID` | идентификатор запуска; после обучения заполняется автоматически |
 | `ML-output` | относительный путь XLSX; пустое значение — `data/exports/ml_<run_id>.xlsx` |
-| `ML-as-of` | дата отсечения для ML-признаков |
+| `ML-срез (as-of)` | дата среза для ML-признаков, обучения и прогноза; кнопки `▲`/`▼` и колесо меняют день |
 | `ML-seed` | целое зерно воспроизводимости |
 | `ML-segments` | сегменты для оценки через запятую |
 | `ML-проверки` | проверки аудита через запятую |
@@ -780,7 +780,7 @@ GUI не хранит отдельный профиль настроек: при
 | `ML-уровень` | например `sku,client,delivery_point` | Уровень агрегации для `ML-прогноз`. Поддерживаются алиасы вроде `client`, `sku`, `delivery_point`, `category`, `region`, `channel`, `brand`. |
 | `ML-run ID` | пусто или конкретный `run_id` | Идентификатор модели для `ML-оценка`, `ML-прогноз`, `ML-аудит`, `ML-экспорт` и дашборда. После `ML-обучение` заполняется автоматически. Для дашборда пустое значение означает latest-зарегистрированный запуск из реестра; latest-модель используется только при пустом реестре. |
 | `ML-output` | относительный путь XLSX; пусто — `data/exports/ml_<run_id>.xlsx` | Куда записать файл `ML-экспорт`. |
-| `ML-as-of` | дата в формате `YYYY-MM-DD` | Дата среза для `ML-признаки`: признаки строятся строго по данным до неё. Если поле пустое, используется `data.as_of` из конфига; при `null` команда потребует дату. На `ML-обучение` и `ML-прогноз` это поле не влияет — они берут срез из конфига или последнюю дату данных. |
+| `ML-срез (as-of)` | `ГГГГ-ММ-ДД` или `ДД.ММ.ГГГГ` | Единая дата среза для `ML-признаки`, `ML-обучение` и `ML-прогноз`: признаки строятся строго по данным до неё, обучение использует тот же срез, а прогноз явно сверяет его с датой обучения. Кнопки `▲`/`▼`, стрелки и колесо меняют день. Пустое поле использует `data.as_of` из конфига или последнюю дату данных; для `ML-признаки` пустая дата при `null` в конфиге остаётся ошибкой. |
 | `ML-seed` | целое число, обычно `42` | Зерно воспроизводимости для `ML-обучение`. |
 | `ML-segments` | например `client,category,region` | Сегменты для `ML-оценка`; имена должны поддерживаться конфигом и алиасами сегментов. |
 | `ML-проверки` | обычно `point-in-time,group-overlap,post-hoc` | Набор проверок утечек для `ML-аудит`. |
@@ -792,10 +792,10 @@ GUI не хранит отдельный профиль настроек: при
 Практический порядок ML:
 
 1. Заполните `ML-файл`, `ML-конфиг` и `ML-метрику`. Для отдельного point-in-time
-   набора дополнительно укажите `ML-as-of` и нажмите `ML-признаки`.
+   набора укажите `ML-срез (as-of)`; одна дата используется всеми ML-командами.
 2. Нажмите `ML-обучение`; поле `ML-run ID` заполнится автоматически.
 3. Выполните `ML-аудит` и `ML-оценка`, затем `ML-прогноз` с нужными
-   `ML-горизонт` и `ML-уровень`.
+   `ML-горизонт` и `ML-уровень`; дата среза остаётся той же.
 4. Выполните `ML-экспорт`; при необходимости задайте `ML-output`.
 5. Откройте `Дашборд` и проверьте выбранный `ML-run ID`.
 
@@ -823,7 +823,8 @@ GUI не хранит отдельный профиль настроек: при
   `delivery_point` относится к ML-уровню.
 - Пустой `ML-run ID` — это latest-зарегистрированный запуск, а не «любая
   подходящая» модель. Если запусков несколько, укажите `run_id` вручную.
-- `ML-as-of` обязателен для `ML-признаки`, если в конфиге `data.as_of` не задан.
+- `ML-срез (as-of)` обязателен для `ML-признаки`, если в конфиге `data.as_of` не задан; для обучения и прогноза пустое поле допустимо.
+- Подписи и значения параметров в GUI, отчётах и дашборде выводятся по-русски; технические токены сохраняются в скобках или в конфиге.
 - Если введённое значение отсутствует в списке допустимых, команда завершится
   ошибкой, а не подставит значение по умолчанию.
 - В исходниках путь лучше указывать относительно корня проекта; в Windows-сборке
@@ -884,12 +885,12 @@ flowchart LR
 
 | Вкладка | Что показывает | Источник |
 |---|---|---|
-| `Реестр` | все запуски, выбранный `run_id`, статус, приёмка, причины FAIL/PENDING | `registry.sqlite`, манифест |
-| `Метрики` | средние WAPE/MASE/MAE/RMSE, фолды, сегменты, важность признаков | evaluation, feature importance |
+| `Реестр` | все запуски, выбранный `run_id`, статус, приёмка, причины FAIL/PENDING, ограничения и открытые вопросы | `registry.sqlite`, манифест |
+| `Метрики` | средние WAPE/MASE/MAE/RMSE, фолды, сегменты, важность признаков, покрытие 80% и метрики реестра | evaluation, feature importance, registry |
 | `Прогноз` | сумма по датам, границы 80%, топ-10 клиентов | `forecast_6w.parquet` |
 | `Аудит` | проверки утечек, post-hoc, согласование иерархии, история | audit, reconciliation, ingest |
 | `Данные и качество` | паспорт источника, исключения, выборка, хеш | ingest, run metadata |
-| `Манифест` | SHA-256, окружение, артефакты, решения человека | manifest, registry |
+| `Манифест` | путь и содержимое манифеста, SHA-256, окружение, артефакты, решения человека | manifest, registry |
 
 Поведение кнопок:
 
@@ -908,8 +909,13 @@ flowchart LR
 - окно показывает `Нет данных`, если раздел пуст, и отдельную причину, например
   `Файл прогноза отсутствует`;
 - длинные таблицы прокручиваются вертикально и горизонтально;
+- в каждой таблице есть поле `Поиск` и сортировка по клику на заголовок;
+- покрытие интервалов и топ важности признаков дополнительно рисуются на
+  `tk.Canvas` без новых зависимостей;
 - ошибка загрузки показывается диалогом `Ошибка дашборда`, главное окно и лог
   остаются доступными;
+- вкладки дашборда работают без `jinja2`; для `Сгенерировать HTML` установите
+  пакет: `py -3 -m pip install jinja2`;
 - дашборд не является утверждённым планом: это снимок состояния артефактов.
 
 ### 6.5. Streamlit и автономный HTML
@@ -923,10 +929,12 @@ python3 -m src.report --static-dashboard
 ```
 
 Streamlit слушает только `127.0.0.1`, телеметрия отключена в
-`.streamlit/config.toml`. Автономный HTML пишется в
-`data/reports/dashboard.html` и подходит для передачи вместе с результатами.
-Tkinter-дашборд, Streamlit и HTML используют один контекст, поэтому расхождения
-в цифрах между ними быть не должно.
+`.streamlit/config.toml`, а тема использует палитру проекта. Streamlit читает
+тот же `build_dashboard_context`, что Tkinter и HTML, и показывает покрытие,
+реестровые метрики, ограничения, открытые вопросы и манифест. Автономный HTML
+пишется в `data/reports/dashboard.html` и подходит для передачи вместе с
+результатами. Tkinter-дашборд, Streamlit и HTML используют один контекст,
+поэтому расхождения в цифрах между ними быть не должно.
 
 ---
 
@@ -1371,10 +1379,10 @@ flowchart LR
 
 ```bash
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2024-12-01
-python3 planner.py ml-train --config configs/model.yaml --seed 42
+python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2024-12-01
 python3 planner.py ml-audit --check point-in-time,group-overlap,post-hoc
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region --config configs/model.yaml
-python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client,delivery_point --config configs/model.yaml
+python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client,delivery_point --as-of 2024-12-01 --config configs/model.yaml
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
 ```
 
@@ -1604,11 +1612,11 @@ python3 planner.py validate --check hierarchy,sums
 python3 planner.py export --format xlsx --version v1
 
 # ML-контур
-python3 planner.py ml-features --input data/cleaned_fact.parquet
-python3 planner.py ml-train --config configs/model.yaml --seed 42
+python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
+python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2026-06-01
 python3 planner.py ml-audit
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region
-python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client
+python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
 
 # GUI

@@ -74,6 +74,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_train = commands.add_parser("ml-train", help="обучить ML-модель")
     ml_train.add_argument("--config", default="configs/model.yaml")
     ml_train.add_argument("--input", help="CSV, XLSX или Parquet")
+    ml_train.add_argument("--as-of", help="дата среза YYYY-MM-DD")
     ml_train.add_argument("--seed", type=int, default=42)
     ml_train.add_argument("--metric", choices=("units", "kg", "amount"))
     ml_train.set_defaults(handler=handle_ml_train)
@@ -89,6 +90,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_predict.add_argument("--horizon", default="6w")
     ml_predict.add_argument("--level", help="sku,client,delivery_point")
     ml_predict.add_argument("--input", help="CSV, XLSX или Parquet")
+    ml_predict.add_argument("--as-of", help="дата среза YYYY-MM-DD")
     ml_predict.add_argument("--config", default="configs/model.yaml")
     ml_predict.set_defaults(handler=handle_ml_predict)
 
@@ -198,6 +200,7 @@ def handle_ml_train(args: argparse.Namespace, config: dict[str, Any]) -> None:
             seed=args.seed,
             input_path=args.input,
             metric=args.metric,
+            as_of=args.as_of,
         )
     )
 
@@ -230,6 +233,7 @@ def handle_ml_predict(args: argparse.Namespace, config: dict[str, Any]) -> None:
             level=args.level,
             config_path=args.config,
             input_path=args.input,
+            as_of=args.as_of,
         )
     )
 

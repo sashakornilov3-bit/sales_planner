@@ -18,6 +18,8 @@ from gui import (
     dashboard_summary,
     format_result,
     launch,
+    normalize_slice_text,
+    shift_slice_text,
 )
 from planner import build_parser
 from storage import load_config
@@ -68,6 +70,12 @@ class GuiTests(unittest.TestCase):
             "folds": [{"fold": 1, "lgbm_wape": "10%"}],
             "segments": {"rows": [{"label": "client"}], "total": 1},
             "feature_importance": {"rows": [], "shown": 0, "total": 0, "reason": "нет"},
+            "coverage": {
+                "by_fold": [{"fold": 1, "value": "80.0%", "raw": 0.8}],
+                "overall": "80.0%",
+                "target": "80.0%",
+                "target_raw": 0.8,
+            },
             "forecast": {
                 "by_date": [{"date": "2026-01-05", "forecast": "1"}],
                 "by_client": [{"client": "Клиент", "forecast": "1"}],
@@ -79,6 +87,13 @@ class GuiTests(unittest.TestCase):
             "history": {"available": "600", "sufficient": True},
             "data_quality": {"rows": [], "sampled": False},
             "exclusions": {"rows": [], "info": ""},
+            "manifest": {"run_id": "abc123", "python": "3"},
+            "manifest_path": "data/manifests/abc123.json",
+            "limitations": ["ETS-бенчмарк не рассчитан"],
+            "questions": ["Запустить ETS-бенчмарк на тех же фолдах."],
+            "metrics": [
+                {"metric": "wape", "value": 0.2, "segment": "overall", "fold": None}
+            ],
             "hashes": [{"name": "src_sha256", "value": "a" * 64}],
             "environment": [{"name": "Python", "value": "3"}],
             "artifacts": [{"kind": "forecast", "path": "data/f.parquet"}],
@@ -97,19 +112,83 @@ class GuiTests(unittest.TestCase):
             "Фолды",
             "Сегменты",
             "Важность признаков",
+            "Покрытие интервалов",
+            "Метрики реестра",
             "Сумма по датам",
             "Аудит утечек",
             "Post-hoc детали",
             "Согласование иерархии",
             "Паспорт источника",
             "Исключённые строки",
+            "Ограничения",
+            "Открытые вопросы",
             "Паспортные хеши",
+            "Содержимое манифеста",
             "Артефакты реестра",
             "Решения человека",
         ):
             self.assertIn(title, titles)
+        coverage_section = next(
+            section
+            for tab in tabs
+            for section in tab["sections"]
+            if section["title"] == "Покрытие интервалов"
+        )
+        self.assertEqual(coverage_section["chart"]["rows"][0]["width"], 80.0)
         self.assertIn("abc123", dashboard_summary(context))
         self.assertIn("PASS", dashboard_summary(context))
+
+    def test_refresh_dashboard_logs_unexpected_render_error(self) -> None:
+        """Неожиданная ошибка отрисовки не оставляет статус «Загрузка...»."""
+        app = App.__new__(App)
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_run_id_var = fake_var("")
+        app.dashboard_status_var = Mock()
+        app.dashboard_notebook = Mock()
+        app.dashboard_window = None
+        app.update_idletasks = Mock()
+        app._append_log = Mock()
+        context = {"selected": "abc123"}
+        with (
+            patch("gui.load_dashboard", return_value=context),
+            patch.object(app, "_render_dashboard", side_effect=RuntimeError("boom")),
+            patch("gui.messagebox.showerror") as showerror,
+        ):
+            app._refresh_dashboard()
+        self.assertEqual(
+            app.dashboard_status_var.set.call_args.args[0], "Ошибка отрисовки"
+        )
+        self.assertIn(
+            "ОШИБКА ОТРИСОВКИ ДАШБОРДА: boom",
+            app._append_log.call_args_list[0].args[0],
+        )
+        self.assertIn("RuntimeError: boom", app._append_log.call_args_list[1].args[0])
+        showerror.assert_called_once()
+
+    def test_refresh_dashboard_selects_first_tab(self) -> None:
+        """После успешной отрисовки выбирается первая вкладка и статус обновляется."""
+        app = App.__new__(App)
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_run_id_var = fake_var("")
+        app.dashboard_status_var = Mock()
+        app.dashboard_notebook = Mock()
+        app.dashboard_notebook.tabs.return_value = ["tab"]
+        app.dashboard_window = Mock()
+        app.dashboard_window.winfo_exists.return_value = True
+        app.update_idletasks = Mock()
+        app._append_log = Mock()
+        with (
+            patch("gui.load_dashboard", return_value={"selected": "abc123"}),
+            patch.object(app, "_render_dashboard") as render,
+            patch("gui.dashboard_summary", return_value="run_id: abc123"),
+        ):
+            app._refresh_dashboard()
+        render.assert_called_once()
+        app.dashboard_notebook.select.assert_called_once_with(0)
+        app.dashboard_window.update_idletasks.assert_called_once_with()
+        self.assertEqual(
+            app.dashboard_status_var.set.call_args.args[0], "run_id: abc123"
+        )
 
     def test_launch_creates_app_and_starts_loop(self) -> None:
         """Запуск создаёт окно и вызывает mainloop."""
@@ -145,6 +224,46 @@ class GuiTests(unittest.TestCase):
         app.sheet_var.get.return_value = " "
         self.assertIsNone(app._collect_params()["sheet"])
 
+    def test_slice_input_accepts_iso_and_russian_date(self) -> None:
+        """Дата среза принимает ISO и ДД.ММ.ГГГГ, а стрелки меняют день."""
+        self.assertEqual(normalize_slice_text("2026-06-01"), "2026-06-01")
+        self.assertEqual(normalize_slice_text("01.06.2026"), "2026-06-01")
+        self.assertIsNone(normalize_slice_text(" "))
+        self.assertEqual(shift_slice_text("2026-06-01", 1), "2026-06-02")
+        self.assertEqual(shift_slice_text("01.06.2026", -1), "2026-05-31")
+        with self.assertRaises(ValueError):
+            normalize_slice_text("01/06/2026")
+
+    def test_collect_params_accepts_russian_labels(self) -> None:
+        """Русские подписи в GUI преобразуются в канонические токены."""
+        app = App.__new__(App)
+        app.input_var = fake_var("data/sales_fact.csv")
+        app.sheet_var = fake_var("")
+        app.weeks_var = fake_var("52")
+        app.metric_var = fake_var("Штуки")
+        app.exclude_promo_var = fake_var(False)
+        app.method_var = fake_var("Отношение к средней")
+        app.period_var = fake_var("По неделям")
+        app.horizon_var = fake_var("6 недель")
+        app.level_var = fake_var("Номенклатура, Клиент")
+        app.version_var = fake_var("")
+        app.from_var = fake_var("6 недель")
+        app.to_var = fake_var("3 недели")
+        app.disagg_var = fake_var("Пропорционально")
+        app.checks_var = fake_var("Иерархия, Суммы")
+        app.export_format_var = fake_var("Excel (XLSX)")
+        params = app._collect_params()
+        self.assertEqual(params["metric"], "units")
+        self.assertEqual(params["method"], "ratio")
+        self.assertEqual(params["period"], "weekly")
+        self.assertEqual(params["horizon"], "6w")
+        self.assertEqual(params["level"], "sku,client")
+        self.assertEqual(params["from_horizon"], "6w")
+        self.assertEqual(params["to_horizon"], "3w")
+        self.assertEqual(params["disaggregate_method"], "proportional")
+        self.assertEqual(params["checks"], "hierarchy,sums")
+        self.assertEqual(params["export_format"], "xlsx")
+
     def test_collect_ml_params_normalizes_seed_and_empty_fields(self) -> None:
         """ML-параметры приводят seed к int, а пустые поля — к None."""
         app = App.__new__(App)
@@ -166,6 +285,30 @@ class GuiTests(unittest.TestCase):
         self.assertIsNone(params["as_of"])
         self.assertEqual(params["config_path"], "configs/model.yaml")
         self.assertEqual(params["input_path"], "data.parquet")
+
+    def test_collect_ml_params_accepts_russian_labels_and_date(self) -> None:
+        """ML-поля принимают русские подписи и дату в ДД.ММ.ГГГГ."""
+        app = App.__new__(App)
+        app.ml_input_var = fake_var("")
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_metric_var = fake_var("Килограммы")
+        app.ml_horizon_var = fake_var("3 недели")
+        app.ml_level_var = fake_var("Номенклатура, Клиент, Адрес доставки")
+        app.ml_run_id_var = fake_var("abc123")
+        app.ml_output_var = fake_var("")
+        app.ml_as_of_var = fake_var("01.06.2026")
+        app.ml_seed_var = fake_var("42")
+        app.ml_segments_var = fake_var("Клиент, Категория, Область")
+        app.ml_checks_var = fake_var(
+            "Данные на момент прогноза, Пересечение групп"
+        )
+        params = app._collect_ml_params()
+        self.assertEqual(params["metric"], "kg")
+        self.assertEqual(params["horizon"], "3w")
+        self.assertEqual(params["level"], "sku,client,delivery_point")
+        self.assertEqual(params["as_of"], "2026-06-01")
+        self.assertEqual(params["segments"], "client,category,region")
+        self.assertEqual(params["checks"], "point-in-time,group-overlap")
 
     def test_ml_commands_are_registered(self) -> None:
         """В GUI зарегистрированы все шесть отдельных ML-кнопок."""
@@ -270,6 +413,14 @@ class GuiTests(unittest.TestCase):
         """Подкоманда gui доступна в CLI."""
         args = build_parser(load_config()).parse_args(["gui"])
         self.assertEqual(args.handler.__name__, "handle_gui")
+
+    def test_build_parser_accepts_as_of_for_train_and_predict(self) -> None:
+        """CLI обучения и прогноза принимает единую дату среза."""
+        parser = build_parser(load_config())
+        train = parser.parse_args(["ml-train", "--as-of", "2026-06-01"])
+        predict = parser.parse_args(["ml-predict", "--as-of", "2026-06-01"])
+        self.assertEqual(train.as_of, "2026-06-01")
+        self.assertEqual(predict.as_of, "2026-06-01")
 
     def test_build_parser_registers_ml_export_command(self) -> None:
         """Подкоманда ml-export доступна в CLI."""

@@ -272,6 +272,7 @@ def train_run(
     seed: int,
     input_path: str | None = None,
     metric: str | None = None,
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Обучает LightGBM, сохраняет модель и fold-прогнозы.
 
@@ -286,6 +287,8 @@ def train_run(
         config_path,
         required=("data", "target", "validation", "model", "features", "paths"),
     )
+    if as_of is not None and str(as_of).strip():
+        config["data"]["as_of"] = str(as_of).strip()
     chosen_metric = metric or str(config["data"].get("metric", "units"))
     target_column = resolve_metric_column(chosen_metric, config)
     source = input_path or str(config["data"].get("input", config["paths"]["input"]))

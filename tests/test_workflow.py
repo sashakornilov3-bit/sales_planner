@@ -177,9 +177,47 @@ class WorkflowTests(unittest.TestCase):
             seed=7,
             input_path="data.parquet",
             metric="units",
+            as_of=None,
         )
         self.assertEqual(result["run_id"], "abc123")
         self.assertEqual(result["warnings"], ["мало данных"])
+
+    def test_ml_train_and_predict_pass_as_of(self) -> None:
+        """Дата среза передаётся в обучение и прогноз для единого ML-цикла."""
+        payload = {
+            "title": "ML",
+            "rows": [],
+            "warnings": [],
+            "notes": [],
+            "run_id": "abc123",
+            "metadata": {"run_id": "abc123"},
+        }
+        with patch("ml.train.train_run", return_value=payload) as train:
+            run_ml_train("configs/model.yaml", 7, "data.parquet", "units", "2026-06-01")
+        train.assert_called_once_with(
+            config_path="configs/model.yaml",
+            seed=7,
+            input_path="data.parquet",
+            metric="units",
+            as_of="2026-06-01",
+        )
+        with patch("ml.predict.predict_run", return_value=payload) as predict:
+            run_ml_predict(
+                "configs/model.yaml",
+                "abc123",
+                "6w",
+                "client",
+                "data.parquet",
+                "2026-06-01",
+            )
+        predict.assert_called_once_with(
+            run_id="abc123",
+            horizon="6w",
+            level="client",
+            config_path="configs/model.yaml",
+            input_path="data.parquet",
+            as_of="2026-06-01",
+        )
 
     def test_ml_evaluate_and_predict_map_paths(self) -> None:
         """Оценка и прогноз возвращают run_id и путь к результату."""
