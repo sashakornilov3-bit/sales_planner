@@ -810,7 +810,8 @@ GUI не хранит отдельный профиль настроек: при
 `ML-срез (as-of)` — это последняя дата наблюдённой истории, а не первый день
 прогноза. Чтобы первый день прогноза был `05.12.2023`, задайте срез
 **`04.12.2023`**. Для горизонта `6w` прогноз будет с `05.12.2023` по
-`15.01.2024`.
+`15.01.2024`. Полный пошаговый прогон с регистрацией в реестре, отчётом и
+дашбордом — в [16.5](#165-полный-детальный-прогон-срез--прогноз--реестр--дашборд).
 
 Перед запуском проверьте:
 
@@ -1558,6 +1559,417 @@ python3 -m src.report --static-dashboard
   тесту фиксируются в `data/experiments.json`.
 - Прогноз — статистическая оценка; решение принимает владелец процесса.
 
+### 16.5. Полный детальный прогон: срез → прогноз → реестр → дашборд
+
+Этот раздел описывает полный цикл для конкретной задачи: получить ML-прогноз,
+первый день которого — `05.12.2023`, зарегистрировать запуск и построить
+отчёт/дашборд. Сценарий применим и к другому срезу: достаточно заменить дату
+`04.12.2023` и ожидаемые даты прогноза.
+
+#### 16.5.1. Что означает срез 04.12.2023
+
+`as_of` — последняя дата известной истории. ML-контур не использует строки
+позже этой даты ни для признаков, ни для обучения, ни для инференса. Первый
+день горизонта `6w` — следующий календарный день. Цензурирование последних
+7 дней означает, что target для обучения доступен только до `27.11.2023`.
+
+```mermaid
+flowchart LR
+    A["Источник факта<br/>история минимум 52 недели"] --> B["as_of = 2023-12-04<br/>панель и признаки не позже среза"]
+    B --> C["Цензурирование 7 дней<br/>target для обучения ≤ 2023-11-27"]
+    C --> D["rolling-origin<br/>4 фолда, embargo 7 дней"]
+    D --> E["LightGBM<br/>seed 42"]
+    E --> F["Прогноз 42 дня<br/>2023-12-05 → 2024-01-15"]
+```
+
+Ожидаемые даты:
+
+| Параметр | Значение |
+|---|---|
+| `as_of` | `2023-12-04` |
+| Последняя дата target для обучения | `2023-11-27` |
+| Первый день прогноза | `2023-12-05` |
+| Последний день прогноза `6w` | `2024-01-15` |
+| Метрика в примере | `units` |
+| Seed | `42` |
+| Уровень прогноза | `sku,client,delivery_point` |
+
+Входной файл должен содержать канонические колонки из раздела 3 и историю не
+менее 52 недель. Строки после `2023-12-04` можно оставить: ML-контур их
+проигнорирует. Промо-строки сохраняются и превращаются в бинарный признак;
+возвраты и недогрузы из валовой отгрузки не вычитаются.
+
+#### 16.5.2. Карта полного прогона
+
+```mermaid
+flowchart TD
+    S["1. Подготовить входной файл<br/>и проверить даты"] --> F["2. ml-features<br/>--as-of 2023-12-04"]
+    F --> T["3. ml-train<br/>--as-of 2023-12-04 --seed 42"]
+    T --> RID["run_id и metadata.json<br/>latest.json — только подсказка"]
+    RID --> A["4. ml-audit"]
+    RID --> EV["5. ml-evaluate"]
+    A --> G{"Критических находок нет?"}
+    G -- нет --> X["Остановить: прогноз нельзя использовать"]
+    G -- да --> P["6. ml-predict<br/>--as-of 2023-12-04 --horizon 6w"]
+    EV --> P
+    P --> PAR["forecast_6w.parquet"]
+    PAR --> XLS["7. ml-export<br/>ml_<run_id>.xlsx"]
+    PAR --> REG["8. register_run<br/>реестр и манифест"]
+    REG --> REP["9. src.report --run-id<br/><run_id>.md и .html"]
+    REG --> DASH["10. src.report --static-dashboard<br/>data/reports/dashboard.html"]
+    DASH --> GUI["11. GUI → Дашборд<br/>ML-run ID = <run_id>"]
+```
+
+#### 16.5.3. Шаг 1. Проверка входа
+
+Перед расчётом убедитесь, что файл читается и содержит нужный период:
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+import pandas as pd
+
+source = Path("data/sales_fact.csv")
+frame = pd.read_csv(source, encoding="utf-8-sig", parse_dates=["Дата"])
+print("строк:", len(frame))
+print("первая дата:", frame["Дата"].min().date())
+print("последняя дата:", frame["Дата"].max().date())
+print("колонок:", len(frame.columns))
+PY
+```
+
+В Windows вместо `python3` обычно используется `py -3`. Если дата факта раньше
+`2023-12-04`, срез недоступен: сначала загрузите более длинную историю. Если дата
+есть, но качество данных сомнительно, выполните `python3 planner.py validate`
+до ML-шагов.
+
+#### 16.5.4. Шаг 2. Признаки
+
+```bash
+python3 planner.py ml-features \
+  --input data/sales_fact.csv \
+  --config configs/model.yaml \
+  --metric units \
+  --as-of 2023-12-04
+```
+
+Результат:
+
+- `data/features/features.parquet`;
+- `data/features/feature_registry.json`;
+- в логе — число строк, число сущностей и предупреждения о point-in-time.
+
+Признаки строятся только из данных до `2023-12-04`. Для лагов 7–42 дней это
+означает, что самый ранний обучающий пример должен иметь достаточно истории;
+первые фолды rolling-origin формируются автоматически.
+
+#### 16.5.5. Шаг 3. Обучение и получение `run_id`
+
+```bash
+python3 planner.py ml-train \
+  --input data/sales_fact.csv \
+  --config configs/model.yaml \
+  --metric units \
+  --as-of 2023-12-04 \
+  --seed 42
+```
+
+`run_id` выводится в лог. Дополнительно его можно прочитать из
+`data/models/latest.json`:
+
+```bash
+python3 -c "import json; print(json.load(open('data/models/latest.json', encoding='utf-8'))['run_id'])"
+```
+
+Проверьте метаданные:
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+
+run_id = json.loads(
+    Path("data/models/latest.json").read_text(encoding="utf-8")
+)["run_id"]
+meta = json.loads(
+    Path(f"data/models/{run_id}/metadata.json").read_text(encoding="utf-8")
+)
+print("run_id:", run_id)
+print("as_of:", meta.get("as_of"))
+print("metric:", meta.get("metric"))
+print("seed:", meta.get("seed"))
+print("model:", meta.get("model"))
+PY
+```
+
+Ожидаемо: `as_of = 2023-12-04`, `metric = units`, `seed = 42`.
+
+Важно: `ml-train` создаёт артефакты модели, но **не добавляет запись** в
+`data/registry.sqlite`. Регистрация — отдельный шаг 8.
+
+#### 16.5.6. Шаг 4. Аудит утечек
+
+```bash
+python3 planner.py ml-audit \
+  --run-id <run_id> \
+  --check point-in-time,group-overlap,post-hoc \
+  --config configs/model.yaml
+```
+
+Отчёт сохраняется в `data/audits/<run_id>_leakage.json`. Проверки:
+
+- `point-in-time` — признаки не используют будущие значения;
+- `group-overlap` — одна сущность не попадает одновременно в train и test;
+- `post-hoc` — поля, неизвестные на момент прогноза, помечаются предупреждением.
+
+Критическая находка завершает команду кодом `1` и блокирует прогноз как
+управленческий план. `warning` не блокирует расчёт, но попадает в отчёт и
+дашборд.
+
+#### 16.5.7. Шаг 5. Оценка
+
+```bash
+python3 planner.py ml-evaluate \
+  --run-id <run_id> \
+  --segments client,category,region \
+  --config configs/model.yaml
+```
+
+Отчёт сохраняется в `data/evaluations/<run_id>.json`. В нём есть WAPE, MASE,
+MAE, RMSE, покрытие 80%, разбиения по сегментам и сравнение с наивной базовой
+линией. Если оценка отсутствует, вкладка `Метрики` дашборда покажет причину.
+
+#### 16.5.8. Шаг 6. Прогноз
+
+```bash
+python3 planner.py ml-predict \
+  --run-id <run_id> \
+  --horizon 6w \
+  --level sku,client,delivery_point \
+  --input data/sales_fact.csv \
+  --as-of 2023-12-04 \
+  --config configs/model.yaml
+```
+
+Результат — `data/forecasts/<run_id>/forecast_6w.parquet`, а также
+`forecast_6w_metadata.json` и `reconciliation_check.json`. Проверка дат:
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+import pandas as pd
+
+run_id = json.loads(
+    Path("data/models/latest.json").read_text(encoding="utf-8")
+)["run_id"]
+frame = pd.read_parquet(f"data/forecasts/{run_id}/forecast_6w.parquet")
+print("строк:", len(frame))
+print("первая дата:", frame["Дата"].min().date())
+print("последняя дата:", frame["Дата"].max().date())
+PY
+```
+
+Ожидаемо: `2023-12-05` и `2024-01-15`. Если первая дата другая, проверьте
+`--as-of` в `ml-train` и `ml-predict`: они должны совпадать.
+
+#### 16.5.9. Шаг 7. Экспорт в Excel
+
+```bash
+python3 planner.py ml-export \
+  --run-id <run_id> \
+  --horizon 6w \
+  --config configs/model.yaml
+```
+
+Появится `data/exports/ml_<run_id>.xlsx`. Лист `Прогноз fact` использует шапку
+`sales_fact.csv.csv`; отсутствующие в ML-прогнозе поля остаются пустыми.
+`ml-export` не регистрирует запуск и не генерирует дашборд.
+
+#### 16.5.10. Шаг 8. Регистрация запуска
+
+Это обязательный шаг, если отчёт и дашборд должны показывать именно новый
+`run_id`.
+
+```bash
+python3 -c "from src.registry import register_run; print(register_run('<run_id>', status='completed'))"
+```
+
+Вместо `<run_id>` подставьте идентификатор из шага 3. Команда:
+
+- создаёт или обновляет запись в `data/registry.sqlite`;
+- собирает `data/manifests/<run_id>.json`;
+- обновляет указатели latest;
+- фиксирует хеши артефактов, конфигурации и окружения.
+
+Если запуск уже был зарегистрирован, повторный вызов идемпотентен: манифест
+пересобирается по текущим артефактам. Для полного воспроизводимого контура
+вместо ручной регистрации можно выполнить Prefect flow `python3 -m src.flow`.
+
+#### 16.5.11. Шаг 9. Отчёт по запуску
+
+```bash
+python3 -m src.report --run-id <run_id> --config configs/model.yaml
+```
+
+Результат:
+
+- `data/reports/<run_id>.md`;
+- `data/reports/<run_id>.html`.
+
+В отчёте проверьте разделы `Реестр`, `Оценка`, `Аудит`, `Прогноз`,
+`Ограничения` и `Манифест`. Если приёмка `FAIL` или `PENDING`, это не
+означает, что расчёт не выполнен: это означает, что результат нельзя
+автоматически считать планом.
+
+#### 16.5.12. Шаг 10. Статический дашборд
+
+```bash
+python3 -m src.report \
+  --run-id <run_id> \
+  --static-dashboard \
+  --config configs/model.yaml
+```
+
+Результат — `data/reports/dashboard.html` с выбранным `<run_id>`. В логе
+будут строки `Dashboard: ...`, `Запусков: ...; выбран: <run_id>` и `Приёмка: ...`.
+
+Файл `data/reports/dashboard.html` перезаписывается при каждом вызове. Чтобы
+сохранить снимок отдельно, укажите `--output-dir`, например:
+
+```bash
+python3 -m src.report --run-id <run_id> --static-dashboard --output-dir data/reports/archive_2023_12_04
+```
+
+#### 16.5.13. Шаг 11. Проверка в GUI и Streamlit
+
+1. Откройте GUI: `python3 planner.py gui`.
+2. Нажмите `Дашборд`.
+3. В поле `ML-run ID` введите `<run_id>`.
+4. Нажмите `Обновить`.
+5. Проверьте вкладки `Реестр`, `Метрики`, `Прогноз`, `Аудит`,
+   `Данные и качество`, `Манифест`.
+6. Нажмите `Сгенерировать HTML`, если нужно перезаписать
+   `data/reports/dashboard.html`.
+
+Интерактивная локальная панель:
+
+```bash
+streamlit run src/dashboard.py
+```
+
+Tkinter-дашборд, Streamlit и HTML используют один и тот же
+`build_dashboard_context`, поэтому цифры должны совпадать.
+
+#### 16.5.14. Последовательность вызовов
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant CLI as planner.py
+    participant FS as data/
+    participant REG as registry.sqlite
+    participant REP as src.report
+    participant GUI as ML-дашборд
+
+    U->>CLI: ml-train --as-of 2023-12-04
+    CLI->>FS: model.txt, metadata.json, folds
+    U->>CLI: ml-audit / ml-evaluate
+    CLI->>FS: audit.json, evaluation.json
+    U->>CLI: ml-predict --as-of 2023-12-04
+    CLI->>FS: forecast_6w.parquet
+    U->>CLI: ml-export
+    CLI->>FS: ml_<run_id>.xlsx
+    U->>REG: register_run(<run_id>)
+    REG->>FS: record, manifest, latest
+    U->>REP: report --run-id <run_id>
+    REP->>FS: <run_id>.md, <run_id>.html
+    U->>REP: static-dashboard --run-id <run_id>
+    REP->>FS: dashboard.html
+    U->>GUI: ML-run ID = <run_id> → Обновить
+    GUI->>FS: registry + artifacts
+```
+
+#### 16.5.15. Проверка дашборда
+
+```mermaid
+flowchart TD
+    A["Открыт дашборд"] --> B{"Указан ML-run ID?"}
+    B -- да --> C{"run_id есть в registry.sqlite?"}
+    B -- нет --> D["Выбирается latest из реестра,<br/>не latest_model"]
+    C -- нет --> E["Ошибка: запуск отсутствует в реестре.<br/>Выполнить register_run или flow"]
+    C -- да --> F{"Есть forecast_6w.parquet?"}
+    D --> F
+    F -- нет --> G["Выполнить ml-predict"]
+    F -- да --> H{"HTML сгенерирован после регистрации?"}
+    H -- нет --> I["Выполнить src.report --static-dashboard<br/>с явным --run-id"]
+    H -- да --> J["Проверить вкладки<br/>Реестр · Метрики · Прогноз · Аудит"]
+```
+
+#### 16.5.16. Таблица ожидаемых артефактов
+
+| Шаг | Файл | Что проверить |
+|---|---|---|
+| Признаки | `data/features/features.parquet` | файл создан, признаки point-in-time |
+| Обучение | `data/models/<run_id>/metadata.json` | `as_of=2023-12-04`, `metric=units`, `seed=42` |
+| Аудит | `data/audits/<run_id>_leakage.json` | нет критических находок |
+| Оценка | `data/evaluations/<run_id>.json` | есть WAPE/MASE и сегменты |
+| Прогноз | `data/forecasts/<run_id>/forecast_6w.parquet` | даты `2023-12-05…2024-01-15` |
+| Согласование | `data/forecasts/<run_id>/reconciliation_check.json` | `status=PASS` |
+| Экспорт | `data/exports/ml_<run_id>.xlsx` | лист `Прогноз fact` |
+| Реестр | `data/registry.sqlite` | `run_id` найден в `runs` |
+| Манифест | `data/manifests/<run_id>.json` | создан `register_run` |
+| Отчёт | `data/reports/<run_id>.html` | создан `src.report` |
+| Дашборд | `data/reports/dashboard.html` | выбран `<run_id>` |
+
+#### 16.5.17. Итоговая проверка
+
+```bash
+python3 - <<'PY'
+import json
+import sqlite3
+from pathlib import Path
+import pandas as pd
+
+run_id = json.loads(
+    Path("data/models/latest.json").read_text(encoding="utf-8")
+)["run_id"]
+
+meta = json.loads(
+    Path(f"data/models/{run_id}/metadata.json").read_text(encoding="utf-8")
+)
+forecast = pd.read_parquet(f"data/forecasts/{run_id}/forecast_6w.parquet")
+
+with sqlite3.connect("data/registry.sqlite") as con:
+    registry = con.execute(
+        "SELECT run_id, status, acceptance_status FROM runs WHERE run_id = ?",
+        (run_id,),
+    ).fetchone()
+
+html = Path("data/reports/dashboard.html").read_text(encoding="utf-8")
+
+print("run_id:", run_id)
+print("as_of:", meta.get("as_of"))
+print("первая дата:", forecast["Дата"].min().date())
+print("последняя дата:", forecast["Дата"].max().date())
+print("реестр:", registry)
+print("dashboard.html содержит run_id:", run_id in html)
+PY
+```
+
+Ожидаемо:
+
+```text
+as_of: 2023-12-04
+первая дата: 2023-12-05
+последняя дата: 2024-01-15
+реестр: (<run_id>, 'completed', ...)
+dashboard.html содержит run_id: True
+```
+
+Если `dashboard.html содержит run_id: False`, дашборд был сгенерирован для
+другого запуска или до регистрации. Повторите шаги 8–10 с явным `--run-id`.
+
 ---
 
 ## 17. ML-экспорт в Excel
@@ -1570,23 +1982,23 @@ python3 -m src.report --static-dashboard
 
 ### 17.1. Что находится в книге
 
-Книга содержит 18 листов. В таблице ниже указаны размеры последнего
-экспорта `data/exports/ml_c9b41ea3f06d.xlsx`; число строк включает заголовок.
+Книга содержит 18 листов. В таблице ниже указаны размеры экспорта
+`data/exports/ml_f0b32546d033.xlsx` (пример); число строк включает заголовок.
 
 | Лист | Строк × колонок | Что показывает |
 |---|---:|---|
 | `Сводка` | 12 × 2 | `run_id`, дата создания, метрика, seed, дата среза, модель, версия библиотеки, имя прогноза и число предупреждений экспорта |
-| `Прогноз fact` | 76 777 × 28 | Полный ML-прогноз в шапке `sales_fact.csv.csv`; не обрезается `--max-rows` |
+| `Прогноз fact` | 56 113 × 28 | Полный ML-прогноз в шапке `sales_fact.csv.csv`; не обрезается `--max-rows` |
 | `Прогноз ML` | 50 001 × 18 | Строки прогноза с `Прогноз шт`, `Прогноз кг`, суммой без НДС, границами 80%, `Версия` и `Статус` |
 | `Прогноз неделя` | 7 × 4 | Шесть недель: `Неделя`, `Прогноз шт`, `Прогноз кг`, `Прогноз сумма без НДС` |
-| `План 6w fact` | 1 879 × 28 | Классический 6-недельный план в шапке факта |
-| `План 3w fact` | 627 × 28 | Классический 3-недельный план в шапке факта |
-| `План 6w` | 1 879 × 5 | Исходные поля плана: `season_index`, `value`, `week_start`, `Клиент`, `Номенклатура` |
-| `План 3w` | 627 × 7 | Исходные поля плана: `share`, `value`, `Клиент`, `Номенклатура`, `start`, `end`, `bucket` |
+| `План 6w fact` | 1 681 × 28 | Классический 6-недельный план в шапке факта |
+| `План 3w fact` | 561 × 28 | Классический 3-недельный план в шапке факта |
+| `План 6w` | 1 681 × 5 | Исходные поля плана: `season_index`, `value`, `week_start`, `Клиент`, `Номенклатура` |
+| `План 3w` | 561 × 7 | Исходные поля плана: `share`, `value`, `Клиент`, `Номенклатура`, `start`, `end`, `bucket` |
 | `Метрики фолдов` | 5 × 20 | MAE, WAPE, размеры train/test и параметры модели по фолдам |
-| `Оценка` | 201 × 13 | Метрики, доверительные интервалы, покрытие и сравнение с baseline по разбиениям |
+| `Оценка` | 197 × 13 | Метрики, доверительные интервалы, покрытие и сравнение с baseline по разбиениям |
 | `Fold агрегат` | 5 × 8 | Сводка WAPE, MASE, MAE, RMSE и покрытия по фолдам |
-| `Fold детализация` | 50 001 × 15 | Построчные `y_true`, `y_pred`, `y_baseline`, границы и номер фолда |
+| `Fold детализация` | 35 810 × 15 | Построчные `y_true`, `y_pred`, `y_baseline`, границы и номер фолда |
 | `Важность признаков` | 35 × 2 | `feature`, `importance` |
 | `Реестр признаков` | 35 × 7 | `available_at`, `feature`, `max_source_lag_days`, `risk`, `scope`, `source`, `window_days` |
 | `Фолды` | 21 × 10 | Границы train/test, embargo, кандидат и `inner_wape` |
@@ -1606,14 +2018,14 @@ python3 -m src.report --static-dashboard
 `ВидОтклонияЦен`, `Сумма с НДС` и post-hoc показатели, остаются пустыми.
 Пустота означает отсутствие прогноза поля, а не ноль.
 
-### 17.2. Пример последнего экспорта
+### 17.2. Пример экспорта
 
-Для `ml_c9b41ea3f06d.xlsx`:
+Для `ml_f0b32546d033.xlsx`:
 
-- `Сводка`: `run_id = c9b41ea3f06d`, `метрика = units`, `seed = 42`,
-  `дата среза = 2024-12-30`, `модель = lightgbm`, `версия = 4.7.0`;
+- `Сводка`: `run_id = f0b32546d033`, `метрика = units`, `seed = 42`,
+  `дата среза = 2023-10-04`, `модель = lightgbm`, `версия = 4.7.0`;
 - `Прогноз ML`: 50 000 строк после ограничения, `Статус = иллюстративно`,
-  первая дата прогноза `2024-12-31`;
+  первая дата прогноза `2023-10-05`;
 - `Ограничения`: стратифицированная выборка `0.531` (`1828` из `3446`
   сущностей, стратификация по `Категория`), поэтому книга помечена
   `[ИЛЛЮСТРАТИВНО]`;
@@ -1624,13 +2036,13 @@ python3 -m src.report --static-dashboard
 
 ```mermaid
 flowchart TB
-    R["run_id c9b41ea3f06d<br/>as_of 2024-12-30<br/>metric units"] --> X["ml_c9b41ea3f06d.xlsx<br/>18 листов"]
-    F["forecast_6w.parquet<br/>76 776 строк"] --> X
+    R["run_id f0b32546d033<br/>as_of 2023-10-04<br/>metric units"] --> X["ml_f0b32546d033.xlsx<br/>18 листов"]
+    F["forecast_6w.parquet<br/>56 112 строк"] --> X
     E["evaluation / audit /<br/>feature importance / config"] --> X
     X --> S["Сводка 12×2"]
-    X --> P["Прогноз:<br/>fact 76 777×28<br/>ML 50 001×18<br/>неделя 7×4"]
-    X --> PL["Планы:<br/>6w fact 1 879×28<br/>3w fact 627×28<br/>6w 1 879×5<br/>3w 627×7"]
-    X --> M["Качество:<br/>Метрики фолдов 5×20<br/>Оценка 201×13<br/>Fold агрегат 5×8<br/>Fold детализация 50 001×15"]
+    X --> P["Прогноз:<br/>fact 56 113×28<br/>ML 50 001×18<br/>неделя 7×4"]
+    X --> PL["Планы:<br/>6w fact 1 681×28<br/>3w fact 561×28<br/>6w 1 681×5<br/>3w 561×7"]
+    X --> M["Качество:<br/>Метрики фолдов 5×20<br/>Оценка 197×13<br/>Fold агрегат 5×8<br/>Fold детализация 35 810×15"]
     X --> V["Воспроизводимость:<br/>Важность 35×2<br/>Реестр 35×7<br/>Фолды 21×10<br/>Аудит 4×3<br/>Конфиг 182×1"]
     X --> L["Ограничения 9×2<br/>выборка 0.531<br/>[ИЛЛЮСТРАТИВНО]"]
 ```
@@ -1686,12 +2098,18 @@ GUI-дашборд читает **только** `data/registry.sqlite` и ар�
 - в `ML-run ID` введён `run_id`, которого нет в реестре: GUI покажет ошибку
   «Запуск ... отсутствует в реестре» и не подменит его старым запуском.
 
-Текущий пример: `data/models/latest.json` указывает на `c9b41ea3f06d`, но в
-`data/registry.sqlite` есть только `5292d975b8ff`. Поэтому `ml-export` создал
-`ml_c9b41ea3f06d.xlsx`, а GUI-дашборд и `data/reports/dashboard.html`
-по-прежнему показывают `5292d975b8ff`. Чтобы получить отчёт и дашборд для
-`c9b41ea3f06d`, нужен полный flow с этим `run_id` либо отдельная регистрация
-запуска; один `ML-экспорт` для этого недостаточен.
+Пример из артефактов проекта: модель `f0b32546d033` существует, но в
+`data/registry.sqlite` её нет — там только `76fb98e986ab` и `5292d975b8ff`.
+При этом `data/models/f0b32546d033/metadata.json` показывает
+`as_of=2023-10-04`, а `forecast_6w.parquet` покрывает `2023-10-05..2023-11-15`
+— это другой срез, не `2023-12-05`. Артефакты модели, прогноза, аудита, оценки
+и `data/exports/ml_f0b32546d033.xlsx` есть, но `data/reports/dashboard.html`
+создан раньше, указывает на `76fb98e986ab`, а `data/reports/f0b32546d033.html`
+отсутствует. Чтобы получить отчёт и дашборд для `f0b32546d033`, нужно сначала
+зарегистрировать запуск (`register_run('f0b32546d033', status='completed')`),
+затем выполнить `python3 -m src.report --run-id f0b32546d033` и, при
+необходимости, `python3 -m src.report --run-id f0b32546d033 --static-dashboard`.
+Один `ML-экспорт` для этого недостаточен.
 
 Типовые причины:
 
@@ -1742,17 +2160,20 @@ python3 planner.py export --format xlsx --version v1
 # ML-контур
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
 python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2026-06-01
-python3 planner.py ml-audit
+python3 planner.py ml-audit --run-id <run_id> --check point-in-time,group-overlap,post-hoc
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
+
+# Регистрация запуска для отчёта и дашборда
+python3 -c "from src.registry import register_run; print(register_run('<run_id>', status='completed'))"
 
 # GUI
 python3 planner.py gui
 
 # Отчёты и дашборды
 python3 -m src.report --run-id <run_id>
-python3 -m src.report --static-dashboard
+python3 -m src.report --run-id <run_id> --static-dashboard
 streamlit run src/dashboard.py
 
 # Тесты
