@@ -45,8 +45,19 @@ code { background:#eef3f8; padding:1px 5px; border-radius:4px; font-size:13px; }
 pre { background:#eef3f8; border:1px solid var(--line); border-radius:8px; padding:12px;
   overflow-x:auto; font-size:13px; }
 .wrap { overflow-x:auto; }
+.chart-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr));
+  gap:16px; margin:12px 0 20px; align-items:start; }
+.chart-card { border:1px solid var(--line); border-radius:10px; padding:10px;
+  background:#fff; min-width:0; }
+.chart-card .plotly-graph-div { width:100% !important; }
+.chart-note { color:var(--muted); font-size:13px; margin:4px 0 0; }
+@media (max-width:720px) {
+  nav, main, footer { padding-left:14px; padding-right:14px; }
+  .chart-grid { grid-template-columns:1fr; }
+}
 footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:center; }
 </style>
+{% if charts.has_charts %}<script>{{ charts.plotly_js | safe }}</script>{% endif %}
 </head>
 <body>
 <header>
@@ -101,6 +112,16 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <div class="kpi">Цель покрытия <b>{{ coverage.target }}</b></div>
 <div class="kpi">Приёмка <b class="{% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status_display or acceptance.status }}</b></div>
 </div>
+<h3>Графики качества модели</h3>
+{% if charts.has_charts %}
+<div class="chart-grid">
+{% if charts.folds %}<div class="chart-card">{{ charts.folds | safe }}<p class="chart-note">Сравнение WAPE по фолдам: чем ниже, тем лучше; ETS и naive показаны там, где рассчитаны.</p></div>{% endif %}
+{% if charts.segments %}<div class="chart-card">{{ charts.segments | safe }}<p class="chart-note">Показаны сегменты с самым высоким WAPE LightGBM; сравнение идёт с наивным прогнозом.</p></div>{% endif %}
+{% if charts.importance %}<div class="chart-card">{{ charts.importance | safe }}<p class="chart-note">Топ признаков по важности модели; доля указана рядом с полосой.</p></div>{% endif %}
+</div>
+{% else %}
+<p class="muted">Графики не построены: {{ charts.reason or "нет данных для отображения" }}.</p>
+{% endif %}
 <h3>Средние метрики</h3>
 <div class="wrap">
 <table>
@@ -144,6 +165,9 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <p class="muted">{{ feature_importance.reason }}</p>
 {% endif %}
 <h3>Покрытие интервалов</h3>
+{% if charts.coverage %}
+<div class="chart-card">{{ charts.coverage | safe }}<p class="chart-note">Зелёные столбцы достигают цели, красные — ниже порога приёмки.</p></div>
+{% endif %}
 {% if coverage.by_fold %}
 <div class="wrap">
 <table>
@@ -189,6 +213,9 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 
 <section id="forecast">
 <h2>3. Прогноз 6 недель с интервалами</h2>
+{% if charts.actual_vs_forecast %}
+<div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Факт показан до даты среза, прогноз — с 80% интервалом; вертикальная линия отмечает начало прогноза.</p></div>
+{% endif %}
 {% if forecast.reason %}
 <p class="muted">{{ forecast.reason }}</p>
 {% else %}

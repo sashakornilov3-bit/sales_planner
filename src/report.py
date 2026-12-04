@@ -291,10 +291,14 @@ def _fold_rows(
                 "lgbm_wape": _pct(metrics.get("wape")),
                 "ets_wape": _pct(ets_metrics.get("wape")),
                 "naive_wape": _pct(baseline.get("wape")),
+                "lgbm_wape_value": _finite(metrics.get("wape")),
+                "ets_wape_value": _finite(ets_metrics.get("wape")),
+                "naive_wape_value": _finite(baseline.get("wape")),
                 "lgbm_mase": _fmt(metrics.get("mase")),
                 "ets_mase": _fmt(ets_metrics.get("mase")),
                 "naive_mase": _fmt(baseline.get("mase")),
                 "coverage": _pct(split.get("coverage")),
+                "coverage_value": _finite(split.get("coverage")),
                 "note": " ".join(item for item in notes if item),
             }
         )
@@ -966,7 +970,7 @@ def _actual_forecast_figure(
     metadata: dict[str, Any],
     forecast_meta: dict[str, Any] | None,
 ) -> Any:
-    """Строит график факта и прогноза с интервалом."""
+    """Строит график факта и прогноза с интервалом 80%."""
     import plotly.graph_objects as go
 
     metric = str(metadata.get("metric") or "units")
@@ -976,28 +980,59 @@ def _actual_forecast_figure(
     source = str(paths.get("cleaned_fact", "data/cleaned_fact.parquet"))
     facts = _read_parquet(source, ["Дата", actual_col])
     forecast = _read_parquet(str(forecast_meta.get("file"))) if forecast_meta else None
-    if facts is None or forecast is None or "Дата" not in forecast:
+    if forecast is None or "Дата" not in forecast or forecast_col not in forecast:
         return None
-    facts = facts.copy()
-    facts["Дата"] = pd.to_datetime(facts["Дата"], errors="coerce")
-    facts[actual_col] = pd.to_numeric(facts[actual_col], errors="coerce").fillna(0.0)
-    daily = facts.dropna(subset=["Дата"]).groupby("Дата")[actual_col].sum()
-    window = int((forecast_meta or {}).get("history_window_days", 120))
-    start = daily.index.max() - pd.Timedelta(days=window)
-    daily = daily[daily.index >= start]
+
+    daily = pd.Series(dtype="float64")
+    if facts is not None and not facts.empty:
+        facts = facts.copy()
+        facts["Дата"] = pd.to_datetime(facts["Дата"], errors="coerce")
+        facts[actual_col] = pd.to_numeric(
+            facts[actual_col], errors="coerce"
+        ).fillna(0.0)
+        daily = facts.dropna(subset=["Дата"]).groupby("Дата")[actual_col].sum()
+        window = int((forecast_meta or {}).get("history_window_days", 120))
+        start = daily.index.max() - pd.Timedelta(days=window)
+        daily = daily[daily.index >= start]
+
     future = forecast.copy()
     future["Дата"] = pd.to_datetime(future["Дата"], errors="coerce")
-    future[forecast_col] = pd.to_numeric(future[forecast_col], errors="coerce").fillna(0.0)
+    future[forecast_col] = pd.to_numeric(
+        future[forecast_col], errors="coerce"
+    ).fillna(0.0)
     future_daily = future.dropna(subset=["Дата"]).groupby("Дата")[forecast_col].sum()
+    if future_daily.empty:
+        return None
+
     figure = go.Figure()
-    figure.add_trace(go.Scatter(x=daily.index, y=daily.values, name="Факт", mode="lines"))
+    if not daily.empty:
+        figure.add_trace(
+            go.Scatter(
+                x=daily.index,
+                y=daily.values,
+                name="Факт",
+                mode="lines",
+                line={"color": "#52606d", "width": 2},
+                hovertemplate="Факт: %{y:,.0f}<extra></extra>",
+            )
+        )
     figure.add_trace(
-        go.Scatter(x=future_daily.index, y=future_daily.values, name="Прогноз", mode="lines")
+        go.Scatter(
+            x=future_daily.index,
+            y=future_daily.values,
+            name="Прогноз",
+            mode="lines+markers",
+            line={"color": "#1f5f8b", "width": 3},
+            marker={"size": 4},
+            hovertemplate="Прогноз: %{y:,.0f}<extra></extra>",
+        )
     )
     if {lower_col, upper_col}.issubset(forecast.columns):
         lower = pd.to_numeric(forecast[lower_col], errors="coerce").fillna(0.0)
         upper = pd.to_numeric(forecast[upper_col], errors="coerce").fillna(0.0)
-        band = pd.DataFrame({"Дата": future["Дата"], "low": lower, "high": upper}).dropna()
+        band = pd.DataFrame(
+            {"Дата": future["Дата"], "low": lower, "high": upper}
+        ).dropna()
         band = band.groupby("Дата")[["low", "high"]].sum()
         figure.add_trace(
             go.Scatter(
@@ -1005,6 +1040,7 @@ def _actual_forecast_figure(
                 y=band["low"],
                 mode="lines",
                 line={"width": 0},
+                hoverinfo="skip",
                 showlegend=False,
             )
         )
@@ -1015,78 +1051,206 @@ def _actual_forecast_figure(
                 mode="lines",
                 line={"width": 0},
                 fill="tonexty",
-                fillcolor="rgba(30,120,180,0.18)",
+                fillcolor="rgba(31,95,139,0.18)",
                 name="80% интервал",
+                hoverinfo="skip",
             )
         )
+    if not daily.empty:
+        figure.add_vline(
+            x=future_daily.index.min(),
+            line_dash="dot",
+            line_color="#9a6700",
+            annotation_text="Начало прогноза",
+            annotation_position="top left",
+        )
     figure.update_layout(
-        title="Факт и прогноз",
+        title="Факт и прогноз" if not daily.empty else "Прогноз",
         xaxis_title="Дата",
         yaxis_title=actual_col,
         template="plotly_white",
-        height=420,
-        margin={"l": 50, "r": 20, "t": 50, "b": 40},
+        height=430,
+        margin={"l": 60, "r": 24, "t": 50, "b": 44},
+        hovermode="x unified",
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
+        yaxis={"tickformat": ",.0f", "rangemode": "tozero"},
+    )
+    return figure
+
+
+def _fold_figure(folds: list[dict[str, Any]]) -> Any:
+    """Строит WAPE LightGBM, ETS и naive по фолдам."""
+    import plotly.graph_objects as go
+
+    if not folds:
+        return None
+    labels = [f"fold {row.get('fold')}" for row in folds]
+    figure = go.Figure()
+    series = (
+        ("LightGBM", "lgbm_wape_value", "#1f5f8b"),
+        ("ETS", "ets_wape_value", "#c26b1b"),
+        ("Naive", "naive_wape_value", "#7a869a"),
+    )
+    for name, key, color in series:
+        values = [row.get(key) for row in folds]
+        if all(value is None for value in values):
+            continue
+        figure.add_trace(
+            go.Bar(
+                x=labels,
+                y=values,
+                name=name,
+                marker_color=color,
+                hovertemplate=f"{name}: %{{y:.1%}}<extra></extra>",
+            )
+        )
+    if not figure.data:
+        return None
+    figure.update_layout(
+        title="WAPE по фолдам: ниже — лучше",
+        xaxis_title="Фолд",
+        yaxis_title="WAPE",
+        yaxis_tickformat=".0%",
+        barmode="group",
+        template="plotly_white",
+        height=380,
+        margin={"l": 56, "r": 24, "t": 50, "b": 44},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
     )
     return figure
 
 
 def _segment_figure(segments: dict[str, Any]) -> Any:
-    """Строит график WAPE LightGBM и наивного прогноза по сегментам."""
+    """Строит WAPE LightGBM и наивного прогноза по худшим сегментам."""
     import plotly.graph_objects as go
 
-    rows = [row for row in segments.get("rows", []) if row.get("lgbm_value") is not None][:20]
+    rows = [
+        row
+        for row in segments.get("rows", [])
+        if row.get("lgbm_value") is not None
+    ][:12]
     if not rows:
         return None
-    labels = [row["label"] for row in rows]
+    rows = list(reversed(rows))
+    labels = [str(row["label"]) for row in rows]
     figure = go.Figure()
     figure.add_trace(
-        go.Bar(x=labels, y=[row["lgbm_value"] for row in rows], name="LightGBM")
+        go.Bar(
+            y=labels,
+            x=[row["lgbm_value"] for row in rows],
+            name="LightGBM",
+            orientation="h",
+            marker_color="#1f5f8b",
+            hovertemplate="LightGBM: %{x:.1%}<extra></extra>",
+        )
     )
     figure.add_trace(
-        go.Bar(x=labels, y=[row.get("naive_value") for row in rows], name="Наивный прогноз")
+        go.Bar(
+            y=labels,
+            x=[row.get("naive_value") for row in rows],
+            name="Наивный прогноз",
+            orientation="h",
+            marker_color="#7a869a",
+            hovertemplate="Naive: %{x:.1%}<extra></extra>",
+        )
     )
     figure.update_layout(
-        title="WAPE по сегментам",
-        xaxis_title="Сегмент",
-        yaxis_title="WAPE",
+        title="WAPE по худшим сегментам: ниже — лучше",
+        xaxis_title="WAPE",
+        yaxis_title="Сегмент",
+        xaxis_tickformat=".0%",
         barmode="group",
         template="plotly_white",
-        height=420,
-        margin={"l": 50, "r": 20, "t": 50, "b": 120},
+        height=max(360, len(rows) * 42 + 130),
+        margin={"l": 190, "r": 24, "t": 50, "b": 44},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
     )
     return figure
 
 
 def _coverage_figure(coverage: dict[str, Any]) -> Any:
-    """Строит график покрытия интервалов по фолдам."""
+    """Строит покрытие интервалов по фолдам с порогом приёмки."""
     import plotly.graph_objects as go
 
-    rows = [row for row in coverage.get("by_fold", []) if row.get("raw") is not None]
+    rows = [
+        row
+        for row in coverage.get("by_fold", [])
+        if row.get("raw") is not None
+    ]
     if not rows:
         return None
-    figure = go.Figure()
-    figure.add_trace(
+    target = coverage.get("target_raw")
+    colors = [
+        "#b42318"
+        if target is not None and float(row["raw"]) < float(target)
+        else "#17663a"
+        for row in rows
+    ]
+    figure = go.Figure(
         go.Bar(
             x=[f"fold {row['fold']}" for row in rows],
             y=[row["raw"] for row in rows],
             name="Покрытие 80%",
+            marker_color=colors,
+            text=[f"{float(row['raw']):.0%}" for row in rows],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="Покрытие: %{y:.1%}<extra></extra>",
         )
     )
-    target = coverage.get("target_raw")
     if target is not None:
         figure.add_hline(
             y=target,
             line_dash="dash",
-            line_color="firebrick",
-            annotation_text="Порог",
+            line_color="#9a6700",
+            annotation_text=f"Цель {float(target):.0%}",
+            annotation_position="top right",
         )
     figure.update_layout(
-        title="Покрытие 80% интервала",
-        yaxis_title="Доля",
+        title="Покрытие 80% интервала по фолдам",
+        xaxis_title="Фолд",
+        yaxis_title="Доля наблюдений в интервале",
         yaxis_tickformat=".0%",
+        yaxis_range=[0, 1.05],
         template="plotly_white",
         height=380,
-        margin={"l": 50, "r": 20, "t": 50, "b": 40},
+        margin={"l": 60, "r": 24, "t": 50, "b": 44},
+    )
+    return figure
+
+
+def _importance_figure(feature_importance: dict[str, Any]) -> Any:
+    """Строит горизонтальную диаграмму топ-признаков LightGBM."""
+    import plotly.graph_objects as go
+
+    rows = [
+        row
+        for row in feature_importance.get("rows", [])
+        if row.get("raw") is not None
+    ][:15]
+    if not rows:
+        return None
+    rows = list(reversed(rows))
+    figure = go.Figure(
+        go.Bar(
+            x=[row["raw"] for row in rows],
+            y=[str(row.get("feature") or "—") for row in rows],
+            orientation="h",
+            name="Важность",
+            marker_color="#2f7d67",
+            text=[str(row.get("share") or "") for row in rows],
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate="%{y}<br>Важность: %{x:,.4g}<extra></extra>",
+        )
+    )
+    figure.update_layout(
+        title="Топ-15 признаков LightGBM",
+        xaxis_title="Важность",
+        yaxis_title="Признак",
+        template="plotly_white",
+        height=max(360, len(rows) * 32 + 120),
+        margin={"l": 210, "r": 54, "t": 50, "b": 44},
     )
     return figure
 
@@ -1115,25 +1279,61 @@ def _charts(
     forecast_meta: dict[str, Any] | None,
     segments: dict[str, Any],
     coverage: dict[str, Any],
+    folds: list[dict[str, Any]] | None = None,
+    feature_importance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Готовит inline-графики Plotly или честные пометки об их отсутствии."""
+    payload = {
+        "actual_vs_forecast": "",
+        "folds": "",
+        "segments": "",
+        "importance": "",
+        "coverage": "",
+        "reason": "",
+    }
     try:
         actual = _actual_forecast_figure(paths, metadata, forecast_meta)
+        fold = _fold_figure(folds or [])
         segment = _segment_figure(segments)
+        importance = _importance_figure(feature_importance or {})
         coverage_figure = _coverage_figure(coverage)
-        payload = {
-            "actual_vs_forecast": _figure_html(actual, "chart-actual-forecast") if actual else "",
-            "segments": _figure_html(segment, "chart-segments") if segment else "",
-            "coverage": _figure_html(coverage_figure, "chart-coverage") if coverage_figure else "",
-        }
+        payload.update(
+            {
+                "actual_vs_forecast": (
+                    _figure_html(actual, "chart-actual-forecast") if actual else ""
+                ),
+                "folds": _figure_html(fold, "chart-folds") if fold else "",
+                "segments": (
+                    _figure_html(segment, "chart-segments") if segment else ""
+                ),
+                "importance": (
+                    _figure_html(importance, "chart-importance")
+                    if importance
+                    else ""
+                ),
+                "coverage": (
+                    _figure_html(coverage_figure, "chart-coverage")
+                    if coverage_figure
+                    else ""
+                ),
+            }
+        )
     except ImportError:
-        payload = {"actual_vs_forecast": "", "segments": "", "coverage": ""}
         payload["reason"] = "Plotly не установлен"
-    else:
-        payload["reason"] = ""
-    payload["has_charts"] = bool(
-        payload["actual_vs_forecast"] or payload["segments"] or payload["coverage"]
+    except (KeyError, TypeError, ValueError) as exc:
+        payload["reason"] = f"Не удалось построить графики: {exc}"
+    payload["has_charts"] = any(
+        payload[key]
+        for key in (
+            "actual_vs_forecast",
+            "folds",
+            "segments",
+            "importance",
+            "coverage",
+        )
     )
+    if not payload["has_charts"] and not payload["reason"]:
+        payload["reason"] = "Нет данных для графиков"
     payload["plotly_js"] = _plotly_js() if payload["has_charts"] else ""
     return payload
 
@@ -1429,6 +1629,7 @@ def build_dashboard_context(
     *,
     run_id: str | None = None,
     output_dir: str | None = None,
+    include_charts: bool = False,
 ) -> dict[str, Any]:
     """Собирает данные дашборда для HTML-отчёта и Tkinter-окна.
 
@@ -1437,6 +1638,7 @@ def build_dashboard_context(
         run_id: идентификатор запуска; по умолчанию latest-запуск из реестра
             (latest-модель — только при пустом реестре).
         output_dir: необязательный каталог отчётов.
+        include_charts: добавить inline-графики Plotly для HTML-снимка.
 
     Returns:
         Контекст с реестром, метриками, прогнозом, аудитом и манифестом.
@@ -1489,6 +1691,11 @@ def build_dashboard_context(
         "manifest_path": UNVERIFIED,
         "limitations": [],
         "questions": [],
+        "charts": {
+            "has_charts": False,
+            "reason": "Запуск не выбран",
+            "plotly_js": "",
+        },
         "artifacts": [],
         "decisions": [],
         "metrics": [],
@@ -1532,6 +1739,16 @@ def build_dashboard_context(
                 "forecast": _forecast_rows(paths, selected, metric),
             }
         )
+        if include_charts:
+            context["charts"] = _charts(
+                paths,
+                artifacts["metadata"],
+                artifacts["forecast"],
+                built["segments"],
+                built["coverage"],
+                built["folds"],
+                built["feature_importance"],
+            )
     context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
     return context
 
@@ -1544,7 +1761,10 @@ def generate_static_dashboard(
 ) -> dict[str, Any]:
     """Создаёт автономный ``dashboard.html`` без Streamlit и сети."""
     context = build_dashboard_context(
-        config_path, run_id=run_id, output_dir=output_dir
+        config_path,
+        run_id=run_id,
+        output_dir=output_dir,
+        include_charts=True,
     )
     env = _jinja_environment(autoescape_html=True)
     html = env.get_template("dashboard.html.j2").render(**context)
@@ -1555,6 +1775,16 @@ def generate_static_dashboard(
         "html": relative,
         "runs": len(context["runs"]),
         "acceptance_status": context["acceptance"]["status"],
+        "charts": {
+            key: bool(context["charts"].get(key))
+            for key in (
+                "actual_vs_forecast",
+                "folds",
+                "segments",
+                "importance",
+                "coverage",
+            )
+        },
     }
 
 

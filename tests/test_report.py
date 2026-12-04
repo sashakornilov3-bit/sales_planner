@@ -299,17 +299,21 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any("прогноз" in reason for reason in result["acceptance_reasons"]))
 
     def test_static_dashboard_is_self_contained(self) -> None:
-        """Статический dashboard собирает шесть разделов без сети и сервера."""
+        """Статический dashboard собирает шесть разделов и inline-графики."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             _prepare_run(root)
             _prepare_registry(root)
-            with patch("storage.data_root", return_value=root):
+            with (
+                patch("storage.data_root", return_value=root),
+                patch("src.report._plotly_js", return_value=PLOTLY_STUB),
+            ):
                 result = report.generate_static_dashboard(
                     "configs/model.yaml", run_id=RUN_ID
                 )
             html = (root / result["html"]).read_text(encoding="utf-8")
         self.assertEqual(result["runs"], 1)
+        self.assertTrue(all(result["charts"].values()))
         for section in (
             "1. Реестр",
             "2. Метрики",
@@ -335,7 +339,16 @@ class ReportTests(unittest.TestCase):
         ):
             self.assertIn(section, html)
         self.assertIn("flow12345678", html)
-        self.assertNotIn("<script", html)
+        for chart in (
+            "chart-actual-forecast",
+            "chart-folds",
+            "chart-segments",
+            "chart-importance",
+            "chart-coverage",
+        ):
+            self.assertIn(chart, html)
+        self.assertIn(PLOTLY_STUB, html)
+        self.assertNotIn("<script src", html)
         self.assertNotIn("http://", html)
         self.assertNotIn("https://", html)
 
@@ -379,6 +392,33 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(context["acceptance"]["status"], "PASS")
         self.assertEqual(context["metrics"][0]["metric"], "wape")
         self.assertEqual(context["coverage"]["overall"], "80.0%")
+
+    def test_dashboard_context_includes_charts_on_request(self) -> None:
+        """Контекст HTML-дашборда отдаёт все пять inline-графиков."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            with (
+                patch("storage.data_root", return_value=root),
+                patch("src.report._plotly_js", return_value=PLOTLY_STUB),
+            ):
+                context = report.build_dashboard_context(
+                    "configs/model.yaml",
+                    run_id=RUN_ID,
+                    include_charts=True,
+                )
+        charts = context["charts"]
+        self.assertTrue(charts["has_charts"])
+        for key in (
+            "actual_vs_forecast",
+            "folds",
+            "segments",
+            "importance",
+            "coverage",
+        ):
+            self.assertIn(key, charts)
+            self.assertTrue(charts[key])
 
     def test_dashboard_context_does_not_require_jinja2(self) -> None:
         """Контекст GUI-дашборда собирается без установленного jinja2."""

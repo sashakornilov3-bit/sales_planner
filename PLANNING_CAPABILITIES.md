@@ -277,6 +277,7 @@ python3 planner.py ml-export --horizon 6w
 ML_ETS_WORKERS=8 python3 -m src.flow --src "<путь к выгрузке.xlsx>" --config configs/model.yaml
 python3 -m src.report --run-id <run_id> --config configs/model.yaml
 python3 -m src.report --static-dashboard --config configs/model.yaml
+python3 planner.py dashboard --run-id <run_id> --open
 ```
 
 ### 6.3. Основные файлы результата

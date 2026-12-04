@@ -104,6 +104,7 @@ python planner.py ml-evaluate --run-id <hash> --segments client,category,region 
 python planner.py ml-predict --run-id <hash> --horizon 6w --level sku,client,delivery_point --config configs/model.yaml
 python planner.py ml-audit --run-id <hash> --check point-in-time,group-overlap,post-hoc --config configs/model.yaml
 python planner.py ml-export --run-id <hash> --horizon 6w
+python planner.py dashboard --run-id <hash> --open
 ```
 
 `gui` открывает окно с полями параметров, кнопкой «Полный цикл», отдельными
@@ -116,6 +117,9 @@ python planner.py ml-export --run-id <hash> --horizon 6w
 колонки оставляет пустыми.
 Запуск без графического дисплея завершается кодом `1` с понятным сообщением,
 а не traceback.
+`dashboard` без `--run-id` выбирает зарегистрированную latest-модель с
+прогнозом, затем свежий запуск реестра; реестр только читается, `--open`
+открывает готовый HTML в браузере.
 
 Каждая версия плана содержит `version_id`, `created_at` (ISO 8601),
 `horizon`, `level`, `status` (`draft`/`approved`) и хранится в
@@ -142,7 +146,8 @@ python planner.py ml-export --run-id <hash> --horizon 6w
   в `tests/fixtures/`, без внешних файлов.
 - Минимальное покрытие: базовая линия с промо и без, сезонность на 52 неделях,
   дезагрегация с контролем суммы, пустой и повреждённый вход, контракт
-  `workflow.py`, форматирование результата GUI и наличие подкоманды `gui`.
+  `workflow.py`, форматирование результата GUI и наличие подкоманд `gui`,
+  `dashboard`.
 - ML: point-in-time признаки, лаги, rolling-origin, embargo, WAPE/MASE,
   нулевые факты, иерархия, схема прогноза, глобальные средние, post-hoc,
   воспроизводимость seed. Минимум 10 тестов ML-модуля.

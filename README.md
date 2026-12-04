@@ -42,12 +42,13 @@
 | ML-прогноз | `ml-predict` | `data/forecasts/<run_id>/forecast_6w.parquet` |
 | ML-аудит | `ml-audit` | отчёт об утечках и post-hoc признаках |
 | ML-экспорт | `ml-export` | XLSX с обучением, прогнозом и листом `Прогноз fact` |
+| ML-дашборд | `dashboard` | выбор `run_id`, HTML и открытие в браузере |
 | Prefect flow | `python -m src.flow` | локальный `ml_demo`: полный ML-цикл, реестр, отчёт и dashboard |
 | Экспорт | `export` | XLSX выбранной версии плана |
 | GUI | `gui` | окно с теми же операциями |
 | Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок, поиск/сортировка и Canvas-графики |
 | Streamlit | `streamlit run src/dashboard.py` | локальная интерактивная панель |
-| Автономный HTML | `python3 -m src.report --static-dashboard` | `data/reports/dashboard.html` без JS и сети |
+| Автономный HTML | `python3 -m src.report --static-dashboard` | `data/reports/dashboard.html` с inline Plotly, без сети |
 
 Реализованы только горизонты `3w` и `6w`. Горизонты `15w`, `18m`, `5y`
 объявлены в конфиге для будущего расширения, но не поддерживаются.
@@ -295,14 +296,15 @@ python3 planner.py gui
 
 ## Дашборды и отчёты
 
-Один и тот же снимок ML-запуска доступен в четырёх режимах. Все режимы работают
+Один и тот же снимок ML-запуска доступен в пяти режимах. Все режимы работают
 локально и только читают `data/registry.sqlite` и артефакты `data/`.
 
 | Режим | Запуск | Что показывает | Запись |
 |---|---|---|---|
 | Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
 | Streamlit | `streamlit run src/dashboard.py` | интерактивные страницы и фильтры | нет |
-| Автономный HTML | `python3 -m src.report --static-dashboard` | self-contained снимок без JS и сети | `data/reports/dashboard.html` |
+| Автономный HTML | `python3 -m src.report --static-dashboard` | self-contained снимок с inline Plotly, без сети | `data/reports/dashboard.html` |
+| CLI-дашборд | `python3 planner.py dashboard [--open]` | авто-выбор зарегистрированного `run_id` | `data/reports/dashboard.html` |
 | Markdown/HTML отчёт запуска | `python3 -m src.report --run-id <run_id>` | паспорт запуска, метрики, прогноз, аудит | `data/reports/<run_id>.md/.html` |
 
 Tkinter-дашборд собирает данные без `jinja2`; пакет нужен только для
@@ -433,11 +435,14 @@ python3 -m src.report --static-dashboard
 # по умолчанию latest-запуск реестра, запись в data/reports/dashboard.html
 ```
 
-HTML не содержит `<script>`, внешних ссылок и запросов: стили встроены, Plotly
-для этого режима не требуется. Покрытие и важность признаков показываются
-CSS-полосами, а ограничения, открытые вопросы, реестровые метрики и манифест
-входят в тот же снимок. Его можно передать коллеге вместе с пояснением,
-что снимок отражает состояние реестра на момент генерации.
+HTML не содержит внешних ссылок, CDN и сетевых запросов: стили и `plotly.js`
+встроены в один файл. Для генерации нужен Plotly; в снимок входят пять
+интерактивных графиков — факт и прогноз с интервалом, WAPE по фолдам, WAPE
+по худшим сегментам, топ признаков и покрытие интервалов. Покрытие и
+важность признаков дополнительно показываются CSS-полосами, а ограничения,
+открытые вопросы, реестровые метрики и манифест входят в тот же снимок.
+Его можно передать коллеге вместе с пояснением, что снимок отражает
+состояние реестра на момент генерации.
 
 ```mermaid
 flowchart LR
@@ -502,6 +507,7 @@ python3 planner.py ml-train --input data/cleaned_fact.parquet --seed 42 --as-of 
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,region
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
+python3 planner.py dashboard --run-id <run_id> --open
 ```
 
 `validate` всегда дополнительно проверяет наличие обязательных колонок.

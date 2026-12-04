@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+import webbrowser
+from pathlib import Path
 from typing import Any, Callable
 
-from storage import load_config
+from storage import load_config, resolve_writable
 from workflow import (
     Result,
     run_baseline,
+    run_dashboard,
     run_disaggregate,
     run_export,
     run_forecast,
@@ -107,6 +110,17 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_export.add_argument("--max-rows", type=int)
     ml_export.add_argument("--config", default="configs/model.yaml")
     ml_export.set_defaults(handler=handle_ml_export)
+
+    dashboard = commands.add_parser(
+        "dashboard", help="найти запуск и открыть ML-дашборд"
+    )
+    dashboard.add_argument("--run-id", help="явный зарегистрированный run_id")
+    dashboard.add_argument("--output-dir", help="каталог HTML-снимка")
+    dashboard.add_argument(
+        "--open", action="store_true", help="открыть HTML в браузере"
+    )
+    dashboard.add_argument("--config", default="configs/model.yaml")
+    dashboard.set_defaults(handler=handle_dashboard)
 
     export = commands.add_parser("export", help="экспортировать версию плана")
     export.add_argument("--format", default=defaults["export_format"])
@@ -269,6 +283,31 @@ def handle_ml_export(args: argparse.Namespace, config: dict[str, Any]) -> None:
             max_rows=args.max_rows,
         )
     )
+
+
+def handle_dashboard(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Находит запуск, строит HTML-дашборд и при необходимости открывает его."""
+    del config
+    result = run_dashboard(
+        config_path=args.config,
+        run_id=args.run_id,
+        output_dir=args.output_dir,
+    )
+    print_result(result)
+    if not args.open:
+        return
+    html = str(result.get("html") or "")
+    if not html:
+        raise ValueError("Дашборд не создан: пустой путь к HTML")
+    path = Path(html)
+    if not path.is_absolute():
+        path = resolve_writable(html)
+    try:
+        opened = webbrowser.open(path.resolve().as_uri())
+    except OSError as exc:
+        raise ValueError(f"Не удалось открыть браузер: {exc}") from exc
+    if not opened:
+        print(f"HTML сохранён: {path}")
 
 
 def handle_gui(args: argparse.Namespace, config: dict[str, Any]) -> None:

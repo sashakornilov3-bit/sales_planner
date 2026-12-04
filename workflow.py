@@ -16,6 +16,7 @@ from storage import (
     next_version_id,
     read_fact,
     read_json,
+    resolve_writable,
     save_version,
     write_excel,
     write_json_atomic,
@@ -427,6 +428,161 @@ def export_dashboard(
         selected=payload.get("selected"),
         acceptance_status=payload.get("acceptance_status"),
         runs=payload.get("runs"),
+    )
+
+
+def _has_forecast(run_id: str, paths: dict[str, Any]) -> bool:
+    """Проверяет наличие Parquet-прогноза выбранного запуска."""
+    forecasts = str(paths.get("forecasts", "data/forecasts"))
+    try:
+        return resolve_writable(
+            f"{forecasts}/{run_id}/forecast_6w.parquet"
+        ).is_file()
+    except ValueError:
+        return False
+
+
+def _dashboard_choice(
+    run_id: str,
+    source: str,
+    registered: bool,
+    paths: dict[str, Any],
+    warnings: list[str],
+) -> dict[str, Any]:
+    """Формирует описание выбранного запуска для дашборда."""
+    forecast = _has_forecast(run_id, paths)
+    items = list(warnings)
+    if not forecast:
+        items.append(
+            f"У запуска {run_id} нет forecast_6w.parquet: "
+            "вкладка «Прогноз» будет пустой"
+        )
+    return {
+        "run_id": run_id,
+        "source": source,
+        "registered": registered,
+        "forecast": forecast,
+        "warnings": items,
+    }
+
+
+def resolve_dashboard_run(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    """Выбирает зарегистрированный запуск для дашборда.
+
+    Явный ``run_id`` должен присутствовать в реестре. Без явного значения
+    приоритет такой: latest-модель из реестра с прогнозом, latest-запуск
+    реестра с прогнозом, latest-запуск реестра, latest-модель при пустом
+    реестре.
+
+    Args:
+        config_path: конфигурация модели.
+        run_id: необязательный явный идентификатор запуска.
+
+    Returns:
+        Словарь с ``run_id``, источником выбора, признаками регистрации
+        и наличия прогноза, а также предупреждениями.
+
+    Raises:
+        ValueError: запуск не найден или нет ни модели, ни реестра.
+    """
+    from src import dashboard_data
+
+    config = load_yaml_config(config_path, required=("paths",))
+    paths = config["paths"]
+    runs = dashboard_data.read_runs(paths)
+    if run_id:
+        selected = dashboard_data.resolve_run(runs, run_id)
+        return _dashboard_choice(selected, "explicit", True, paths, [])
+
+    registered = {
+        str(row.get("run_id"))
+        for row in runs
+        if row.get("run_id")
+    }
+    warnings: list[str] = []
+    latest_id: str | None = None
+    try:
+        latest = read_json(str(paths.get("latest_model", "data/models/latest.json")))
+    except ValueError:
+        latest = None
+    if isinstance(latest, dict) and latest.get("run_id"):
+        latest_id = str(latest["run_id"])
+
+    if latest_id:
+        if latest_id not in registered:
+            warnings.append(
+                f"Последняя модель {latest_id} не зарегистрирована в registry.sqlite"
+            )
+        elif _has_forecast(latest_id, paths):
+            return _dashboard_choice(
+                latest_id, "latest_model", True, paths, warnings
+            )
+        else:
+            warnings.append(
+                f"У последней модели {latest_id} нет прогноза; выбран другой запуск"
+            )
+
+    for row in runs:
+        candidate = str(row.get("run_id") or "")
+        if candidate and _has_forecast(candidate, paths):
+            return _dashboard_choice(
+                candidate, "registry", True, paths, warnings
+            )
+
+    if runs:
+        selected = str(runs[0].get("run_id"))
+        return _dashboard_choice(selected, "registry", True, paths, warnings)
+
+    if latest_id:
+        return _dashboard_choice(
+            latest_id, "latest_model_fallback", False, paths, warnings
+        )
+
+    raise ValueError(
+        "Нет зарегистрированных запусков и обученной модели: "
+        "выполните ml-train, затем register_run"
+    )
+
+
+def run_dashboard(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    output_dir: str | None = None,
+) -> Result:
+    """Находит запуск, генерирует HTML-дашборд и возвращает его идентификатор."""
+    resolved = resolve_dashboard_run(config_path, run_id)
+    selected = str(resolved["run_id"])
+    query_run_id = selected if resolved["registered"] else None
+    exported = export_dashboard(config_path, query_run_id, output_dir)
+    final_id = str(exported.get("selected") or selected)
+    html = str(exported.get("html") or "")
+    rows = [
+        {
+            "run_id": final_id,
+            "источник": resolved["source"],
+            "реестр": "да" if resolved["registered"] else "нет",
+            "прогноз": "да" if resolved["forecast"] else "нет",
+            "приёмка": exported.get("acceptance_status"),
+            "файл": html,
+        }
+    ]
+    return make_result(
+        "ML-дашборд",
+        rows,
+        resolved["warnings"] + exported.get("warnings", []),
+        [f"Файл: {html}"] if html else [],
+        run_id=final_id,
+        html=html,
+        output=html,
+        selected=final_id,
+        source=resolved["source"],
+        registered=resolved["registered"],
+        forecast=resolved["forecast"],
+        acceptance_status=exported.get("acceptance_status"),
+        runs=exported.get("runs"),
     )
 
 
