@@ -2,6 +2,9 @@ from __future__ import annotations
 
 """Тонкий Tkinter-интерфейс планировщика: вызывает только workflow."""
 
+import queue
+import sys
+import threading
 import traceback
 import webbrowser
 from datetime import date, datetime, timedelta
@@ -9,8 +12,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
+from ml.progress import ProgressCallback
 from src import dashboard_view
 from storage import ROOT, is_frozen, resolve_writable
 from workflow import (
@@ -69,19 +73,154 @@ MAIN_TABS = (
 )
 
 COLORS = {
-    "bg": "#f6f8fb",
+    "bg": "#f3f3f3",
     "card": "#ffffff",
-    "ink": "#17202a",
-    "muted": "#5b6b7b",
-    "line": "#d8e0e8",
-    "accent": "#1f5f8b",
-    "pass": "#17663a",
-    "fail": "#b42318",
-    "pending": "#9a6700",
+    "ink": "#1b1b1b",
+    "muted": "#605e5c",
+    "line": "#e1dfdd",
+    "accent": "#0067c0",
+    "accent_hover": "#0f6cbd",
+    "accent_pressed": "#005a9e",
+    "accent_soft": "#e5f1fb",
+    "hover": "#f5f5f5",
+    "log": "#fbfbfb",
+    "row_alt": "#f8f8f8",
+    "tooltip": "#fbfbfb",
+    "tooltip_border": "#b8b6b4",
+    "pass": "#107c10",
+    "fail": "#c42b1c",
+    "pending": "#9d5d00",
+}
+
+BODY_FONT_CANDIDATES = ("Segoe UI Variable Text", "Segoe UI", "Arial")
+DISPLAY_FONT_CANDIDATES = ("Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI")
+MONO_FONT_CANDIDATES = ("Cascadia Mono", "Consolas", "Courier New")
+
+DATE_INPUT_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y")
+
+TOOLTIP_DELAY_MS = 420
+
+FIELD_HINTS = {
+    "Файл факта": "Путь к CSV/TXT/XLSX с фактом отгрузок. Кнопка «Обзор» помогает выбрать файл.",
+    "Лист XLSX": "Имя или номер листа Excel. Пустое поле означает лист по умолчанию.",
+    "Недель истории": "Ожидаемая глубина истории для предупреждения в базовой линии. Не фильтрует данные.",
+    "Метрика": "Что прогнозировать: штуки или сумма без НДС. Держите одну метрику на весь цикл.",
+    "Метод сезонности": "Метод расчёта сезонных индексов. Доступные значения заданы в конфиге.",
+    "Период": "Гранулярность сезонности. Сейчас доступен недельный период.",
+    "Исключить промо": "Не учитывать промо-строки в базовой линии. В ML промо сохраняется как признак.",
+    "Горизонт": "Длина прогноза: 3w или 6w. Используется в «Прогноз» и «Полный цикл».",
+    "Уровень": "Уровень группировки прогноза, например sku,client или sku,client,address.",
+    "Версия": "Имя версии плана. Пусто — имя создастся автоматически; после прогноза заполняется.",
+    "Проверки": "Список проверок для «Валидация» через запятую, например hierarchy,sums.",
+    "Из горизонта": "Исходный горизонт для дезагрегации, обычно 6w.",
+    "В горизонт": "Целевой горизонт дезагрегации, обычно 3w.",
+    "Метод дезагрегации": "Как распределить план: proportional — по истории, uniform — равномерно.",
+    "Формат экспорта": "Формат файла экспорта. Сейчас поддерживается xlsx.",
+    "ML-файл": "Входной CSV/XLSX/Parquet для ML. Пусто — data.input из ML-конфига.",
+    "ML-метрика": "Целевая метрика ML: штуки, килограммы или сумма без НДС.",
+    "ML-горизонт": "Длина ML-прогноза и горизонт экспорта: 1w, 3w или 6w.",
+    "ML-уровень": "Уровень агрегации ML-прогноза, например sku,client,delivery_point.",
+    "ML-run ID": "ID запуска для оценки, прогноза, аудита, экспорта и дашборда. Пусто — latest-запуск.",
+    "ML-output": "Путь XLSX для ML-экспорта. Пусто — data/exports/ml_<run_id>.xlsx.",
+    "ML-срез (as-of)": "Единая дата среза для признаков, обучения и прогноза: ГГГГ-ММ-ДД или ДД.ММ.ГГГГ. Пусто — конфиг или последняя дата.",
+    "ML-seed": "Целое зерно воспроизводимости обучения, обычно 42.",
+    "ML-сегменты": "Сегменты для ML-оценки через запятую, например client,category,region.",
+    "ML-проверки": "Проверки утечек для ML-аудита через запятую, например point-in-time,group-overlap,post-hoc.",
+    "ML-конфиг": "YAML-конфиг модели: target, признаки, метрики и пути. По умолчанию configs/model.yaml.",
 }
 
 
-DATE_INPUT_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y")
+def choose_theme(available: Any, platform_name: str = sys.platform) -> str:
+    """Выбирает нативную тему Windows или безопасный кроссплатформенный fallback."""
+    names = {str(name).casefold(): str(name) for name in available}
+    if platform_name.startswith("win") and "vista" in names:
+        return names["vista"]
+    if "clam" in names:
+        return names["clam"]
+    return next(iter(names.values()), "default")
+
+
+def choose_font(families: Any, candidates: tuple[str, ...]) -> str:
+    """Возвращает первый доступный шрифт из списка предпочтений."""
+    available = {str(name).casefold(): str(name) for name in families}
+    for candidate in candidates:
+        if candidate.casefold() in available:
+            return available[candidate.casefold()]
+    return candidates[-1]
+
+
+def _bind_tooltip(widget: tk.Widget, text: str) -> None:
+    """Показывает краткую подсказку при наведении на виджет."""
+    state: dict[str, Any] = {"after": None, "window": None}
+
+    def close() -> None:
+        """Скрывает подсказку и отменяет отложенный показ."""
+        after_id = state["after"]
+        if after_id is not None:
+            try:
+                widget.after_cancel(after_id)
+            except tk.TclError:
+                pass
+            state["after"] = None
+        window = state["window"]
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+            state["window"] = None
+
+    def show() -> None:
+        """Создаёт окно подсказки рядом с курсором."""
+        state["after"] = None
+        if state["window"] is not None:
+            return
+        try:
+            if not widget.winfo_exists():
+                return
+            width = 360
+            x = widget.winfo_pointerx() + 12
+            y = widget.winfo_pointery() + 18
+            x = max(8, min(x, widget.winfo_screenwidth() - width - 16))
+            y = max(8, min(y, widget.winfo_screenheight() - 100))
+            window = tk.Toplevel(widget)
+            window.wm_overrideredirect(True)
+            window.wm_attributes("-topmost", True)
+            window.configure(background=COLORS["tooltip_border"])
+            holder = tk.Frame(window, background=COLORS["tooltip_border"])
+            holder.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
+            tk.Label(
+                holder,
+                text=text,
+                justify=tk.LEFT,
+                background=COLORS["tooltip"],
+                foreground=COLORS["ink"],
+                wraplength=width - 20,
+                padx=8,
+                pady=6,
+            ).pack(fill=tk.BOTH, expand=True)
+            window.wm_geometry(f"+{x}+{y}")
+            state["window"] = window
+        except tk.TclError:
+            state["window"] = None
+
+    def enter(_event: tk.Event | None = None) -> None:
+        """Планирует показ подсказки после короткой задержки."""
+        if state["after"] is None and state["window"] is None:
+            state["after"] = widget.after(TOOLTIP_DELAY_MS, show)
+
+    widget.bind("<Enter>", enter, add="+")
+    widget.bind("<Leave>", lambda _event: close(), add="+")
+    widget.bind("<ButtonPress>", lambda _event: close(), add="+")
+    widget.bind("<MouseWheel>", lambda _event: close(), add="+")
+    widget.bind("<Destroy>", lambda _event: close(), add="+")
+
+
+def _bind_tooltip_tree(widget: tk.Widget, text: str) -> None:
+    """Привязывает одну подсказку к виджету и всем его дочерним элементам."""
+    _bind_tooltip(widget, text)
+    for child in widget.winfo_children():
+        _bind_tooltip_tree(child, text)
 
 
 def parse_slice_text(text: Any) -> date | None:
@@ -608,6 +747,10 @@ class App(tk.Tk):
         self.minsize(920, 640)
         self.status_var = tk.StringVar(value="Готово")
         self.busy_var = tk.StringVar(value="")
+        self.progress_var = tk.DoubleVar(value=0.0)
+        self.progress_text_var = tk.StringVar(value="ML-прогресс: ожидание")
+        self._ml_queue: queue.Queue[tuple[str, Any]] | None = None
+        self._ml_poll_id: str | None = None
         self.dashboard_status_var = tk.StringVar(value="Дашборд не загружен")
         self.dashboard_window: tk.Toplevel | None = None
         self.dashboard_notebook: ttk.Notebook | None = None
@@ -618,65 +761,159 @@ class App(tk.Tk):
         self._build_widgets()
 
     def _apply_style(self) -> None:
-        """Настраивает единый светлый корпоративный стиль ttk."""
+        """Настраивает нативную тему Windows и аккуратную Fluent-палитру."""
         style = ttk.Style(self)
-        if "clam" in style.theme_names():
-            style.theme_use("clam")
-        font = ("Segoe UI", 10)
-        self.option_add("*Font", font)
+        theme = choose_theme(style.theme_names())
+        if theme in style.theme_names():
+            style.theme_use(theme)
+        families = tkfont.families(self)
+        body = choose_font(families, BODY_FONT_CANDIDATES)
+        display = choose_font(families, DISPLAY_FONT_CANDIDATES)
+        mono = choose_font(families, MONO_FONT_CANDIDATES)
+        self.font_family = body
+        self.display_font = display
+        self.mono_font = mono
+        for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont"):
+            try:
+                tkfont.nametofont(name).configure(family=body, size=10)
+            except tk.TclError:
+                continue
+        self.option_add("*Font", (body, 10))
+        self.option_add("*TCombobox*Listbox.font", (body, 10))
         self.configure(background=COLORS["bg"])
-        style.configure(
-            ".", font=font, background=COLORS["bg"], foreground=COLORS["ink"]
-        )
+        style.configure(".", font=(body, 10), foreground=COLORS["ink"])
+        style.configure("App.TFrame", background=COLORS["bg"])
+        style.configure("Header.TFrame", background=COLORS["bg"])
+        style.configure("Card.TFrame", background=COLORS["card"])
         style.configure("TFrame", background=COLORS["bg"])
         style.configure("TLabel", background=COLORS["bg"], foreground=COLORS["ink"])
-        style.configure("Muted.TLabel", foreground=COLORS["muted"])
         style.configure(
-            "Hint.TLabel", foreground=COLORS["muted"], font=("Segoe UI", 9)
-        )
-        style.configure(
-            "Title.TLabel", font=("Segoe UI", 18, "bold"), foreground=COLORS["accent"]
-        )
-        style.configure(
-            "Section.TLabel", font=("Segoe UI", 11, "bold"), foreground=COLORS["accent"]
-        )
-        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), padding=(12, 6))
-        style.configure("TButton", padding=(8, 5))
-        style.configure("TNotebook", background=COLORS["bg"], borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(14, 7), font=("Segoe UI", 10))
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", COLORS["card"])],
-            foreground=[("selected", COLORS["accent"])],
-        )
-        style.configure(
-            "TLabelframe",
+            "Field.TLabel",
             background=COLORS["card"],
-            bordercolor=COLORS["line"],
-            relief="solid",
-            borderwidth=1,
+            foreground=COLORS["ink"],
+            padding=(0, 2),
         )
         style.configure(
-            "TLabelframe.Label",
-            background=COLORS["card"],
-            foreground=COLORS["accent"],
-            font=("Segoe UI", 10, "bold"),
+            "Muted.TLabel", background=COLORS["bg"], foreground=COLORS["muted"]
         )
         style.configure(
-            "Treeview",
-            rowheight=26,
+            "Hint.TLabel",
             background=COLORS["card"],
-            fieldbackground=COLORS["card"],
+            foreground=COLORS["muted"],
+            font=(body, 9),
+        )
+        style.configure(
+            "HeaderHint.TLabel",
+            background=COLORS["bg"],
+            foreground=COLORS["muted"],
+            font=(body, 9),
+        )
+        style.configure(
+            "Status.TLabel",
+            background=COLORS["bg"],
+            foreground=COLORS["muted"],
+            font=(body, 9),
+            padding=(2, 4),
+        )
+        style.configure(
+            "Title.TLabel",
+            background=COLORS["bg"],
+            font=(display, 20, "bold"),
             foreground=COLORS["ink"],
         )
         style.configure(
-            "Treeview.Heading", font=("Segoe UI", 9, "bold"), background="#eef3f8"
+            "Section.TLabel",
+            background=COLORS["bg"],
+            font=(display, 11, "bold"),
+            foreground=COLORS["ink"],
+        )
+        style.configure("TButton", padding=(10, 5), font=(body, 10))
+        style.configure(
+            "Accent.TButton",
+            background=COLORS["accent"],
+            foreground="#ffffff",
+            font=(body, 10, "bold"),
+            padding=(14, 6),
+        )
+        style.map(
+            "Accent.TButton",
+            background=[
+                ("active", COLORS["accent_hover"]),
+                ("pressed", COLORS["accent_pressed"]),
+                ("disabled", COLORS["line"]),
+            ],
+            foreground=[("disabled", COLORS["muted"])],
+        )
+        style.configure("Toolbar.TButton", padding=(8, 4), font=(body, 9))
+        style.configure(
+            "Fluent.Horizontal.TProgressbar",
+            troughcolor=COLORS["line"],
+            background=COLORS["accent"],
+            borderwidth=0,
+            thickness=8,
+        )
+        style.configure("TEntry", padding=(6, 4))
+        style.configure("TCombobox", padding=(6, 4))
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", COLORS["card"])],
+            selectbackground=[("readonly", COLORS["card"])],
+            selectforeground=[("readonly", COLORS["ink"])],
+        )
+        style.configure(
+            "TCheckbutton",
+            background=COLORS["card"],
+            foreground=COLORS["ink"],
+            font=(body, 10),
+            padding=(0, 4),
+        )
+        style.configure(
+            "TNotebook", background=COLORS["bg"], borderwidth=0, tabmargins=(0, 0, 0, 0)
+        )
+        style.configure("TNotebook.Tab", padding=(16, 8), font=(body, 10))
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", COLORS["card"]), ("active", COLORS["hover"])],
+            foreground=[("selected", COLORS["accent"]), ("active", COLORS["ink"])],
+        )
+        for name in ("TLabelframe", "Card.TLabelframe"):
+            style.configure(
+                name,
+                background=COLORS["card"],
+                bordercolor=COLORS["line"],
+                relief="solid",
+                borderwidth=1,
+            )
+        for name in ("TLabelframe.Label", "Card.TLabelframe.Label"):
+            style.configure(
+                name,
+                background=COLORS["card"],
+                foreground=COLORS["ink"],
+                font=(display, 10, "bold"),
+            )
+        style.configure("TSeparator", background=COLORS["line"])
+        style.configure(
+            "Treeview",
+            rowheight=28,
+            background=COLORS["card"],
+            fieldbackground=COLORS["card"],
+            foreground=COLORS["ink"],
+            borderwidth=0,
         )
         style.map(
             "Treeview",
-            background=[("selected", "#dceaf5")],
+            background=[("selected", COLORS["accent_soft"])],
             foreground=[("selected", COLORS["ink"])],
         )
+        style.configure(
+            "Treeview.Heading",
+            font=(body, 9, "bold"),
+            background=COLORS["bg"],
+            foreground=COLORS["muted"],
+            padding=(8, 6),
+            relief="flat",
+        )
+        style.map("Treeview.Heading", background=[("active", COLORS["hover"])])
 
     def _add_field(
         self,
@@ -687,17 +924,22 @@ class App(tk.Tk):
         column: int,
     ) -> None:
         """Размещает подпись и поле в сетке параметров."""
-        ttk.Label(parent, text=label).grid(
-            row=row, column=column * 2, sticky=tk.W, padx=(0, 6)
+        label_widget = ttk.Label(parent, text=label, style="Field.TLabel")
+        label_widget.grid(
+            row=row, column=column * 2, sticky=tk.W, padx=(0, 8), pady=(2, 0)
         )
         widget.grid(
-            row=row, column=column * 2 + 1, sticky=tk.EW, padx=(0, 12), pady=2
+            row=row, column=column * 2 + 1, sticky=tk.EW, padx=(0, 14), pady=(2, 4)
         )
         parent.columnconfigure(column * 2 + 1, weight=1)
+        hint = FIELD_HINTS.get(label)
+        if hint:
+            _bind_tooltip(label_widget, hint)
+            _bind_tooltip_tree(widget, hint)
 
     def _date_spinbox(self, parent: ttk.Frame) -> ttk.Frame:
         """Создаёт поле даты с кнопками и прокруткой на один день."""
-        frame = ttk.Frame(parent)
+        frame = ttk.Frame(parent, style="Card.TFrame")
         entry = ttk.Entry(frame, textvariable=self.ml_as_of_var, width=14)
         entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
@@ -719,8 +961,20 @@ class App(tk.Tk):
             shift(days)
             return "break"
 
-        up = ttk.Button(frame, text="▲", width=2, command=lambda: shift(1))
-        down = ttk.Button(frame, text="▼", width=2, command=lambda: shift(-1))
+        up = ttk.Button(
+            frame,
+            text="▲",
+            width=2,
+            style="Toolbar.TButton",
+            command=lambda: shift(1),
+        )
+        down = ttk.Button(
+            frame,
+            text="▼",
+            width=2,
+            style="Toolbar.TButton",
+            command=lambda: shift(-1),
+        )
         up.pack(side=tk.RIGHT)
         down.pack(side=tk.RIGHT)
         for widget in (frame, entry, up, down):
@@ -733,8 +987,10 @@ class App(tk.Tk):
 
     def _section(self, parent: ttk.Frame, title: str) -> ttk.LabelFrame:
         """Создаёт карточку этапа с одинаковыми колонками."""
-        frame = ttk.LabelFrame(parent, text=title, padding=10)
-        frame.pack(fill=tk.BOTH, expand=True, pady=(0, 8))
+        frame = ttk.LabelFrame(
+            parent, text=title, padding=(12, 10, 12, 12), style="Card.TLabelframe"
+        )
+        frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
         for column in (1, 3, 5):
             frame.columnconfigure(column, weight=1)
         return frame
@@ -783,20 +1039,22 @@ class App(tk.Tk):
 
     def _build_widgets(self) -> None:
         """Собирает этапы работы, журнал и строку статуса."""
-        main = ttk.Frame(self, padding=12)
+        main = ttk.Frame(self, padding=(16, 14, 16, 12), style="App.TFrame")
         main.pack(fill=tk.BOTH, expand=True)
-        header = ttk.Frame(main)
+        header = ttk.Frame(main, style="Header.TFrame")
         header.pack(fill=tk.X)
+        title_block = ttk.Frame(header, style="Header.TFrame")
+        title_block.pack(side=tk.LEFT)
         ttk.Label(
-            header,
+            title_block,
             text=self.settings["gui"]["title"],
             style="Title.TLabel",
-        ).pack(side=tk.LEFT)
+        ).pack(anchor=tk.W)
         ttk.Label(
-            header,
+            title_block,
             text="Данные → прогноз → план → ML",
             style="Muted.TLabel",
-        ).pack(side=tk.LEFT, padx=(14, 0), pady=(6, 0))
+        ).pack(anchor=tk.W, pady=(1, 0))
         self.full_cycle_button = ttk.Button(
             header,
             text="Полный цикл",
@@ -806,8 +1064,9 @@ class App(tk.Tk):
         self.full_cycle_button.pack(side=tk.RIGHT)
         self._buttons.append(self.full_cycle_button)
         ttk.Label(
-            header, textvariable=self.busy_var, style="Hint.TLabel"
+            header, textvariable=self.busy_var, style="HeaderHint.TLabel"
         ).pack(side=tk.RIGHT, padx=(0, 12))
+        ttk.Separator(main, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(10, 0))
 
         defaults = self.settings["defaults"]
         self.input_var = tk.StringVar(value=self.settings["paths"]["input"])
@@ -881,7 +1140,7 @@ class App(tk.Tk):
 
     def _build_data_tab(self) -> None:
         """Создаёт вкладку источника данных и базовых расчётов."""
-        tab = ttk.Frame(self.main_notebook, padding=12)
+        tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[0])
         card = self._section(tab, "Источник и подготовка")
         self._add_field(
@@ -955,15 +1214,17 @@ class App(tk.Tk):
             2,
             1,
         )
-        ttk.Checkbutton(
+        promo = ttk.Checkbutton(
             card, text="Исключить промо", variable=self.exclude_promo_var
-        ).grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(4, 0))
+        )
+        promo.grid(row=3, column=0, columnspan=3, sticky=tk.W, pady=(4, 0))
+        _bind_tooltip(promo, FIELD_HINTS["Исключить промо"])
         self._hint(
             card,
             "CSV, TXT или XLSX. Для XLSX можно указать лист; пустое поле — лист по умолчанию.",
             4,
         )
-        actions = ttk.Frame(card)
+        actions = ttk.Frame(card, style="Card.TFrame")
         actions.grid(row=5, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
         self._action_button(
             actions, "Ингест", lambda: self._run_command("ingest")
@@ -977,7 +1238,7 @@ class App(tk.Tk):
 
     def _build_forecast_tab(self) -> None:
         """Создаёт вкладку прогноза и проверки результата."""
-        tab = ttk.Frame(self.main_notebook, padding=12)
+        tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[1])
         card = self._section(tab, "Прогноз и проверка")
         self._add_field(
@@ -1021,7 +1282,7 @@ class App(tk.Tk):
             "Версия заполняется после прогноза. Проверки перечисляются через запятую.",
             2,
         )
-        actions = ttk.Frame(card)
+        actions = ttk.Frame(card, style="Card.TFrame")
         actions.grid(row=3, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
         self._action_button(
             actions,
@@ -1035,7 +1296,7 @@ class App(tk.Tk):
 
     def _build_plan_tab(self) -> None:
         """Создаёт вкладку дезагрегации и экспорта плана."""
-        tab = ttk.Frame(self.main_notebook, padding=12)
+        tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[2])
         card = self._section(tab, "План и выгрузка")
         self._add_field(
@@ -1108,7 +1369,7 @@ class App(tk.Tk):
             "Версия для экспорта берётся из вкладки «Прогноз».",
             2,
         )
-        actions = ttk.Frame(card)
+        actions = ttk.Frame(card, style="Card.TFrame")
         actions.grid(row=3, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
         self._action_button(
             actions, "Дезагрегация", lambda: self._run_command("disaggregate")
@@ -1117,7 +1378,7 @@ class App(tk.Tk):
 
     def _build_ml_tab(self) -> None:
         """Создаёт вкладку ML-параметров и действий."""
-        tab = ttk.Frame(self.main_notebook, padding=12)
+        tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[3])
         card = self._section(tab, "ML-параметры")
         fields = (
@@ -1164,8 +1425,23 @@ class App(tk.Tk):
             "для обучения и прогноза пустое поле берёт значение из конфига.",
             4,
         )
-        actions = ttk.Frame(card)
-        actions.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
+        progress_row = ttk.Frame(card, style="Card.TFrame")
+        progress_row.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        ttk.Label(
+            progress_row,
+            textvariable=self.progress_text_var,
+            style="Hint.TLabel",
+        ).pack(side=tk.LEFT)
+        self.ml_progress = ttk.Progressbar(
+            progress_row,
+            variable=self.progress_var,
+            maximum=100,
+            mode="determinate",
+            style="Fluent.Horizontal.TProgressbar",
+        )
+        self.ml_progress.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(12, 0))
+        actions = ttk.Frame(card, style="Card.TFrame")
+        actions.grid(row=6, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
         items: list[tuple[str, Callable[[], Any], bool]] = [
             ("Обзор ML", self._browse_ml_input, False)
         ]
@@ -1194,19 +1470,26 @@ class App(tk.Tk):
 
     def _build_log_panel(self, parent: ttk.Panedwindow) -> None:
         """Создаёт нижнюю панель журнала и строку статуса."""
-        frame = ttk.Frame(parent, padding=(0, 8, 0, 0))
+        frame = ttk.Frame(parent, padding=(0, 10, 0, 0), style="App.TFrame")
         parent.add(frame, weight=2)
-        header = ttk.Frame(frame)
+        header = ttk.Frame(frame, style="App.TFrame")
         header.pack(fill=tk.X)
         ttk.Label(header, text="Журнал", style="Section.TLabel").pack(side=tk.LEFT)
-        ttk.Button(header, text="Очистить", command=self._clear_log).pack(
-            side=tk.RIGHT, padx=(6, 0)
-        )
-        ttk.Button(header, text="Копировать", command=self._copy_log).pack(
-            side=tk.RIGHT
-        )
+        ttk.Button(
+            header,
+            text="Очистить",
+            style="Toolbar.TButton",
+            command=self._clear_log,
+        ).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(
+            header,
+            text="Копировать",
+            style="Toolbar.TButton",
+            command=self._copy_log,
+        ).pack(side=tk.RIGHT)
+        ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(6, 0))
         holder = ttk.Frame(frame)
-        holder.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        holder.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(0, weight=1)
         self.log = tk.Text(
@@ -1214,12 +1497,21 @@ class App(tk.Tk):
             wrap=tk.NONE,
             height=9,
             undo=False,
-            padx=8,
-            pady=6,
-            background=COLORS["card"],
+            padx=10,
+            pady=8,
+            font=(self.mono_font, 9),
+            background=COLORS["log"],
             foreground=COLORS["ink"],
-            relief=tk.SOLID,
-            borderwidth=1,
+            insertbackground=COLORS["accent"],
+            selectbackground=COLORS["accent_soft"],
+            selectforeground=COLORS["ink"],
+            relief=tk.FLAT,
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["line"],
+            highlightcolor=COLORS["accent"],
+            spacing1=1,
+            spacing3=2,
         )
         vertical = ttk.Scrollbar(holder, orient=tk.VERTICAL, command=self.log.yview)
         horizontal = ttk.Scrollbar(
@@ -1230,17 +1522,18 @@ class App(tk.Tk):
         vertical.grid(row=0, column=1, sticky=tk.NS)
         horizontal.grid(row=1, column=0, sticky=tk.EW)
         self.log.tag_configure(
-            "title", foreground=COLORS["accent"], font=("Segoe UI", 10, "bold")
+            "title", foreground=COLORS["accent"], font=(self.mono_font, 9, "bold")
         )
         self.log.tag_configure("success", foreground=COLORS["pass"])
         self.log.tag_configure("warning", foreground=COLORS["pending"])
         self.log.tag_configure("error", foreground=COLORS["fail"])
+        ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(8, 0))
         ttk.Label(
             frame,
             textvariable=self.status_var,
-            style="Muted.TLabel",
+            style="Status.TLabel",
             anchor=tk.W,
-        ).pack(fill=tk.X, pady=(4, 0))
+        ).pack(fill=tk.X)
 
     def _browse_input(self) -> None:
         """Выбирает файл факта; в сборке оставляет абсолютный путь пользователя."""
@@ -1388,6 +1681,109 @@ class App(tk.Tk):
         if busy:
             self.update_idletasks()
 
+    def _set_progress(self, percent: Any, message: str) -> None:
+        """Обновляет прогресс ML-операции в главном потоке Tkinter."""
+        variable = self.__dict__.get("progress_var")
+        if variable is not None:
+            try:
+                variable.set(max(0.0, min(100.0, float(percent))))
+            except (TypeError, ValueError, tk.TclError):
+                pass
+        text = self.__dict__.get("progress_text_var")
+        if text is not None:
+            try:
+                text.set(str(message))
+            except tk.TclError:
+                pass
+
+    def _queue_progress(self, percent: int, message: str) -> None:
+        """Передаёт событие прогресса из рабочего потока в очередь GUI."""
+        events = self.__dict__.get("_ml_queue")
+        if events is not None:
+            events.put(("progress", (percent, message)))
+
+    def _start_ml_job(
+        self,
+        name: str,
+        title: str,
+        action: Callable[[ProgressCallback], Any],
+    ) -> None:
+        """Запускает ML-операцию в фоновом потоке и следит за очередью событий."""
+        if self.__dict__.get("_ml_queue") is not None:
+            return
+        events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._ml_queue = events
+        self.status_var.set("Выполняется...")
+        self._set_progress(0, f"{title}: запуск")
+        self._set_busy(True)
+
+        def worker() -> None:
+            """Выполняет workflow-функцию вне главного потока Tkinter."""
+            try:
+                result = action(self._queue_progress)
+            except Exception as exc:
+                events.put(("error", exc))
+            else:
+                events.put(("done", result))
+
+        threading.Thread(target=worker, name=f"ml-{name}", daemon=True).start()
+        self._poll_ml_job(name, title)
+
+    def _poll_ml_job(self, name: str, title: str) -> None:
+        """Обрабатывает накопленные события ML-задачи в главном потоке."""
+        events = self.__dict__.get("_ml_queue")
+        if events is None:
+            return
+        try:
+            while True:
+                kind, payload = events.get_nowait()
+                if kind == "progress":
+                    percent, message = payload
+                    self._set_progress(percent, str(message))
+                elif kind == "done":
+                    self._finish_ml_job(name, title, payload)
+                    return
+                elif kind == "error":
+                    self._fail_ml_job(payload)
+                    return
+        except queue.Empty:
+            pass
+        try:
+            self._ml_poll_id = self.after(
+                80, lambda: self._poll_ml_job(name, title)
+            )
+        except tk.TclError:
+            pass
+
+    def _finish_ml_job(self, name: str, title: str, result: Any) -> None:
+        """Показывает результат ML-операции и снимает busy-состояние."""
+        self._set_progress(100, f"{title}: готово")
+        items = result if isinstance(result, list) else [result]
+        for item in items:
+            self._append_log(format_result(item) + "\n")
+        if name == "ml-train" and isinstance(result, dict) and result.get("run_id"):
+            self.ml_run_id_var.set(str(result["run_id"]))
+        self.status_var.set("Готово")
+        self._end_ml_job()
+
+    def _fail_ml_job(self, exc: Exception) -> None:
+        """Показывает ошибку фоновой ML-операции и снимает busy-состояние."""
+        self._set_progress(0, "ML-прогресс: ошибка")
+        self._log_error(exc)
+        self._end_ml_job()
+
+    def _end_ml_job(self) -> None:
+        """Очищает состояние фоновой ML-задачи и разблокирует кнопки."""
+        poll_id = self.__dict__.get("_ml_poll_id")
+        if poll_id is not None:
+            try:
+                self.after_cancel(poll_id)
+            except tk.TclError:
+                pass
+        self._ml_queue = None
+        self._ml_poll_id = None
+        self._set_busy(False)
+
     def _run(self, action: Callable[[], Any]) -> None:
         """Выполняет действие, показывая результат или понятную ошибку."""
         self.status_var.set("Выполняется...")
@@ -1437,16 +1833,23 @@ class App(tk.Tk):
         self._run(action)
 
     def _run_ml_command(self, name: str) -> None:
-        """Запускает отдельную ML-команду и обновляет run_id после обучения."""
-        def action() -> Any:
-            """Собирает ML-параметры и вызывает выбранную команду."""
+        """Запускает ML-команду в фоне и обновляет run_id после обучения."""
+        try:
             params = self._collect_ml_params()
+        except (ValueError, OSError, KeyError) as exc:
+            self._log_error(exc)
+            return
+        title = dict(ML_COMMANDS).get(name, name)
+
+        def action(progress: ProgressCallback) -> Any:
+            """Вызывает выбранную workflow-команду с callback прогресса."""
             actions = {
                 "ml-features": lambda: run_ml_features(
                     params["config_path"],
                     params["input_path"],
                     params["as_of"],
                     params["metric"],
+                    progress=progress,
                 ),
                 "ml-train": lambda: run_ml_train(
                     params["config_path"],
@@ -1454,11 +1857,13 @@ class App(tk.Tk):
                     params["input_path"],
                     params["metric"],
                     params["as_of"],
+                    progress=progress,
                 ),
                 "ml-evaluate": lambda: run_ml_evaluate(
                     params["config_path"],
                     params["run_id"],
                     params["segments"],
+                    progress=progress,
                 ),
                 "ml-predict": lambda: run_ml_predict(
                     params["config_path"],
@@ -1467,25 +1872,25 @@ class App(tk.Tk):
                     params["level"],
                     params["input_path"],
                     params["as_of"],
+                    progress=progress,
                 ),
                 "ml-audit": lambda: run_ml_audit(
                     params["config_path"],
                     params["run_id"],
                     params["checks"],
+                    progress=progress,
                 ),
                 "ml-export": lambda: run_ml_export(
                     params["config_path"],
                     params["run_id"],
                     params["output"],
                     params["horizon"],
+                    progress=progress,
                 ),
             }
-            result = actions[name]()
-            if name == "ml-train" and result.get("run_id"):
-                self.ml_run_id_var.set(str(result["run_id"]))
-            return result
+            return actions[name]()
 
-        self._run(action)
+        self._start_ml_job(name, title, action)
 
     def _config_path(self) -> str:
         """Возвращает путь ML-конфига из поля или значение по умолчанию."""
@@ -1504,6 +1909,7 @@ class App(tk.Tk):
             self._refresh_dashboard()
             return
         window = tk.Toplevel(self)
+        window.configure(background=COLORS["bg"])
         self.dashboard_window = window
         window.title("ML-дашборд")
         geometry = str(
@@ -1512,22 +1918,35 @@ class App(tk.Tk):
         window.geometry(geometry)
         window.minsize(900, 600)
         window.protocol("WM_DELETE_WINDOW", self._close_dashboard)
-        toolbar = ttk.Frame(window, padding=(10, 8))
+        toolbar = ttk.Frame(window, padding=(14, 10), style="App.TFrame")
         toolbar.pack(fill=tk.X)
-        ttk.Button(toolbar, text="Обновить", command=self._refresh_dashboard).pack(
-            side=tk.LEFT
-        )
         ttk.Button(
-            toolbar, text="Сгенерировать HTML", command=self._export_dashboard
+            toolbar,
+            text="Обновить",
+            style="Accent.TButton",
+            command=self._refresh_dashboard,
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            toolbar,
+            text="Сгенерировать HTML",
+            style="Toolbar.TButton",
+            command=self._export_dashboard,
         ).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(
-            toolbar, text="Открыть HTML", command=self._open_dashboard_html
+            toolbar,
+            text="Открыть HTML",
+            style="Toolbar.TButton",
+            command=self._open_dashboard_html,
         ).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Label(
-            toolbar, textvariable=self.dashboard_status_var, anchor=tk.E
+            toolbar,
+            textvariable=self.dashboard_status_var,
+            style="Muted.TLabel",
+            anchor=tk.E,
         ).pack(side=tk.RIGHT)
+        ttk.Separator(window, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=14)
         notebook = ttk.Notebook(window)
-        notebook.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
+        notebook.pack(fill=tk.BOTH, expand=True, padx=14, pady=(8, 12))
         self.dashboard_notebook = notebook
         self.dashboard_status_var.set("Загрузка...")
         window.update_idletasks()
@@ -1585,7 +2004,9 @@ class App(tk.Tk):
         for tab in self.dashboard_notebook.tabs():
             self.dashboard_notebook.forget(tab)
         for section in dashboard_sections(context):
-            frame = ttk.Frame(self.dashboard_notebook, padding=8)
+            frame = ttk.Frame(
+                self.dashboard_notebook, padding=10, style="App.TFrame"
+            )
             self.dashboard_notebook.add(frame, text=str(section["title"]))
             self._render_dashboard_sections(frame, section.get("sections") or [])
 
@@ -1593,9 +2014,14 @@ class App(tk.Tk):
         self, parent: ttk.Frame, sections: list[dict[str, Any]]
     ) -> None:
         """Размещает прокручиваемые таблицы разделов на вкладке."""
-        canvas = tk.Canvas(parent, highlightthickness=0, borderwidth=0)
+        canvas = tk.Canvas(
+            parent,
+            background=COLORS["bg"],
+            highlightthickness=0,
+            borderwidth=0,
+        )
         scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=canvas.yview)
-        inner = ttk.Frame(canvas)
+        inner = ttk.Frame(canvas, style="App.TFrame")
         window = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind(
             "<Configure>",
@@ -1611,16 +2037,22 @@ class App(tk.Tk):
         inner.columnconfigure(0, weight=1)
         for index, section in enumerate(sections):
             block = ttk.LabelFrame(
-                inner, text=str(section.get("title") or "Раздел"), padding=8
+                inner,
+                text=str(section.get("title") or "Раздел"),
+                padding=(12, 10, 12, 12),
+                style="Card.TLabelframe",
             )
-            block.grid(row=index, column=0, sticky=tk.EW, padx=4, pady=(0, 8))
+            block.grid(row=index, column=0, sticky=tk.EW, padx=2, pady=(0, 10))
             block.columnconfigure(0, weight=1)
             row_index = 0
             caption = str(section.get("caption") or "")
             if caption:
-                ttk.Label(block, text=caption, wraplength=1060).grid(
-                    row=row_index, column=0, sticky=tk.W, pady=(0, 4)
-                )
+                ttk.Label(
+                    block,
+                    text=caption,
+                    style="Hint.TLabel",
+                    wraplength=1060,
+                ).grid(row=row_index, column=0, sticky=tk.W, pady=(0, 6))
                 row_index += 1
             self._render_dashboard_table(
                 block, section.get("rows") or [], row_index
@@ -1641,11 +2073,14 @@ class App(tk.Tk):
         if not rows:
             return
         block = ttk.LabelFrame(
-            parent, text=str(chart.get("title") or "График"), padding=8
+            parent,
+            text=str(chart.get("title") or "График"),
+            padding=(12, 10, 12, 12),
+            style="Card.TLabelframe",
         )
-        block.grid(row=row, column=0, sticky=tk.EW, pady=(0, 8))
+        block.grid(row=row, column=0, sticky=tk.EW, pady=(0, 10))
         block.columnconfigure(0, weight=1)
-        height = min(340, max(90, len(rows) * 26 + 24))
+        height = min(340, max(96, len(rows) * 28 + 28))
         canvas = tk.Canvas(
             block,
             height=height,
@@ -1672,7 +2107,7 @@ class App(tk.Tk):
         label_width = min(200, max(110, total_width // 4))
         value_width = 86
         bar_width = max(40, total_width - label_width - value_width - 24)
-        row_height = 26
+        row_height = 28
         tone_colors = {
             "pass": COLORS["pass"],
             "fail": COLORS["fail"],
@@ -1681,18 +2116,26 @@ class App(tk.Tk):
             "unknown": COLORS["muted"],
         }
         for index, item in enumerate(rows):
-            y = 14 + index * row_height
+            y = 16 + index * row_height
             canvas.create_text(
                 8,
                 y,
                 anchor="w",
                 text=str(item.get("label") or "—"),
                 fill=COLORS["ink"],
-                font=("Segoe UI", 9),
+                font=(self.font_family, 9),
             )
             share = max(0.0, min(100.0, float(item.get("width") or 0)))
             x0 = 8 + label_width
             x1 = x0 + bar_width * share / 100
+            canvas.create_rectangle(
+                x0,
+                y - 8,
+                x0 + bar_width,
+                y + 8,
+                fill=COLORS["hover"],
+                outline="",
+            )
             color = tone_colors.get(str(item.get("tone") or ""), COLORS["accent"])
             canvas.create_rectangle(x0, y - 8, x1, y + 8, fill=color, outline="")
             canvas.create_text(
@@ -1701,17 +2144,17 @@ class App(tk.Tk):
                 anchor="w",
                 text=str(item.get("value") or "—"),
                 fill=COLORS["muted"],
-                font=("Segoe UI", 9),
+                font=(self.font_family, 9),
             )
         target = chart.get("target")
         if target is not None:
             x = 8 + label_width + bar_width * float(target) / 100
             canvas.create_line(
                 x,
-                4,
+                8,
                 x,
-                14 + len(rows) * row_height - 8,
-                fill=COLORS["fail"],
+                16 + len(rows) * row_height - 12,
+                fill=COLORS["muted"],
                 dash=(4, 2),
             )
 
@@ -1720,22 +2163,23 @@ class App(tk.Tk):
     ) -> None:
         """Показывает таблицу с поиском, сортировкой и прокруткой."""
         if not rows:
-            ttk.Label(parent, text="Нет данных").grid(
+            ttk.Label(parent, text="Нет данных", style="Hint.TLabel").grid(
                 row=row, column=0, sticky=tk.W
             )
             return
         columns = list(rows[0].keys())
-        holder = ttk.Frame(parent)
+        holder = ttk.Frame(parent, style="Card.TFrame")
         holder.grid(row=row, column=0, sticky=tk.NSEW)
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(1, weight=1)
-        search = ttk.Frame(holder)
-        search.grid(row=0, column=0, sticky=tk.EW, pady=(0, 4))
+        search = ttk.Frame(holder, style="Card.TFrame")
+        search.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
         ttk.Label(search, text="Поиск:", style="Hint.TLabel").pack(side=tk.LEFT)
         query_var = tk.StringVar()
         entry = ttk.Entry(search, textvariable=query_var, width=28)
-        entry.pack(side=tk.LEFT, padx=(4, 0), fill=tk.X, expand=True)
-        table_holder = ttk.Frame(holder)
+        entry.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True)
+        _bind_tooltip(entry, "Фильтр строк по любому столбцу таблицы.")
+        table_holder = ttk.Frame(holder, style="Card.TFrame")
         table_holder.grid(row=1, column=0, sticky=tk.NSEW)
         table_holder.columnconfigure(0, weight=1)
         table_holder.rowconfigure(0, weight=1)
@@ -1754,6 +2198,8 @@ class App(tk.Tk):
         vertical.grid(row=0, column=1, sticky=tk.NS)
         horizontal.grid(row=1, column=0, sticky=tk.EW)
         state: dict[str, Any] = {"sort": None, "reverse": False}
+        tree.tag_configure("odd", background=COLORS["row_alt"])
+        tree.tag_configure("even", background=COLORS["card"])
 
         def refresh() -> None:
             """Перестраивает видимые строки по поиску и выбранной сортировке."""
@@ -1763,11 +2209,12 @@ class App(tk.Tk):
                     visible, str(state["sort"]), reverse=bool(state["reverse"])
                 )
             tree.delete(*tree.get_children())
-            for item in visible:
+            for index, item in enumerate(visible):
                 tree.insert(
                     "",
                     tk.END,
                     values=[_display(item.get(column)) for column in columns],
+                    tags=("odd",) if index % 2 else ("even",),
                 )
 
         def sort_by(column: str) -> None:

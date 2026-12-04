@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Callable
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
@@ -269,6 +269,39 @@ class WorkflowTests(unittest.TestCase):
                 {"проверка": "target", "статус": "ok"},
             ],
         )
+
+    def test_ml_progress_is_forwarded_to_domain_functions(self) -> None:
+        """Callback прогресса доходит до всех шести ML-команд."""
+        callback = Mock()
+        payload = {
+            "title": "ML",
+            "rows": [],
+            "warnings": [],
+            "notes": [],
+            "run_id": "abc123",
+            "output": "data/exports/ml_abc123.xlsx",
+            "metadata": {"run_id": "abc123", "output": "data/features/features.parquet"},
+            "checks": {},
+            "status": "ok",
+        }
+        with patch("src.features.run_features", return_value=payload) as run:
+            run_ml_features(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with patch("ml.train.train_run", return_value=payload) as run:
+            run_ml_train(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with patch("ml.evaluate.evaluate_run", return_value=payload) as run:
+            run_ml_evaluate(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with patch("ml.predict.predict_run", return_value=payload) as run:
+            run_ml_predict(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with patch("ml.leakage_audit.audit_run", return_value=payload) as run:
+            run_ml_audit(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with patch("ml.export.export_run", return_value=payload) as run:
+            run_ml_export(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
 
     def test_run_ml_export_returns_output_path(self) -> None:
         """ML-экспорт прокидывает параметры и путь XLSX в результат."""

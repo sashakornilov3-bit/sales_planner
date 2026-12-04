@@ -10,6 +10,7 @@ import pandas as pd
 
 from ml.features import DATE, ENTITY_KEYS, TARGET
 from ml.splits import assert_no_entity_date_overlap, select_fold
+from ml.progress import ProgressCallback, report_progress
 from storage import (
     load_yaml_config,
     read_json,
@@ -155,8 +156,10 @@ def audit_run(
     run_id: str | None = None,
     checks: str | list[str] | None = None,
     config_path: str = "configs/model.yaml",
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Выполняет аудит обученного run и сохраняет JSON-отчёт."""
+    report_progress(progress, 0, "ML-аудит: подготовка")
     config = load_yaml_config(config_path, required=("paths", "validation"))
     paths = config["paths"]
     selected = _resolve_run_id(run_id, paths)
@@ -173,28 +176,47 @@ def audit_run(
     results: dict[str, Any] = {}
     critical: list[str] = []
     warnings: list[str] = []
+    report_progress(progress, 10, "ML-аудит: проверки утечек")
+    check_total = max(1, len(requested))
+    check_index = 0
     if "point-in-time" in requested:
+        check_index += 1
+        report_progress(progress, 10 + 75 * (check_index - 1) / check_total, "ML-аудит: point-in-time")
         results["point-in-time"] = _point_in_time(registry, columns)
         if results["point-in-time"]["future_source_lag"]:
             critical.append("признаки с отрицательным лагом")
         if results["point-in-time"]["post_hoc"]:
             warnings.append("включены post-hoc признаки")
+        report_progress(progress, 10 + 75 * check_index / check_total, "ML-аудит: point-in-time готов")
     if "target" in requested:
+        check_index += 1
+        report_progress(progress, 10 + 75 * (check_index - 1) / check_total, "ML-аудит: target")
         results["target"] = _target_leakage(metadata, registry, columns)
         if results["target"]["columns"]:
             critical.append("target/НДС попали в признаки")
+        report_progress(progress, 10 + 75 * check_index / check_total, "ML-аудит: target готов")
     if "group-overlap" in requested:
+        check_index += 1
+        report_progress(progress, 10 + 75 * (check_index - 1) / check_total, "ML-аудит: group-overlap")
         results["group-overlap"] = _group_overlap(features, folds, keys, embargo)
         if results["group-overlap"]["errors"]:
             critical.extend(results["group-overlap"]["errors"])
+        report_progress(progress, 10 + 75 * check_index / check_total, "ML-аудит: group-overlap готов")
     if "post-hoc" in requested:
+        check_index += 1
+        report_progress(progress, 10 + 75 * (check_index - 1) / check_total, "ML-аудит: post-hoc")
         results["post-hoc"] = _post_hoc(registry, columns)
         if results["post-hoc"]["features"]:
             warnings.append(results["post-hoc"]["message"])
+        report_progress(progress, 10 + 75 * check_index / check_total, "ML-аудит: post-hoc готов")
     if "near-duplicate" in requested:
+        check_index += 1
+        report_progress(progress, 10 + 75 * (check_index - 1) / check_total, "ML-аудит: near-duplicate")
         results["near-duplicate"] = _near_duplicate(features, folds, keys)
         if results["near-duplicate"]["duplicates"]:
             warnings.append(results["near-duplicate"]["message"])
+        report_progress(progress, 10 + 75 * check_index / check_total, "ML-аудит: near-duplicate готов")
+    report_progress(progress, 90, "ML-аудит: запись отчёта")
     report = {
         "run_id": selected,
         "status": "critical" if critical else "warning" if warnings else "ok",
@@ -206,4 +228,5 @@ def audit_run(
     write_json_atomic(f"{paths['audits']}/{selected}_leakage.json", report)
     if critical:
         raise ValueError(f"Критический аудит утечек: {'; '.join(critical)}")
+    report_progress(progress, 100, "ML-аудит: готово")
     return report

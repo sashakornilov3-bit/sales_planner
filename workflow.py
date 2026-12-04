@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 
 from baseline import build_baseline
+from ml.progress import ProgressCallback
 from disaggregate import disaggregate
 from seasonality import build_forecast, compute_indices
 from storage import (
@@ -214,17 +215,20 @@ def run_ml_features(
     input_path: str | None = None,
     as_of: str | None = None,
     metric: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Строит ML-признаки и возвращает сводку для CLI/GUI."""
     from src.features import run_features
 
     model = load_yaml_config(config_path, required=("data", "paths"))
     source = input_path or str(model["data"].get("input", model["paths"]["input"]))
+    extra = {"progress": progress} if progress is not None else {}
     payload = run_features(
         source,
         as_of,
         metric=metric,
         config_path=config_path,
+        **extra,
     )
     metadata = payload.get("metadata", {})
     return make_result(
@@ -247,16 +251,19 @@ def run_ml_train(
     input_path: str | None = None,
     metric: str | None = None,
     as_of: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Обучает ML-модель и возвращает run_id и метрики."""
     from ml.train import train_run
 
+    extra = {"progress": progress} if progress is not None else {}
     payload = train_run(
         config_path=config_path,
         seed=seed,
         input_path=input_path,
         metric=metric,
         as_of=as_of,
+        **extra,
     )
     return make_result(
         str(payload.get("title", "ML-обучение")),
@@ -272,11 +279,13 @@ def run_ml_evaluate(
     config_path: str = "configs/model.yaml",
     run_id: str | None = None,
     segments: str | list[str] | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Оценивает ML-модель и возвращает таблицу метрик."""
     from ml.evaluate import evaluate_run
 
-    report = evaluate_run(run_id, segments or [], config_path)
+    extra = {"progress": progress} if progress is not None else {}
+    report = evaluate_run(run_id, segments or [], config_path, **extra)
     selected = report.get("run_id")
     return make_result(
         "ML-оценка",
@@ -294,10 +303,12 @@ def run_ml_predict(
     level: str | list[str] | None = None,
     input_path: str | None = None,
     as_of: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Строит ML-прогноз и возвращает недельную сводку."""
     from ml.predict import predict_run
 
+    extra = {"progress": progress} if progress is not None else {}
     payload = predict_run(
         run_id=run_id,
         horizon=horizon,
@@ -305,6 +316,7 @@ def run_ml_predict(
         config_path=config_path,
         input_path=input_path,
         as_of=as_of,
+        **extra,
     )
     output = str(payload.get("output", ""))
     return make_result(
@@ -321,11 +333,13 @@ def run_ml_audit(
     config_path: str = "configs/model.yaml",
     run_id: str | None = None,
     checks: str | list[str] | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Проверяет ML-модель на утечки и возвращает статусы проверок."""
     from ml.leakage_audit import audit_run
 
-    report = audit_run(run_id, checks, config_path)
+    extra = {"progress": progress} if progress is not None else {}
+    report = audit_run(run_id, checks, config_path, **extra)
     rows = [
         {"проверка": name, "статус": value.get("status")}
         for name, value in report.get("checks", {}).items()
@@ -351,16 +365,19 @@ def run_ml_export(
     output: str | None = None,
     horizon: str | None = None,
     max_rows: int | None = None,
+    progress: ProgressCallback | None = None,
 ) -> Result:
     """Экспортирует обучение и прогноз ML в Excel и возвращает сводку."""
     from ml.export import export_run
 
+    extra = {"progress": progress} if progress is not None else {}
     payload = export_run(
         run_id=run_id,
         config_path=config_path,
         output=output,
         horizon=horizon,
         max_rows=max_rows,
+        **extra,
     )
     return make_result(
         str(payload.get("title", "ML-экспорт")),

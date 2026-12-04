@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
     ENTITY_KEYS,
@@ -188,8 +189,10 @@ def predict_run(
     config_path: str = "configs/model.yaml",
     input_path: str | None = None,
     as_of: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Строит рекурсивный прогноз и сохраняет forecast_<N>w.parquet."""
+    report_progress(progress, 0, "ML-прогноз: подготовка")
     horizons = load_config()
     config = load_yaml_config(
         config_path,
@@ -202,6 +205,7 @@ def predict_run(
     metadata = read_json(f"{paths['models']}/{selected_run}/metadata.json")
     metric = str(metadata.get("metric", config["data"].get("metric", "units")))
     source = input_path or str(metadata.get("data_input") or config["data"]["input"])
+    report_progress(progress, 8, "ML-прогноз: чтение факта")
     frame = read_ml_fact(source, horizons, config, metric)
     frame, entity_sampling = limit_entities(
         frame, config, int(metadata.get("seed", config.get("model", {}).get("seed", 42)))
@@ -217,6 +221,7 @@ def predict_run(
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
+    report_progress(progress, 18, "ML-прогноз: подготовка панели")
     slice_warnings: list[str] = []
     trained_as_of = str(metadata.get("as_of") or "").strip()
     if trained_as_of and as_of.strftime("%Y-%m-%d") != trained_as_of:
@@ -244,6 +249,7 @@ def predict_run(
     model_path = resolve_writable(f"{paths['models']}/{selected_run}/model.txt")
     if not model_path.is_file():
         raise ValueError(f"Файл модели не найден: {model_path}")
+    report_progress(progress, 22, "ML-прогноз: загрузка модели")
     booster = lgb.Booster(model_file=str(model_path))
     columns = list(metadata["feature_columns"])
     categorical = list(metadata.get("categorical_features", []))
@@ -251,7 +257,8 @@ def predict_run(
     residual_low, residual_high = metadata.get("interval_residuals", [-1.0, 1.0])
     working = panel.copy()
     future_parts: list[pd.DataFrame] = []
-    for _ in range(days):
+    day_count = max(1, days)
+    for day_index in range(days):
         working, prediction = _future_one_day(
             working,
             horizons,
@@ -266,7 +273,13 @@ def predict_run(
             dimensions,
         )
         future_parts.append(prediction)
+        report_progress(
+            progress,
+            22 + 63 * (day_index + 1) / day_count,
+            f"ML-прогноз: день {day_index + 1}/{days}",
+        )
     future = pd.concat(future_parts, ignore_index=True)
+    report_progress(progress, 87, "ML-прогноз: агрегация результата")
     history = panel[panel[DATE] > as_of - pd.Timedelta(days=28)]
     ratios = _ratio_table(history)
     future = future.merge(ratios, on=list(ENTITY_KEYS), how="left")
@@ -319,6 +332,7 @@ def predict_run(
     output[DATE] = pd.to_datetime(output[DATE]).dt.normalize()
     weeks = max(1, math.ceil(days / 7))
     relative = f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w.parquet"
+    report_progress(progress, 93, "ML-прогноз: запись Parquet")
     write_parquet_atomic(relative, output)
     summary = (
         output.assign(_week=((output[DATE] - as_of).dt.days + 6) // 7)
@@ -358,6 +372,7 @@ def predict_run(
     for name in ("Прогноз шт", "Прогноз кг", "Прогноз сумма без НДС"):
         summary[name] = summary[name].astype(float).round(3)
     rows = summary.to_dict(orient="records")
+    report_progress(progress, 100, "ML-прогноз: готово")
     return {
         "title": "ML-прогноз",
         "rows": rows,

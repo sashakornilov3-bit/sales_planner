@@ -26,6 +26,16 @@ from ml_fixtures import make_sales_frame
 from storage import load_config, load_yaml_config
 
 
+def assert_progress(test: unittest.TestCase, events: list[tuple[int, str]]) -> None:
+    """Проверяет полноту и монотонность событий прогресса."""
+    test.assertTrue(events)
+    values = [percent for percent, _ in events]
+    test.assertEqual(values[-1], 100)
+    test.assertEqual(values, sorted(values))
+    test.assertTrue(all(0 <= percent <= 100 for percent in values))
+    test.assertTrue(all(message for _, message in events))
+
+
 class MlPipelineTests(unittest.TestCase):
     """Проверяет признаки → train → audit → evaluate → predict."""
 
@@ -36,6 +46,17 @@ class MlPipelineTests(unittest.TestCase):
         config["model"]["tuning"]["enabled"] = False
         config["model"]["params"].update({"n_estimators": 20, "max_depth": 3, "num_leaves": 7})
         config["metrics"]["bootstrap_iterations"] = 50
+        progress: dict[str, list[tuple[int, str]]] = {
+            name: []
+            for name in (
+                "features",
+                "train",
+                "audit",
+                "evaluate",
+                "predict",
+                "export",
+            )
+        }
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "input.parquet"
@@ -50,18 +71,40 @@ class MlPipelineTests(unittest.TestCase):
                 patch("ml.features.load_yaml_config", return_value=config),
                 patch("ml.export.load_yaml_config", return_value=config),
             ):
-                features = feature_dataset_run(input_path=str(source))
+                features = feature_dataset_run(
+                    input_path=str(source),
+                    progress=lambda percent, text: progress["features"].append(
+                        (percent, text)
+                    ),
+                )
                 self.assertTrue((root / "data/features/features.parquet").is_file())
                 self.assertGreater(features["metadata"]["rows"], 0)
                 trained = train_run(
-                    "configs/model.yaml", seed=11, input_path=str(source), as_of=as_of
+                    "configs/model.yaml",
+                    seed=11,
+                    input_path=str(source),
+                    as_of=as_of,
+                    progress=lambda percent, text: progress["train"].append(
+                        (percent, text)
+                    ),
                 )
                 run_id = trained["run_id"]
                 self.assertEqual(trained["metadata"]["as_of"], as_of)
                 self.assertTrue((root / f"data/models/{run_id}/model.txt").is_file())
-                report = audit_run(run_id)
+                report = audit_run(
+                    run_id,
+                    progress=lambda percent, text: progress["audit"].append(
+                        (percent, text)
+                    ),
+                )
                 self.assertNotEqual(report["status"], "critical")
-                evaluation = evaluate_run(run_id, "client")
+                evaluation = evaluate_run(
+                    run_id,
+                    "client",
+                    progress=lambda percent, text: progress["evaluate"].append(
+                        (percent, text)
+                    ),
+                )
                 self.assertTrue(evaluation["splits"])
                 latest_evaluation = evaluate_run(None, "category")
                 self.assertEqual(latest_evaluation["run_id"], run_id)
@@ -78,6 +121,9 @@ class MlPipelineTests(unittest.TestCase):
                     "client,sku",
                     input_path=str(source),
                     as_of=as_of,
+                    progress=lambda percent, text: progress["predict"].append(
+                        (percent, text)
+                    ),
                 )
                 self.assertEqual(forecast["metadata"]["as_of"], as_of)
                 self.assertFalse(
@@ -105,7 +151,12 @@ class MlPipelineTests(unittest.TestCase):
                 self.assertTrue((output["Прогноз кг"] >= 0).all())
                 self.assertTrue((output["Прогноз сумма без НДС"] >= 0).all())
                 exported = export_run(
-                    run_id, output="data/exports/ml_all.xlsx", horizon="1w"
+                    run_id,
+                    output="data/exports/ml_all.xlsx",
+                    horizon="1w",
+                    progress=lambda percent, text: progress["export"].append(
+                        (percent, text)
+                    ),
                 )
                 path = root / "data/exports/ml_all.xlsx"
                 self.assertTrue(path.is_file())
@@ -135,6 +186,8 @@ class MlPipelineTests(unittest.TestCase):
                 self.assertTrue((fact["Юр.лицо"] == "").all())
                 self.assertTrue((fact["Сумма с НДС, RUR"] == "").all())
                 self.assertEqual(exported["output"], "data/exports/ml_all.xlsx")
+        for events in progress.values():
+            assert_progress(self, events)
 
     def test_audit_detects_short_history_before_training(self) -> None:
         """Короткая история не даёт обучить модель и не создаёт артефакты."""

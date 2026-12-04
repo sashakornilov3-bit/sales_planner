@@ -8,6 +8,7 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from ml.progress import ProgressCallback, report_progress
 from storage import load_config, load_yaml_config, read_json, read_parquet, write_json_atomic
 
 SEGMENT_ALIASES = {
@@ -225,8 +226,10 @@ def evaluate_run(
     run_id: str | None,
     segments: str | list[str],
     config_path: str = "configs/model.yaml",
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Оценивает сохранённые fold-прогнозы и обновляет журнал экспериментов."""
+    report_progress(progress, 0, "ML-оценка: подготовка")
     model_config = load_yaml_config(
         config_path,
         required=("metrics", "segments", "paths", "validation"),
@@ -240,6 +243,7 @@ def evaluate_run(
     features = read_parquet(f"{run_dir}/features.parquet")
     keys = list(model_config["validation"]["group_key"])
     predictions = _add_zero_share(predictions, features, keys)
+    report_progress(progress, 10, "ML-оценка: расчёт метрик по фолдам")
     requested = normalize_segments(segments) or [
         item for item in model_config["segments"] if item != "zero_share"
     ]
@@ -255,7 +259,14 @@ def evaluate_run(
         "splits": [],
         "warnings": [],
     }
-    for fold in sorted(predictions["fold"].unique()):
+    folds = sorted(predictions["fold"].unique())
+    fold_count = max(1, len(folds))
+    for fold_index, fold in enumerate(folds, 1):
+        report_progress(
+            progress,
+            10 + 74 * (fold_index - 1) / fold_count,
+            f"ML-оценка: fold {fold_index}/{fold_count}",
+        )
         frame = predictions[predictions["fold"] == fold].copy()
         actual = frame["y_true"].to_numpy()
         predicted = frame["y_pred"].to_numpy()
@@ -341,7 +352,13 @@ def evaluate_run(
                         "seed": metadata.get("seed"),
                     }
                 )
+        report_progress(
+            progress,
+            10 + 74 * fold_index / fold_count,
+            f"ML-оценка: fold {fold_index}/{fold_count} завершён",
+        )
     report["rows"] = rows
+    report_progress(progress, 90, "ML-оценка: запись отчёта")
     handle = _load_experiments(paths["experiments"])
     record = handle.setdefault("runs", {}).setdefault(selected, {})
     previous = int(record.get("test_access_count", 0))
@@ -354,6 +371,7 @@ def evaluate_run(
     record["evaluation"] = report
     write_json_atomic(paths["experiments"], handle)
     write_json_atomic(f"{paths['evaluations']}/{selected}.json", report)
+    report_progress(progress, 100, "ML-оценка: готово")
     return report
 
 

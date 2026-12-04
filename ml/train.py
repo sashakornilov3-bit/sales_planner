@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from ml.evaluate import mae, wape
+from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     ENTITY_KEYS,
     TARGET,
@@ -148,6 +149,11 @@ def _tune(
     columns: list[str],
     categorical: list[str],
     seed: int,
+    *,
+    progress: ProgressCallback | None = None,
+    start: float = 0.0,
+    span: float = 0.0,
+    label: str = "",
 ) -> tuple[dict[str, Any], float, float, list[dict[str, Any]]]:
     """Подбирает параметры только по внутренним фолдам train-окна."""
     candidates = _candidate_params(config, seed)
@@ -156,22 +162,34 @@ def _tune(
     intervals: list[tuple[float, float]] = []
     best_params = candidates[0]
     best_score = math.inf
-    for candidate in candidates:
+    total_steps = max(1, len(candidates) * len(inner))
+    step = 0
+    for candidate_index, candidate in enumerate(candidates, 1):
         values: list[float] = []
-        for fold in inner:
+        for fold_index, fold in enumerate(inner, 1):
             inner_train, inner_test = select_fold(train, fold)
-            if inner_train.empty or inner_test.empty:
-                continue
-            model = _fit_model(inner_train, columns, categorical, candidate, seed)
-            predicted = _predict_model(model, inner_test, columns, categorical)
-            actual = pd.to_numeric(inner_test[TARGET], errors="coerce").fillna(0).to_numpy()
-            value = wape(actual, predicted)
-            if not math.isnan(value):
-                values.append(value)
-            residuals = actual - predicted
-            if len(residuals) >= 5:
-                low, high = np.nanquantile(residuals, [0.1, 0.9])
-                intervals.append((float(low), float(high)))
+            if not inner_train.empty and not inner_test.empty:
+                model = _fit_model(inner_train, columns, categorical, candidate, seed)
+                predicted = _predict_model(model, inner_test, columns, categorical)
+                actual = (
+                    pd.to_numeric(inner_test[TARGET], errors="coerce")
+                    .fillna(0)
+                    .to_numpy()
+                )
+                value = wape(actual, predicted)
+                if not math.isnan(value):
+                    values.append(value)
+                residuals = actual - predicted
+                if len(residuals) >= 5:
+                    low, high = np.nanquantile(residuals, [0.1, 0.9])
+                    intervals.append((float(low), float(high)))
+            step += 1
+            report_progress(
+                progress,
+                start + span * step / total_steps,
+                f"{label}: кандидат {candidate_index}/{len(candidates)}, "
+                f"фолд {fold_index}/{len(inner)}",
+            )
         score = float(np.mean(values)) if values else math.inf
         scores.append(score)
         if score < best_score:
@@ -273,8 +291,17 @@ def train_run(
     input_path: str | None = None,
     metric: str | None = None,
     as_of: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Обучает LightGBM, сохраняет модель и fold-прогнозы.
+
+    Args:
+        config_path: путь к ML-конфигурации.
+        seed: зерно воспроизводимости.
+        input_path: необязательный источник факта.
+        metric: необязательная метрика обучения.
+        as_of: необязательная дата среза.
+        progress: необязательный получатель процента выполнения.
 
     Returns:
         Сводка для CLI с run_id, фолдами и метриками.
@@ -282,6 +309,7 @@ def train_run(
     Raises:
         ValueError: данных или истории недостаточно для rolling-origin.
     """
+    report_progress(progress, 0, "ML-обучение: подготовка")
     horizons = load_config()
     config = load_yaml_config(
         config_path,
@@ -294,8 +322,10 @@ def train_run(
     source = input_path or str(config["data"].get("input", config["paths"]["input"]))
     from ml.features import read_ml_fact
 
+    report_progress(progress, 5, "ML-обучение: чтение факта")
     frame = read_ml_fact(source, horizons, config, chosen_metric)
     frame, entity_sampling = limit_entities(frame, config, seed)
+    report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
     requested_as_of = config["data"].get("as_of")
     as_of = parse_as_of(requested_as_of) if requested_as_of else frame[DATE].max().normalize()
     max_date = frame[DATE].max().normalize()
@@ -309,6 +339,7 @@ def train_run(
     )
     if training.empty:
         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] после лагов не осталось обучающих строк")
+    report_progress(progress, 20, "ML-обучение: выборка и rolling-origin")
     training, row_sampling = _stratified_sample(training, config, seed)
     sampling = row_sampling if row_sampling.get("illustrative") else entity_sampling
     if sampling.get("illustrative"):
@@ -342,11 +373,28 @@ def train_run(
     best_params = _candidate_params(config, seed)[0]
     dimensions = _segment_dimensions(config)
     residual_low, residual_high = -1.0, 1.0
-    for fold in folds:
+    fold_count = max(1, len(folds))
+    fold_span = 52.0 / fold_count
+    for fold_index, fold in enumerate(folds, 1):
         fold_start = time.perf_counter()
+        percent_start = 22.0 + (fold_index - 1) * fold_span
+        tune_span = fold_span * 0.72
         train_part, test_part = select_fold(training, fold, date_column)
         params, residual_low, residual_high, details = _tune(
-            train_part, config, columns, categorical, seed
+            train_part,
+            config,
+            columns,
+            categorical,
+            seed,
+            progress=progress,
+            start=percent_start,
+            span=tune_span,
+            label=f"fold {fold_index}/{fold_count}",
+        )
+        report_progress(
+            progress,
+            percent_start + tune_span,
+            f"ML-обучение: fold {fold_index}/{fold_count}, обучение",
         )
         best_params = params
         tuning_details.append({"fold": fold["fold"], "candidates": details})
@@ -387,10 +435,17 @@ def train_run(
         ets = _ets_total(train_part, test_part)
         ets_metrics.append({"fold": int(fold["fold"]), "metrics": ets})
         train_seconds.append(round(time.perf_counter() - fold_start, 3))
+        report_progress(
+            progress,
+            percent_start + fold_span,
+            f"ML-обучение: fold {fold_index}/{fold_count} завершён",
+        )
     if not fold_predictions:
         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] не удалось построить fold-прогнозы")
     all_predictions = pd.concat(fold_predictions, ignore_index=True)
+    report_progress(progress, 76, "ML-обучение: финальная модель")
     final_model = _fit_model(training, columns, categorical, best_params, seed)
+    report_progress(progress, 86, "ML-обучение: сохранение артефактов")
     level_values = category_levels(training, categorical)
     run_dir = f"{config['paths']['models']}/{run_id}"
     model_path = resolve_writable(f"{run_dir}/model.txt")
@@ -467,6 +522,7 @@ def train_run(
         }
     )
     write_json_atomic(str(config["paths"]["experiments"]), experiments)
+    report_progress(progress, 97, "ML-обучение: подготовка сводки")
     rows = [
         {
             "run_id": run_id,
@@ -478,6 +534,7 @@ def train_run(
             "модель": f"data/models/{run_id}/model.txt",
         }
     ]
+    report_progress(progress, 100, "ML-обучение: готово")
     return {
         "title": "ML-обучение",
         "rows": rows,

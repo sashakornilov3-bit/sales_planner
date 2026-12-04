@@ -10,6 +10,7 @@ import pandas as pd
 
 import ml.features as ml_features
 import storage
+from ml.progress import ProgressCallback, report_progress
 
 EXPECTED_LAGS = [7, 14, 21, 28, 35, 42]
 EXPECTED_WINDOWS = [7, 14, 28, 56]
@@ -160,6 +161,7 @@ def run_features(
     *,
     metric: str | None = None,
     config_path: str = "configs/model.yaml",
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Строит признаки строго из данных до даты среза и сохраняет Parquet.
 
@@ -168,6 +170,7 @@ def run_features(
         as_of: дата среза в формате YYYY-MM-DD или объект даты.
         metric: необязательная метрика; по умолчанию берётся из конфигурации.
         config_path: путь к конфигурации ML.
+        progress: необязательный получатель процента выполнения.
 
     Returns:
         Словарь со сводкой, предупреждениями и путями к Parquet и схеме.
@@ -178,14 +181,18 @@ def run_features(
     """
     if as_of is None or str(as_of).strip() == "":
         raise ValueError("Дата среза as_of обязательна")
+    report_progress(progress, 0, "ML-признаки: подготовка")
     model, horizons = _load_configs(config_path)
+    report_progress(progress, 8, "ML-признаки: чтение факта")
     chosen_metric = metric or str(model["data"].get("metric", "units"))
     cutoff = ml_features.parse_as_of(as_of)
     source = _source_path(path)
     frame = ml_features.read_ml_fact(str(source), horizons, model, chosen_metric)
+    report_progress(progress, 20, "ML-признаки: подготовка point-in-time признаков")
     training, registry, columns, categorical = ml_features.prepare_training_data(
         frame, horizons, model, chosen_metric, cutoff
     )
+    report_progress(progress, 74, "ML-признаки: проверка контракта")
     if not columns:
         raise ValueError("Не удалось построить признаки: список признаков пуст")
     _assert_feature_contract(training, registry, columns)
@@ -201,7 +208,9 @@ def run_features(
     features_dir = str(model["paths"]["features"])
     output_relative = f"{features_dir}/features.parquet"
     schema_relative = str(model["paths"]["features_schema"])
+    report_progress(progress, 84, "ML-признаки: запись Parquet")
     storage.write_parquet_atomic(output_relative, training)
+    report_progress(progress, 91, "ML-признаки: запись схемы")
     storage.write_json_atomic(schema_relative, schema)
 
     posthoc = [
@@ -238,6 +247,7 @@ def run_features(
         },
     )
     storage.write_json_atomic(f"{features_dir}/metadata.json", metadata)
+    report_progress(progress, 97, "ML-признаки: подготовка сводки")
 
     rows = [
         {
@@ -249,6 +259,7 @@ def run_features(
             "файл": output_relative,
         }
     ]
+    report_progress(progress, 100, "ML-признаки: готово")
     return {
         "title": "ML-признаки",
         "rows": rows,

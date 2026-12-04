@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from ml.progress import ProgressCallback, report_progress
 from storage import (
     datetime_series,
     load_config,
@@ -595,8 +596,10 @@ def feature_dataset_run(
     input_path: str | None = None,
     as_of: str | None = None,
     metric: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Строит и сохраняет point-in-time обучающий набор признаков."""
+    report_progress(progress, 0, "ML-признаки: подготовка")
     horizons = load_config()
     config = load_yaml_config(
         config_path,
@@ -604,8 +607,10 @@ def feature_dataset_run(
     )
     chosen_metric = metric or str(config["data"].get("metric", "units"))
     source = input_path or str(config["data"].get("input", config["paths"]["input"]))
+    report_progress(progress, 8, "ML-признаки: чтение факта")
     frame = read_ml_fact(source, horizons, config, chosen_metric)
     frame, sampling = limit_entities(frame, config, int(config.get("model", {}).get("seed", 42)))
+    report_progress(progress, 20, "ML-признаки: подготовка point-in-time признаков")
     requested = as_of or config["data"].get("as_of")
     cutoff = (
         parse_as_of(requested)
@@ -615,8 +620,10 @@ def feature_dataset_run(
     training, registry, columns, categorical = prepare_training_data(
         frame, horizons, config, chosen_metric, cutoff
     )
+    report_progress(progress, 74, "ML-признаки: запись Parquet")
     features_dir = str(config["paths"]["features"])
     write_parquet_atomic(f"{features_dir}/features.parquet", training)
+    report_progress(progress, 88, "ML-признаки: запись метаданных")
     write_json_atomic(
         f"{features_dir}/feature_registry.json",
         {
@@ -655,6 +662,7 @@ def feature_dataset_run(
         "output": f"{features_dir}/features.parquet",
     }
     write_json_atomic(f"{features_dir}/metadata.json", metadata)
+    report_progress(progress, 97, "ML-признаки: подготовка сводки")
     rows = [
         {
             "as_of": metadata["as_of"],
@@ -664,6 +672,7 @@ def feature_dataset_run(
             "файл": metadata["output"],
         }
     ]
+    report_progress(progress, 100, "ML-признаки: готово")
     return {
         "title": "ML-признаки",
         "rows": rows,

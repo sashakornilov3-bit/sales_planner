@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gui import (
     App,
     DASHBOARD_TABS,
+    FIELD_HINTS,
     ML_COMMANDS,
+    choose_font,
+    choose_theme,
     dashboard_sections,
     dashboard_summary,
     format_result,
@@ -32,8 +35,66 @@ def fake_var(value: object) -> Mock:
     return variable
 
 
+def run_ml_sync(app: App, name: str) -> None:
+    """Запускает ML-команду с синхронной заменой фонового потока."""
+    def fake_thread(*_args: object, **kwargs: object) -> Mock:
+        handle = Mock()
+        handle.start.side_effect = kwargs["target"]
+        return handle
+
+    with patch("gui.threading.Thread", side_effect=fake_thread):
+        app._run_ml_command(name)
+
+
 class GuiTests(unittest.TestCase):
     """Проверяет запуск, сбор параметров и форматирование лога."""
+
+    def test_field_hints_cover_all_parameters(self) -> None:
+        """У каждого параметра GUI есть непустая подсказка."""
+        expected = {
+            "Файл факта",
+            "Лист XLSX",
+            "Недель истории",
+            "Метрика",
+            "Метод сезонности",
+            "Период",
+            "Исключить промо",
+            "Горизонт",
+            "Уровень",
+            "Версия",
+            "Проверки",
+            "Из горизонта",
+            "В горизонт",
+            "Метод дезагрегации",
+            "Формат экспорта",
+            "ML-файл",
+            "ML-метрика",
+            "ML-горизонт",
+            "ML-уровень",
+            "ML-run ID",
+            "ML-output",
+            "ML-срез (as-of)",
+            "ML-seed",
+            "ML-сегменты",
+            "ML-проверки",
+            "ML-конфиг",
+        }
+        self.assertEqual(set(FIELD_HINTS), expected)
+        self.assertTrue(all(text.strip() for text in FIELD_HINTS.values()))
+
+    def test_choose_theme_prefers_native_windows(self) -> None:
+        """На Windows выбирается vista, иначе используется clam."""
+        self.assertEqual(choose_theme(("clam", "vista"), "win32"), "vista")
+        self.assertEqual(choose_theme(("clam", "default"), "win32"), "clam")
+        self.assertEqual(choose_theme(("default",), "linux"), "default")
+
+    def test_choose_font_returns_first_available_family(self) -> None:
+        """Шрифт выбирается без учёта регистра с безопасным fallback."""
+        self.assertEqual(
+            choose_font(("segoe ui", "consolas"), ("Segoe UI Variable", "Segoe UI")),
+            "segoe ui",
+        )
+        self.assertEqual(choose_font(("Arial",), ("Segoe UI", "Arial")), "Arial")
 
     def test_format_result_contains_all_blocks(self) -> None:
         """В лог попадают таблица, примечания и предупреждения."""
@@ -349,9 +410,62 @@ class GuiTests(unittest.TestCase):
             "run_id": "abc123",
         }
         with patch("gui.run_ml_train", return_value=payload):
-            app._run_ml_command("ml-train")
+            run_ml_sync(app, "ml-train")
         app.ml_run_id_var.set.assert_called_once_with("abc123")
         self.assertIn("ML-обучение", app._append_log.call_args.args[0])
+
+    def test_run_ml_train_updates_progress_and_finishes(self) -> None:
+        """Callback обучения обновляет прогресс, а завершение даёт 100%."""
+        app = App.__new__(App)
+        app.ml_input_var = fake_var("")
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_metric_var = fake_var("units")
+        app.ml_horizon_var = fake_var("6w")
+        app.ml_level_var = fake_var("")
+        app.ml_run_id_var = fake_var("")
+        app.ml_output_var = fake_var("")
+        app.ml_as_of_var = fake_var("")
+        app.ml_seed_var = fake_var("42")
+        app.ml_segments_var = fake_var("")
+        app.ml_checks_var = fake_var("")
+        app.status_var = Mock()
+        app.update_idletasks = Mock()
+        app.progress_var = fake_var(0.0)
+        app.progress_text_var = fake_var("")
+        app._append_log = Mock()
+        payload = {
+            "title": "ML-обучение",
+            "rows": [{"run_id": "abc123"}],
+            "warnings": [],
+            "notes": [],
+            "run_id": "abc123",
+        }
+
+        def train(*_args: object, **kwargs: object) -> dict[str, object]:
+            kwargs["progress"](37, "ML-обучение: fold 2/4")
+            return payload
+
+        with patch("gui.run_ml_train", side_effect=train):
+            run_ml_sync(app, "ml-train")
+        values = [call.args[0] for call in app.progress_var.set.call_args_list]
+        self.assertIn(37.0, values)
+        self.assertEqual(values[-1], 100.0)
+        self.assertEqual(
+            app.progress_text_var.set.call_args.args[0], "ML-обучение: готово"
+        )
+        self.assertIsNone(app._ml_queue)
+
+    def test_run_ml_invalid_params_are_logged_before_background_job(self) -> None:
+        """Ошибка сбора ML-параметров не запускает фоновый поток."""
+        app = App.__new__(App)
+        app._ml_queue = None
+        app._collect_ml_params = Mock(side_effect=ValueError("ML-seed должен быть целым числом"))
+        app._log_error = Mock()
+        with patch("gui.run_ml_train") as run:
+            app._run_ml_command("ml-train")
+        app._log_error.assert_called_once()
+        run.assert_not_called()
+        self.assertIsNone(app._ml_queue)
 
     def test_run_ml_error_is_logged(self) -> None:
         """Ошибка ML-команды дублируется в лог и диалог."""
@@ -374,7 +488,7 @@ class GuiTests(unittest.TestCase):
             patch("gui.run_ml_features", side_effect=ValueError("нет данных")),
             patch("gui.messagebox.showerror") as showerror,
         ):
-            app._run_ml_command("ml-features")
+            run_ml_sync(app, "ml-features")
         self.assertIn("ОШИБКА: нет данных", app._append_log.call_args.args[0])
         showerror.assert_called_once()
 
@@ -403,9 +517,13 @@ class GuiTests(unittest.TestCase):
             "output": "exports/ml_abc123.xlsx",
         }
         with patch("gui.run_ml_export", return_value=payload) as run:
-            app._run_ml_command("ml-export")
+            run_ml_sync(app, "ml-export")
         run.assert_called_once_with(
-            "configs/model.yaml", "abc123", "exports/ml_abc123.xlsx", "3w"
+            "configs/model.yaml",
+            "abc123",
+            "exports/ml_abc123.xlsx",
+            "3w",
+            progress=ANY,
         )
         self.assertIn("ML-экспорт", app._append_log.call_args.args[0])
 

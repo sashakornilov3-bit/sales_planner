@@ -10,6 +10,7 @@ from typing import Any
 
 import pandas as pd
 
+from ml.progress import ProgressCallback, report_progress
 from storage import (
     load_config,
     load_yaml_config,
@@ -448,6 +449,7 @@ def export_run(
     output: str | None = None,
     horizon: str | None = None,
     max_rows: int | None = None,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Экспортирует артефакты ML-обучения и прогноз в Excel.
 
@@ -457,6 +459,7 @@ def export_run(
         output: относительный путь XLSX внутри каталога данных.
         horizon: горизонт Parquet-прогноза, например 6w.
         max_rows: ограничение строк на детализационных листах.
+        progress: необязательный получатель процента выполнения.
 
     Returns:
         Сводка для CLI и GUI с путём файла и предупреждениями.
@@ -464,6 +467,7 @@ def export_run(
     Raises:
         ValueError: модель, артефакты или параметры экспорта некорректны.
     """
+    report_progress(progress, 0, "ML-экспорт: подготовка")
     horizons = load_config()
     model_config = load_yaml_config(config_path, required=("paths",))
     settings = horizons["export"]
@@ -477,16 +481,20 @@ def export_run(
     if not isinstance(metadata, dict):
         raise ValueError("Метаданные модели имеют неожиданную структуру")
     warnings: list[str] = []
+    report_progress(progress, 10, "ML-экспорт: сбор листов Excel")
     sheets = _build_sheets(
         horizons, model_config, selected, metadata, relative, horizon, limit, warnings
     )
+    report_progress(progress, 78, "ML-экспорт: запись Excel")
     target = write_excel_book(relative, sheets)
+    report_progress(progress, 97, "ML-экспорт: подготовка сводки")
     rows = [{
         "run_id": selected,
         "файл": str(target),
         "листов": len(sheets),
         "предупреждений": len(warnings),
     }]
+    report_progress(progress, 100, "ML-экспорт: готово")
     return {
         "title": "ML-экспорт",
         "rows": rows,

@@ -60,12 +60,17 @@ class SrcFeatureTests(unittest.TestCase):
         """Схема содержит dtypes и не содержит НДС или глобальных агрегатов."""
         frame = make_sales_frame(days=120, clients=1, skus=1)
         as_of = frame["Дата"].max()
+        progress: list[tuple[int, str]] = []
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "input.parquet"
             frame.to_parquet(source, index=False)
             with patch("storage.data_root", return_value=root):
-                payload = run_features(source, as_of)
+                payload = run_features(
+                    source,
+                    as_of,
+                    progress=lambda percent, text: progress.append((percent, text)),
+                )
             schema = json.loads(
                 (root / "data/features/features_schema.json").read_text(encoding="utf-8")
             )
@@ -81,6 +86,11 @@ class SrcFeatureTests(unittest.TestCase):
         self.assertTrue(all(name in features.columns for name in names))
         self.assertEqual(schema["dtypes"], {name: str(features[name].dtype) for name in names})
         self.assertEqual(payload["metadata"]["schema"], "data/features/features_schema.json")
+        values = [percent for percent, _ in progress]
+        self.assertTrue(progress)
+        self.assertEqual(values[-1], 100)
+        self.assertEqual(values, sorted(values))
+        self.assertTrue(all(0 <= percent <= 100 for percent in values))
 
     def test_lag_uses_only_previous_day(self) -> None:
         """lag_7 для даты T равен target за T-7."""
