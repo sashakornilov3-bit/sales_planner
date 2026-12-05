@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
@@ -89,6 +89,21 @@ class EtsBenchmarkTests(unittest.TestCase):
         self.assertTrue(all(row["seasonal_index"] == 1.0 for row in payload["forecast"]))
         self.assertTrue(any("<52" in item for item in payload["warnings"]))
         self.assertEqual(len(payload["totals"]), 6)
+
+    def test_progress_callback_reports_ets_stages(self) -> None:
+        """Callback получает начало, фолды и завершение ETS."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_id, _ = self._prepare_run(root)
+            progress = Mock()
+            with patch("storage.data_root", return_value=root):
+                run_ets(run_id, progress=progress)
+        values = [call.args[0] for call in progress.call_args_list]
+        messages = [call.args[1] for call in progress.call_args_list]
+        self.assertEqual(values[0], 0)
+        self.assertEqual(values[-1], 100)
+        self.assertTrue(any("фолд 1/1" in message for message in messages))
+        self.assertTrue(any("запись отчёта" in message for message in messages))
 
     def test_repeat_run_is_deterministic(self) -> None:
         """Повторный расчёт на тех же данных даёт тот же JSON."""

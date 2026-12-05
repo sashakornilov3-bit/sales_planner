@@ -37,9 +37,10 @@
 | Дезагрегация | `disaggregate` | разбиение `6w` на два интервала по `3w` |
 | Проверка качества | `validate` | таблица проверок и `validation_report.json` |
 | ML-признаки | `ml-features` | Parquet point-in-time признаков и реестр |
-| ML-обучение | `ml-train` | LightGBM-модель, fold-прогнозы и метаданные |
+| ML-обучение | `ml-train` | LightGBM-модель, fold-прогнозы, метаданные и запись реестра `trained` |
+| ML-ETS | `ml-ets` | полный ETS-бенчмарк на фолдах, `data/evaluations/<run_id>_ets.json` |
 | ML-оценка | `ml-evaluate` | WAPE/MASE/MAE/RMSE, bootstrap и сегменты |
-| ML-прогноз | `ml-predict` | `data/forecasts/<run_id>/forecast_6w.parquet` |
+| ML-прогноз | `ml-predict` | `data/forecasts/<run_id>/forecast_6w.parquet` и запись реестра `completed` |
 | ML-аудит | `ml-audit` | отчёт об утечках и post-hoc признаках |
 | ML-экспорт | `ml-export` | XLSX с обучением, прогнозом и листом `Прогноз fact` |
 | ML-дашборд | `dashboard` | выбор `run_id`, HTML и открытие в браузере |
@@ -148,6 +149,7 @@ ML-цикл (нужен файл с историей не менее 52 неде
 ```bash
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
 python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2026-06-01
+python3 planner.py ml-ets --run-id <run_id>
 python3 planner.py ml-audit
 python3 planner.py ml-evaluate --segments client,category,region
 python3 planner.py ml-predict --horizon 6w --level sku,client,delivery_point --as-of 2026-06-01
@@ -270,6 +272,8 @@ flowchart LR
     B --> C["features.parquet + feature registry"]
     C --> D["ml-train"]
     D --> E["model + metadata + fold predictions"]
+    E --> ETS["ml-ets: полный ETS-бенчмарк на фолдах"]
+    ETS --> L
     E --> F["ml-audit: point-in-time, overlap, post-hoc"]
     E --> G["ml-evaluate: WAPE, MASE, bootstrap, segments"]
     F --> H{"Критический аудит?"}
@@ -488,6 +492,7 @@ flowchart LR
 | `validate` | `--check`, `--metric` | `data/validation_report.json` |
 | `ml-features` | `--input`, `--as-of`, `--metric` | `data/features/` |
 | `ml-train` | `--config`, `--input`, `--as-of`, `--seed`, `--metric` | `data/models/<run_id>/` |
+| `ml-ets` | `--run-id`, `--input`, `--config` | `data/evaluations/<run_id>_ets.json` |
 | `ml-evaluate` | `--run-id`, `--segments`, `--config` | `data/evaluations/<run_id>.json` |
 | `ml-predict` | `--run-id`, `--horizon`, `--level`, `--input`, `--as-of`, `--config` | `data/forecasts/<run_id>/` |
 | `ml-audit` | `--run-id`, `--check`, `--config` | `data/audits/<run_id>_leakage.json` |
@@ -504,6 +509,7 @@ python3 planner.py forecast --horizon 6w --level sku,client --version promo_v1
 python3 planner.py validate --check duplicates,continuity,hierarchy,sums
 python3 planner.py export --format xlsx --version promo_v1
 python3 planner.py ml-train --input data/cleaned_fact.parquet --seed 42 --as-of 2026-06-01
+python3 planner.py ml-ets --run-id <run_id> --input data/cleaned_fact.parquet
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,region
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w

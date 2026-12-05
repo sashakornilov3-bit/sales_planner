@@ -14,6 +14,7 @@ from gui import (
     App,
     DASHBOARD_TABS,
     FIELD_HINTS,
+    ML_BUTTON_HINTS,
     ML_COMMANDS,
     choose_font,
     choose_theme,
@@ -81,6 +82,21 @@ class GuiTests(unittest.TestCase):
         }
         self.assertEqual(set(FIELD_HINTS), expected)
         self.assertTrue(all(text.strip() for text in FIELD_HINTS.values()))
+
+    def test_ml_button_hints_cover_command_buttons(self) -> None:
+        """У ML-кнопок есть краткие непустые пояснения для наведения."""
+        expected = {
+            "Обзор ML",
+            "ML-признаки",
+            "ML-обучение",
+            "ML-ETS",
+            "ML-оценка",
+            "ML-прогноз",
+            "ML-аудит",
+            "ML-экспорт",
+        }
+        self.assertEqual(set(ML_BUTTON_HINTS), expected)
+        self.assertTrue(all(text.strip() for text in ML_BUTTON_HINTS.values()))
 
     def test_choose_theme_prefers_native_windows(self) -> None:
         """На Windows выбирается vista, иначе используется clam."""
@@ -372,12 +388,13 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(params["checks"], "point-in-time,group-overlap")
 
     def test_ml_commands_are_registered(self) -> None:
-        """В GUI зарегистрированы все шесть отдельных ML-кнопок."""
+        """В GUI зарегистрированы все семь отдельных ML-кнопок."""
         self.assertEqual(
             [name for name, _ in ML_COMMANDS],
             [
                 "ml-features",
                 "ml-train",
+                "ml-ets",
                 "ml-evaluate",
                 "ml-predict",
                 "ml-audit",
@@ -413,6 +430,42 @@ class GuiTests(unittest.TestCase):
             run_ml_sync(app, "ml-train")
         app.ml_run_id_var.set.assert_called_once_with("abc123")
         self.assertIn("ML-обучение", app._append_log.call_args.args[0])
+
+    def test_run_ml_ets_uses_workflow_and_fills_run_id(self) -> None:
+        """Кнопка ML-ETS вызывает workflow и заполняет run_id для продолжения."""
+        app = App.__new__(App)
+        app.ml_input_var = fake_var("data.parquet")
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_metric_var = fake_var("units")
+        app.ml_horizon_var = fake_var("6w")
+        app.ml_level_var = fake_var("")
+        app.ml_run_id_var = fake_var("abc123")
+        app.ml_output_var = fake_var("")
+        app.ml_as_of_var = fake_var("")
+        app.ml_seed_var = fake_var("42")
+        app.ml_segments_var = fake_var("")
+        app.ml_checks_var = fake_var("")
+        app.status_var = Mock()
+        app.update_idletasks = Mock()
+        app._append_log = Mock()
+        payload = {
+            "title": "ETS-бенчмарк",
+            "rows": [{"run_id": "abc123"}],
+            "warnings": [],
+            "notes": [],
+            "run_id": "abc123",
+            "output": "data/evaluations/abc123_ets.json",
+        }
+        with patch("gui.run_ml_ets", return_value=payload) as run:
+            run_ml_sync(app, "ml-ets")
+        run.assert_called_once_with(
+            "configs/model.yaml",
+            "abc123",
+            "data.parquet",
+            progress=ANY,
+        )
+        app.ml_run_id_var.set.assert_called_once_with("abc123")
+        self.assertIn("ETS-бенчмарк", app._append_log.call_args.args[0])
 
     def test_run_ml_train_updates_progress_and_finishes(self) -> None:
         """Callback обучения обновляет прогресс, а завершение даёт 100%."""
@@ -531,6 +584,34 @@ class GuiTests(unittest.TestCase):
         """Подкоманда gui доступна в CLI."""
         args = build_parser(load_config()).parse_args(["gui"])
         self.assertEqual(args.handler.__name__, "handle_gui")
+
+    def test_build_parser_registers_ml_ets_command(self) -> None:
+        """Подкоманда ml-ets доступна в CLI."""
+        parser = build_parser(load_config())
+        args = parser.parse_args(
+            ["ml-ets", "--run-id", "abc123", "--input", "data.parquet"]
+        )
+        self.assertEqual(args.handler.__name__, "handle_ml_ets")
+        self.assertEqual(args.run_id, "abc123")
+        self.assertEqual(args.input, "data.parquet")
+        self.assertEqual(args.config, "configs/model.yaml")
+
+    def test_ml_train_handler_uses_workflow(self) -> None:
+        """CLI-обучение идёт через workflow, чтобы регистрировать запуск."""
+        parser = build_parser(load_config())
+        args = parser.parse_args(["ml-train"])
+        with (
+            patch("planner.run_ml_train", return_value={"title": "ML"}) as run,
+            patch("planner.print_result"),
+        ):
+            args.handler(args, load_config())
+        run.assert_called_once_with(
+            config_path="configs/model.yaml",
+            seed=42,
+            input_path=None,
+            metric=None,
+            as_of=None,
+        )
 
     def test_build_parser_accepts_as_of_for_train_and_predict(self) -> None:
         """CLI обучения и прогноза принимает единую дату среза."""

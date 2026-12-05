@@ -182,6 +182,11 @@ echo "$run_id"
 Затем выполнить недостающие шаги:
 
 ```bash
+python3 planner.py ml-ets \
+  --run-id "$run_id" \
+  --input data/cleaned_fact.parquet \
+  --config configs/model_asof_2024-01-02.yaml
+
 python3 planner.py ml-audit \
   --run-id "$run_id" \
   --check point-in-time,group-overlap,post-hoc \
@@ -208,8 +213,10 @@ python3 planner.py ml-export \
 flow: именно он выполняет report/registry/dashboard-этапы.
 
 `as_of` можно не дублировать в конфиге: `ml-train` и
-`ml-predict` принимают `--as-of`, а GUI передаёт поле `ML-срез (as-of)` во все
-ML-команды. Отдельный конфиг всё равно полезен для воспроизводимого полного
+`ml-predict` принимают `--as-of`, а GUI передаёт поле `ML-срез (as-of)` в
+`ML-признаки`, `ML-обучение` и `ML-прогноз`. `ML-ETS` берёт дату среза из
+метаданных обученной модели. Отдельный конфиг всё равно полезен для
+воспроизводимого полного
 flow и для хранения среза рядом с остальными параметрами.
 
 ### 2.4. Если не хватает памяти
@@ -261,10 +268,21 @@ ML_ETS_WORKERS=8 python3 -m src.flow \
 при повторном запуске ETS начнётся заново. LightGBM, ingest и features при
 этом переиспользуются из `data/flow_cache/`. Поэтому ETS лучше не прерывать.
 
-Альтернатива для проверки прогноза без ожидания ETS — вручную выполнить
-`ml-audit` и `ml-predict` по разделу 2.3. Это создаст прогноз, но полный
-flow с ETS-бенчмарком и итоговым report/dashboard всё равно потребует
-отдельного запуска.
+Чтобы не перезапускать весь flow, ETS можно посчитать отдельно по уже
+обученной модели:
+
+```bash
+ML_ETS_WORKERS=8 python3 planner.py ml-ets \
+  --run-id "$run_id" \
+  --input data/cleaned_fact.parquet \
+  --config configs/model_asof_2024-01-02.yaml
+```
+
+Команда пишет `data/evaluations/<run_id>_ets.json` и добавляет артефакт в
+реестр, не меняя статус запуска. Для проверки прогноза без ожидания ETS можно
+вручную выполнить `ml-audit` и `ml-predict` по разделу 2.3. Итоговый
+report/dashboard после ручных шагов обновляйте через `src.report` или
+`planner.py dashboard`.
 
 ### 2.6. Аудит post-hoc может блокировать downstream
 
@@ -507,8 +525,8 @@ estimated_panel_rows = число_сущностей × дней_в_полном
 5. Проверить прогноз: даты `2024-01-03 .. 2024-02-13`.
 6. Проверить `data/forecasts/latest.json` и `data/models/latest.json`.
 7. Проверить дашборд: `data/dashboard.json` и `data/reports/dashboard.html`.
-8. При необходимости выполнить `ml-audit`, `ml-evaluate`, `ml-predict`,
-   `ml-export` вручную.
+8. При необходимости выполнить `ml-ets`, `ml-audit`, `ml-evaluate`,
+   `ml-predict`, `ml-export` вручную.
 9. После изменений кода или конфигов запустить:
    ```bash
    python -m unittest discover -s tests -v

@@ -27,17 +27,18 @@
 | `validate` | Реализовано | `planner.handle_validate` → `workflow.run_validate` → `validators.build_validation_report` | `--check` проверяет только имена; отчёт всегда содержит все проверки |
 | `export` (классический) | Реализовано | `planner.handle_export` → `workflow.run_export` → `storage.write_excel` | Только `xlsx`, только существующая версия плана |
 | `ml-features` | Реализовано | `planner.handle_ml_features` → `workflow.run_ml_features` → `src.features.run_features` → `ml.features` | Артефакты не являются входом `ml-train`; пишется `features_schema.json` |
-| `ets-benchmark` | Реализовано | `src.ets.run_ets` | Без CLI; использует фолды LightGBM и пишет `data/evaluations/<run_id>_ets.json` |
+| `ets-benchmark` | Реализовано | `planner.handle_ml_ets` → `workflow.run_ml_ets` → `src.ets.run_ets` | Использует фолды LightGBM и пишет `data/evaluations/<run_id>_ets.json`; полный расчёт может идти несколько часов |
 | `lgbm-train-evaluate` | Реализовано | `src.lgbm.run_lgbm` | Без CLI; вызывает `ml.train.train_run` и `ml.evaluate.evaluate_run`, добавляет `params.json` |
 | `leakage-audit` | Реализовано | `src.audit.run_audit` | Три проверки PASS/FAIL; post-hoc без письменного подтверждения → `EXCLUDED_PENDING_AUDIT`, downstream блокируется |
 | `forecast-reconcile` | Реализовано | `src.forecast.run_forecast` → `src.reconcile.reconcile_forecast` | 42 дня, draft, 80% интервал по OOF-остаткам, top-down допуск 0.005 |
 | `registry` | Реализовано | `src.registry` | SQLite `data/registry.sqlite` (`runs`, `artifacts`, `metrics`, `decisions`), манифест `data/manifests/<run_id>.json`, атомарные latest-указатели, приёмка `PASS`/`PENDING`/`FAIL` |
 | `report` | Реализовано | `src.report` → `src/templates/` | Markdown и self-contained HTML: паспорт, хеши, история, метрики фолдов и сегментов, аудит, покрытие, reconciliation, acceptance, исключения, ограничения и inline Plotly без CDN |
 | `prefect-flow` | Реализовано | `src.flow.ml_demo` | Локальный Prefect 3 flow: CLI/ручной запуск, опциональный cron, файловый кэш, audit-gate, реестр, отчёт и dashboard |
-| `ml-train` | Реализовано | `planner.handle_ml_train` → `ml.train.train_run` | Зависит от `lightgbm`/`pyarrow`; читает исходный факт заново; `--as-of` переопределяет `data.as_of` до `run_id` |
-| `ml-evaluate` | Реализовано | `planner.handle_ml_evaluate` → `ml.evaluate.evaluate_run` | Метрики и срезы считаются, но `acceptance` не применяется как гейт |
-| `ml-predict` | Реализовано | `planner.handle_ml_predict` → `ml.predict.predict_run` | Прогноз — черновик; `--as-of` задаёт единый срез, расхождение с датой обучения попадает в warnings |
-| `ml-audit` | Частично | `planner.handle_ml_audit` → `ml.leakage_audit.audit_run` | Эвристические проверки; внутренние tuning-фолды не аудируются |
+| `ml-train` | Реализовано | `planner.handle_ml_train` → `workflow.run_ml_train` → `ml.train.train_run` | Зависит от `lightgbm`/`pyarrow`; читает исходный факт заново; `--as-of` переопределяет `data.as_of` до `run_id` |
+| `ml-ets` | Реализовано | `planner.handle_ml_ets` → `workflow.run_ml_ets` → `src.ets.run_ets` | Отдельный тяжёлый шаг; артефакт `_ets.json` включается в реестр/манифест |
+| `ml-evaluate` | Реализовано | `planner.handle_ml_evaluate` → `workflow.run_ml_evaluate` → `ml.evaluate.evaluate_run` | Метрики и срезы считаются, но `acceptance` не применяется как гейт |
+| `ml-predict` | Реализовано | `planner.handle_ml_predict` → `workflow.run_ml_predict` → `ml.predict.predict_run` | Прогноз — черновик; `--as-of` задаёт единый срез, расхождение с датой обучения попадает в warnings |
+| `ml-audit` | Частично | `planner.handle_ml_audit` → `workflow.run_ml_audit` → `ml.leakage_audit.audit_run` | Эвристические проверки; внутренние tuning-фолды не аудируются |
 | `ml-export` | Реализовано | `planner.handle_ml_export` → `workflow.run_ml_export` → `ml.export.export_run` | Не запускает обучение/оценку/аудит; GUI не передаёт `--max-rows` |
 | `gui` | Реализовано | `planner.handle_gui` → `gui.launch` → `gui.App` | CLI-команды и ML-команды вызывают одни и те же оркестраторы |
 | `clean_fact` / `run_clean` | Вне CLI | внешние `clean_fact.py`, `run_clean.py` | Готовят `data/cleaned_fact.parquet`, но не подключены к `planner.py` |
@@ -77,14 +78,14 @@
 | `export` | `workflow.py:200` | `run_export` | Переиспользовать как оркестратор |
 | `export` | `storage.py:485` | `write_excel` | Классический путь; при объединении обернуть вместе с `write_excel_book` |
 | `полный цикл` | `workflow.py:363` | `run_full_cycle` | Переиспользовать только из GUI; отдельной CLI-команды нет |
-| GUI | `gui.py` | `App._run_command`, `App._run_ml_command`, `App._run_full_cycle`, `App._open_dashboard`, `dashboard_sections` | Тонкий слой над `workflow.py`; нативный дашборд в `Toplevel` с шестью вкладками, поиском/сортировкой и `tk.Canvas`-графиками |
+| GUI | `gui.py` | `App._run_command`, `App._run_ml_command`, `App._run_full_cycle`, `App._open_dashboard`, `dashboard_sections` | Тонкий слой над `workflow.py`; семь ML-кнопок с подсказками, нативный дашборд в `Toplevel` с шестью вкладками, поиском/сортировкой и `tk.Canvas`-графиками |
 | `ml-features` | `planner.py:177` | `handle_ml_features` | Тонкий слой CLI; расчёт делегирован в `workflow.run_ml_features` |
 | `ml-features` | `workflow.py:212` | `run_ml_features` | Переиспользовать как ML-оркестратор; источник и `metric` берутся из конфигурации при отсутствии флагов |
 | `ml-features` | `src/features.py:157` | `run_features` | Публичная обёртка: point-in-time признаки и `features_schema.json`; без сэмплирования |
 | `ml-features` | `ml/features.py:593` | `feature_dataset_run` | Standalone-диагностика; не использовать в CLI-пути из-за `limit_entities` и отсутствия схемы |
 | `ml-features` | `ml/features.py:45`, `ml/features.py:113`, `ml/features.py:358`, `ml/features.py:495`, `ml/features.py:521` | `read_ml_fact`, `prepare_panel`, `build_features`, `prepare_training_data`, `make_feature_matrix` | Переиспользовать в `ml-train`, `ml-predict` и `src.features` |
 | `ml-features` | `ml/features.py:560` | `extend_future_panel` | Переиспользовать для будущей панели прогноза; `limit_entities` оставить только в standalone-диагностике |
-| `ets-benchmark` | `src/ets.py` | `run_ets` | Бенчмарк/fallback: недельная агрегация, ETSModel по сериям, метрики на фолдах LightGBM |
+| `ets-benchmark` | `workflow.py`, `src/ets.py` | `run_ml_ets`, `run_ets` | Бенчмарк/fallback: недельная агрегация, ETSModel по сериям, метрики на фолдах LightGBM |
 | `lgbm-train-evaluate` | `src/lgbm.py` | `run_lgbm` | Единый прогон: grid из конфига, rolling-origin, метрики и bootstrap, `params.json` |
 | `leakage-audit` | `src/audit.py` | `run_audit`, `assert_downstream_allowed` | Файл подтверждений: `data/audits/<run_id>_post_hoc_confirmation.json`; отчёт: `data/audits/<run_id>_leakage.json` |
 | `forecast-reconcile` | `src/forecast.py`, `src/reconcile.py` | `run_forecast`, `reconcile_forecast` | `forecast_6w.parquet`, `reconciliation_check.json`, статус `draft`; `post_hoc.require_audit=true` включает жёсткий audit-gate |
@@ -92,24 +93,27 @@
 | `report` | `src/report.py`, `src/templates/report.md.j2`, `src/templates/report.html.j2` | `generate_report` | `data/reports/<run_id>.md` и `.html`; inline `plotly.js`, пометки `[НЕ ПРОВЕРЕНО]`/`[ИЛЛЮСТРАТИВНО]`, без внешних запросов |
 | `dashboard` | `src/dashboard.py`, `src/dashboard_data.py`, `src/dashboard_view.py`, `src/templates/dashboard.html.j2`, `src/report.py` | Streamlit-страницы, `build_dashboard_context`, `generate_static_dashboard`, `workflow.load_dashboard`, `workflow.export_dashboard`, чистые хелперы `dashboard_view` | Общий контекст для Streamlit, автономного HTML и Tkinter-GUI; `streamlit run src/dashboard.py` на `127.0.0.1`; HTML fallback `python -m src.report --static-dashboard` → `data/reports/dashboard.html` |
 | `prefect-flow` | `src/flow.py` | `ml_demo`, `ingest_task`, `features_task`, `lgbm_train_task`, `ets_task`, `audit_task`, `evaluate_task`, `forecast_task`, `reconcile_task`, `registry_fix_task`, `report_task`, `dashboard_refresh_task` | Запуск `python -m src.flow --src <файл>`; кэш `data/flow_cache/`, реестр `data/registry.sqlite`, отчёты `data/reports/`, dashboard `data/dashboard.json` |
-| `ml-train` | `planner.py:192` | `handle_ml_train` | Обернуть через `workflow.run_ml_train`; `--as-of` |
-| `ml-train` | `workflow.py:244` | `run_ml_train` | Переиспользовать как ML-оркестратор |
+| `ml-train` | `planner.py` | `handle_ml_train` | Делегирует в `workflow.run_ml_train`; `--as-of` |
+| `ml-train` | `workflow.py` | `run_ml_train` | Переиспользовать как ML-оркестратор |
 | `ml-train` | `ml/train.py:270` | `train_run` | Публичная точка входа; `as_of` применяется до хеша/`run_id` |
 | `ml-train` | `ml/splits.py:35`, `ml/splits.py:127`, `ml/splits.py:108` | `rolling_origin_folds`, `inner_tuning_folds`, `select_fold` | Переиспользовать для нарезки фолдов; обернуть общую проверку пересечений |
-| `ml-evaluate` | `planner.py:206` | `handle_ml_evaluate` | Обернуть через `workflow.run_ml_evaluate` |
-| `ml-evaluate` | `workflow.py:261` | `run_ml_evaluate` | Переиспользовать как ML-оркестратор |
+| `ml-ets` | `planner.py` | `handle_ml_ets` | Делегирует в `workflow.run_ml_ets`; `--run-id`, `--input`, `--config` |
+| `ml-ets` | `workflow.py` | `run_ml_ets` | Тяжёлый ML-оркестратор; регистрирует `_ets.json` в реестре |
+| `ml-ets` | `src/ets.py` | `run_ets` | Прогресс по фолдам; полный ETS-бенчмарк и прогноз |
+| `ml-evaluate` | `planner.py` | `handle_ml_evaluate` | Делегирует в `workflow.run_ml_evaluate` |
+| `ml-evaluate` | `workflow.py` | `run_ml_evaluate` | Переиспользовать как ML-оркестратор |
 | `ml-evaluate` | `ml/evaluate.py:224` | `evaluate_run` | Переиспользовать как публичную точку входа этапа |
 | `ml-evaluate` | `ml/evaluate.py:33`, `ml/evaluate.py:42`, `ml/evaluate.py:48`, `ml/evaluate.py:54`, `ml/evaluate.py:66` | `wape`, `mae`, `rmse`, `mase`, `interval_coverage` | Переиспользовать в обучении вместо прямого расчёта метрик |
-| `ml-predict` | `planner.py:224` | `handle_ml_predict` | Обернуть через `workflow.run_ml_predict`; `--as-of` |
-| `ml-predict` | `workflow.py:290` | `run_ml_predict` | Переиспользовать как ML-оркестратор |
+| `ml-predict` | `planner.py` | `handle_ml_predict` | Делегирует в `workflow.run_ml_predict`; `--as-of` |
+| `ml-predict` | `workflow.py` | `run_ml_predict` | Переиспользовать как ML-оркестратор |
 | `ml-predict` | `ml/predict.py:184` | `predict_run` | Публичная точка входа; предупреждает о расхождении с датой обучения |
 | `ml-predict` | `ml/predict.py:47`, `ml/predict.py:149`, `ml/predict.py:126` | `parse_horizon_days`, `_future_one_day`, `_convert_primary` | Переиспользовать внутри `predict_run`; обернуть вместе с `ml.export._horizon_token` |
-| `ml-audit` | `planner.py:238` | `handle_ml_audit` | Обернуть через `workflow.run_ml_audit` |
-| `ml-audit` | `workflow.py:308` | `run_ml_audit` | Переиспользовать как ML-оркестратор |
+| `ml-audit` | `planner.py` | `handle_ml_audit` | Делегирует в `workflow.run_ml_audit` |
+| `ml-audit` | `workflow.py` | `run_ml_audit` | Переиспользовать как ML-оркестратор |
 | `ml-audit` | `ml/leakage_audit.py:154` | `audit_run` | Переиспользовать как публичную точку входа этапа |
 | `ml-audit` | `ml/leakage_audit.py:46`, `ml/leakage_audit.py:69`, `ml/leakage_audit.py:95`, `ml/leakage_audit.py:117` | `_point_in_time`, `_target_leakage`, `_group_overlap`, `_post_hoc` | Переиспользовать как проверки; пока не вынесены в общий аудитный helpers-слой |
-| `ml-export` | `planner.py:257` | `handle_ml_export` | Единственный ML-хендлер, который уже идёт через `workflow`; оставить как образец |
-| `ml-export` | `workflow.py:336` | `run_ml_export` | Переиспользовать как ML-оркестратор |
+| `ml-export` | `planner.py` | `handle_ml_export` | Делегирует в `workflow.run_ml_export` |
+| `ml-export` | `workflow.py` | `run_ml_export` | Переиспользовать как ML-оркестратор |
 | `ml-export` | `ml/export.py:445` | `export_run` | Переиспользовать как публичную точку входа этапа |
 | `ml-export` | `ml/export.py:139`, `ml/export.py:153`, `ml/export.py:173` | `_blank_fact_frame`, `_fact_frame_from_ml`, `_fact_frame_from_classic` | Обернуть в один fact-format helper с общим `fact_header` |
 | `ml-export` | `storage.py:496` | `write_excel_book` | Переиспользовать для атомарной записи XLSX |
@@ -142,7 +146,6 @@
 
 | Область | Дублирование | Рекомендуемая обёртка |
 |---|---|---|
-| CLI/GUI ML | `planner.handle_ml_features`, `handle_ml_train`, `handle_ml_evaluate`, `handle_ml_predict`, `handle_ml_audit` вручную собирают `Result`, повторяя `workflow.run_ml_*` | Делегирование в `workflow`, как в `handle_ml_export` |
 | Конфиг | `storage.load_config` и `storage.load_yaml_config` повторяют проверку файла и обязательных секций | Общий helper проверки пути/секций |
 | Атомарная запись | `mkstemp + os.replace` повторён в `write_text_atomic`, `write_parquet_atomic`, `write_json_atomic`, `write_excel_book` | Один низкоуровневый atomic-write helper |
 | Экспорт | `workflow.run_export` использует `storage.write_excel`, ML — `storage.write_excel_book` | Единый вход экспорта XLSX |

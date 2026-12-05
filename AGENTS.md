@@ -100,6 +100,7 @@ python planner.py export --format xlsx --version v1
 python planner.py gui
 python planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
 python planner.py ml-train --config configs/model.yaml --seed 42
+python planner.py ml-ets --run-id <hash> --config configs/model.yaml
 python planner.py ml-evaluate --run-id <hash> --segments client,category,region --config configs/model.yaml
 python planner.py ml-predict --run-id <hash> --horizon 6w --level sku,client,delivery_point --config configs/model.yaml
 python planner.py ml-audit --run-id <hash> --check point-in-time,group-overlap,post-hoc --config configs/model.yaml
@@ -109,12 +110,19 @@ python planner.py dashboard --run-id <hash> --open
 
 `gui` открывает окно с полями параметров, кнопкой «Полный цикл», отдельными
 кнопками для каждой команды и блоком `ML` (`ML-признаки`, `ML-обучение`,
-`ML-аудит`, `ML-оценка`, `ML-прогноз`, `ML-экспорт`). ML-кнопки вызывают только
-оркестраторы `workflow.run_ml_*`, выполняются в фоновом потоке с процентом
-прогресса и блокируют кнопки до завершения; ошибки дублируются в общий лог.
+`ML-ETS`, `ML-аудит`, `ML-оценка`, `ML-прогноз`, `ML-экспорт`). ML-кнопки
+вызывают только оркестраторы `workflow.run_ml_*`, выполняются в фоновом потоке
+с процентом прогресса и блокируют кнопки до завершения; ошибки дублируются в
+общий лог. У ML-кнопок есть краткие подсказки при наведении.
 `ml-export` формирует `data/exports/ml_<run_id>.xlsx`; лист
 `Прогноз fact` повторяет шапку `sales_fact.csv.csv`, а отсутствующие в ML-прогнозе
 колонки оставляет пустыми.
+`ml-train` автоматически регистрирует запуск как `trained`, `ml-predict` — как
+`completed`; `ml-ets` считает полный ETS-бенчмарк на фолдах, пишет
+`data/evaluations/<run_id>_ets.json` и обновляет реестр без смены статуса.
+Полный ETS не запускается автоматически и может идти несколько часов;
+`ML_ETS_WORKERS` ускоряет расчёт. `ml-export` реестр не меняет. Ручной
+`register_run` нужен только для старых или импортированных артефактов.
 Запуск без графического дисплея завершается кодом `1` с понятным сообщением,
 а не traceback.
 `dashboard` без `--run-id` выбирает зарегистрированную latest-модель с

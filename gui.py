@@ -28,6 +28,7 @@ from workflow import (
     run_full_cycle,
     run_ingest,
     run_ml_audit,
+    run_ml_ets,
     run_ml_evaluate,
     run_ml_export,
     run_ml_features,
@@ -50,6 +51,7 @@ COMMANDS = (
 ML_COMMANDS = (
     ("ml-features", "ML-признаки"),
     ("ml-train", "ML-обучение"),
+    ("ml-ets", "ML-ETS"),
     ("ml-evaluate", "ML-оценка"),
     ("ml-predict", "ML-прогноз"),
     ("ml-audit", "ML-аудит"),
@@ -127,6 +129,17 @@ FIELD_HINTS = {
     "ML-сегменты": "Сегменты для ML-оценки через запятую, например client,category,region.",
     "ML-проверки": "Проверки утечек для ML-аудита через запятую, например point-in-time,group-overlap,post-hoc.",
     "ML-конфиг": "YAML-конфиг модели: target, признаки, метрики и пути. По умолчанию configs/model.yaml.",
+}
+
+ML_BUTTON_HINTS = {
+    "Обзор ML": "Выбрать CSV/XLSX/Parquet для ML-команд и заполнить поле «ML-файл».",
+    "ML-признаки": "Построить point-in-time признаки и сохранить Parquet для диагностики.",
+    "ML-обучение": "Обучить LightGBM и зарегистрировать запуск; поле «ML-run ID» заполнится.",
+    "ML-ETS": "Рассчитать полный ETS-бенчмарк на фолдах; может идти несколько часов.",
+    "ML-оценка": "Посчитать WAPE/MASE, покрытие и сегменты для выбранного «ML-run ID».",
+    "ML-прогноз": "Построить прогноз на 1, 3 или 6 недель и зарегистрировать completed.",
+    "ML-аудит": "Проверить утечки: point-in-time, пересечения групп и post-hoc признаки.",
+    "ML-экспорт": "Выгрузить обучение и прогноз выбранного запуска в XLSX.",
 }
 
 
@@ -1464,6 +1477,9 @@ class App(tk.Tk):
                 padx=(0, 6),
                 pady=2,
             )
+            button_hint = ML_BUTTON_HINTS.get(label)
+            if button_hint:
+                _bind_tooltip(button, button_hint)
             self._buttons.append(button)
         for column in range(4):
             actions.columnconfigure(column, weight=1)
@@ -1761,7 +1777,7 @@ class App(tk.Tk):
         items = result if isinstance(result, list) else [result]
         for item in items:
             self._append_log(format_result(item) + "\n")
-        if name == "ml-train" and isinstance(result, dict) and result.get("run_id"):
+        if name in {"ml-train", "ml-ets"} and isinstance(result, dict) and result.get("run_id"):
             self.ml_run_id_var.set(str(result["run_id"]))
         self.status_var.set("Готово")
         self._end_ml_job()
@@ -1857,6 +1873,12 @@ class App(tk.Tk):
                     params["input_path"],
                     params["metric"],
                     params["as_of"],
+                    progress=progress,
+                ),
+                "ml-ets": lambda: run_ml_ets(
+                    params["config_path"],
+                    params["run_id"],
+                    params["input_path"],
                     progress=progress,
                 ),
                 "ml-evaluate": lambda: run_ml_evaluate(

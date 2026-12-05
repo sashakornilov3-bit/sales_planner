@@ -16,12 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from storage import load_config, read_fact
 from workflow import (
+    _register_ml_run,
     export_dashboard,
     load_dashboard,
     run_baseline,
     run_full_cycle,
     run_ingest,
     run_ml_audit,
+    run_ml_ets,
     run_ml_evaluate,
     run_ml_export,
     run_ml_features,
@@ -170,7 +172,10 @@ class WorkflowTests(unittest.TestCase):
             "run_id": "abc123",
             "metadata": {"seed": 7},
         }
-        with patch("ml.train.train_run", return_value=payload) as run:
+        with (
+            patch("ml.train.train_run", return_value=payload) as run,
+            patch("workflow._register_ml_run") as register,
+        ):
             result = run_ml_train("configs/model.yaml", 7, "data.parquet", "units")
         run.assert_called_once_with(
             config_path="configs/model.yaml",
@@ -179,8 +184,96 @@ class WorkflowTests(unittest.TestCase):
             metric="units",
             as_of=None,
         )
+        register.assert_called_once_with("abc123", "configs/model.yaml", "trained")
         self.assertEqual(result["run_id"], "abc123")
         self.assertEqual(result["warnings"], ["мало данных"])
+
+    def test_ml_ets_registers_run_and_returns_output(self) -> None:
+        """ETS-бенчмарк возвращает путь и обновляет реестр без смены статуса."""
+        payload = {
+            "title": "ETS-бенчмарк",
+            "rows": [{"run_id": "abc123", "WAPE (среднее)": 0.2}],
+            "warnings": ["фолд"],
+            "run_id": "abc123",
+            "output": "data/evaluations/abc123_ets.json",
+            "metrics": {"wape": 0.2, "folds": 4},
+            "metadata": {
+                "run_id": "abc123",
+                "as_of": "2026-06-01",
+                "horizon_weeks": 6,
+                "output": "data/evaluations/abc123_ets.json",
+            },
+        }
+        callback = Mock()
+        with (
+            patch("src.ets.run_ets", return_value=payload) as run,
+            patch("workflow._register_ml_run") as register,
+        ):
+            result = run_ml_ets(
+                "configs/model.yaml", "abc123", "data.parquet", progress=callback
+            )
+        run.assert_called_once_with(
+            run_id="abc123",
+            config_path="configs/model.yaml",
+            input_path="data.parquet",
+            progress=callback,
+        )
+        register.assert_called_once_with("abc123", "configs/model.yaml", None)
+        self.assertEqual(result["run_id"], "abc123")
+        self.assertEqual(result["output"], "data/evaluations/abc123_ets.json")
+        self.assertEqual(result["metrics"], {"wape": 0.2, "folds": 4})
+        self.assertEqual(
+            result["notes"],
+            [
+                "Файл: data/evaluations/abc123_ets.json",
+                "Срез: 2026-06-01",
+                "Горизонт: 6 нед.",
+            ],
+        )
+
+    def test_ml_train_and_predict_register_runs(self) -> None:
+        """Обучение и прогноз регистрируют запуск для отчёта и дашборда."""
+        payload = {
+            "title": "ML",
+            "rows": [],
+            "warnings": [],
+            "notes": [],
+            "run_id": "abc123",
+            "metadata": {"run_id": "abc123"},
+        }
+        with (
+            patch("ml.train.train_run", return_value=payload),
+            patch("workflow._register_ml_run") as register,
+        ):
+            run_ml_train("configs/model.yaml", 7)
+        register.assert_called_once_with("abc123", "configs/model.yaml", "trained")
+        with (
+            patch("ml.predict.predict_run", return_value=payload),
+            patch("workflow._register_ml_run") as register,
+        ):
+            run_ml_predict("configs/model.yaml", "abc123")
+        register.assert_called_once_with("abc123", "configs/model.yaml", "completed")
+
+    def test_register_ml_run_calls_registry(self) -> None:
+        """Регистрация передаёт run_id, конфиг и статус в реестр."""
+        expected = {"run_id": "abc123", "status": "trained"}
+        with patch("src.registry.register_run", return_value=expected) as register:
+            result = _register_ml_run("abc123", "configs/model.yaml", "trained")
+        register.assert_called_once_with(
+            "abc123", config_path="configs/model.yaml", status="trained"
+        )
+        self.assertEqual(result, expected)
+
+    def test_register_ml_run_requires_run_id(self) -> None:
+        """Без run_id регистрация не создаёт безымянную запись."""
+        with self.assertRaisesRegex(ValueError, "не вернула run_id"):
+            _register_ml_run(None, "configs/model.yaml", "trained")
+
+    def test_register_ml_run_reports_registry_error(self) -> None:
+        """Ошибка реестра не маскируется успешным обучением."""
+        with patch("src.registry.register_run", side_effect=RuntimeError("db locked")):
+            with self.assertRaisesRegex(ValueError, "abc123.*db locked"):
+                _register_ml_run("abc123", "configs/model.yaml", "completed")
 
     def test_ml_train_and_predict_pass_as_of(self) -> None:
         """Дата среза передаётся в обучение и прогноз для единого ML-цикла."""
@@ -192,7 +285,10 @@ class WorkflowTests(unittest.TestCase):
             "run_id": "abc123",
             "metadata": {"run_id": "abc123"},
         }
-        with patch("ml.train.train_run", return_value=payload) as train:
+        with (
+            patch("ml.train.train_run", return_value=payload) as train,
+            patch("workflow._register_ml_run"),
+        ):
             run_ml_train("configs/model.yaml", 7, "data.parquet", "units", "2026-06-01")
         train.assert_called_once_with(
             config_path="configs/model.yaml",
@@ -201,7 +297,10 @@ class WorkflowTests(unittest.TestCase):
             metric="units",
             as_of="2026-06-01",
         )
-        with patch("ml.predict.predict_run", return_value=payload) as predict:
+        with (
+            patch("ml.predict.predict_run", return_value=payload) as predict,
+            patch("workflow._register_ml_run"),
+        ):
             run_ml_predict(
                 "configs/model.yaml",
                 "abc123",
@@ -236,7 +335,10 @@ class WorkflowTests(unittest.TestCase):
         }
         with patch("ml.evaluate.evaluate_run", return_value=report):
             evaluated = run_ml_evaluate("configs/model.yaml", "abc123", "client")
-        with patch("ml.predict.predict_run", return_value=forecast):
+        with (
+            patch("ml.predict.predict_run", return_value=forecast),
+            patch("workflow._register_ml_run"),
+        ):
             predicted = run_ml_predict(
                 "configs/model.yaml", "abc123", "6w", "client", "data.parquet"
             )
@@ -271,7 +373,7 @@ class WorkflowTests(unittest.TestCase):
         )
 
     def test_ml_progress_is_forwarded_to_domain_functions(self) -> None:
-        """Callback прогресса доходит до всех шести ML-команд."""
+        """Callback прогресса доходит до всех семи ML-команд."""
         callback = Mock()
         payload = {
             "title": "ML",
@@ -287,13 +389,25 @@ class WorkflowTests(unittest.TestCase):
         with patch("src.features.run_features", return_value=payload) as run:
             run_ml_features(progress=callback)
         self.assertIs(run.call_args.kwargs["progress"], callback)
-        with patch("ml.train.train_run", return_value=payload) as run:
+        with (
+            patch("ml.train.train_run", return_value=payload) as run,
+            patch("workflow._register_ml_run"),
+        ):
             run_ml_train(progress=callback)
+        self.assertIs(run.call_args.kwargs["progress"], callback)
+        with (
+            patch("src.ets.run_ets", return_value=payload) as run,
+            patch("workflow._register_ml_run"),
+        ):
+            run_ml_ets(progress=callback)
         self.assertIs(run.call_args.kwargs["progress"], callback)
         with patch("ml.evaluate.evaluate_run", return_value=payload) as run:
             run_ml_evaluate(progress=callback)
         self.assertIs(run.call_args.kwargs["progress"], callback)
-        with patch("ml.predict.predict_run", return_value=payload) as run:
+        with (
+            patch("ml.predict.predict_run", return_value=payload) as run,
+            patch("workflow._register_ml_run"),
+        ):
             run_ml_predict(progress=callback)
         self.assertIs(run.call_args.kwargs["progress"], callback)
         with patch("ml.leakage_audit.audit_run", return_value=payload) as run:

@@ -14,6 +14,7 @@ import pandas as pd
 
 from ml.evaluate import mae, mase, wape
 from ml.features import DATE, ENTITY_KEYS, TARGET, parse_as_of, read_ml_fact
+from ml.progress import ProgressCallback, report_progress
 from ml.splits import select_fold
 from storage import (
     load_config,
@@ -351,6 +352,7 @@ def run_ets(
     run_id: str | None = None,
     config_path: str = "configs/model.yaml",
     input_path: str | None = None,
+    progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Считает ETS-бенчмарк на фолдах LightGBM и прогноз на 6 недель.
 
@@ -358,6 +360,7 @@ def run_ets(
         run_id: идентификатор LightGBM-прогона; по умолчанию последний.
         config_path: путь к конфигурации ML.
         input_path: необязательный источник факта для финального прогноза.
+        progress: необязательный получатель процента выполнения.
 
     Returns:
         Сводка с метриками фолдов и путём к JSON-отчёту.
@@ -365,6 +368,7 @@ def run_ets(
     Raises:
         ValueError: нет run-артефактов, истории или валидных недельных рядов.
     """
+    report_progress(progress, 0, "ETS: подготовка")
     config = load_yaml_config(
         config_path,
         required=("data", "horizon", "paths", "target", "validation"),
@@ -378,6 +382,7 @@ def run_ets(
         snapshot = read_parquet(f"{run_dir}/features.parquet")
     except ValueError as exc:
         raise ValueError(f"Нет артефактов LightGBM-прогона {selected}: {exc}") from exc
+    report_progress(progress, 8, "ETS: чтение артефактов LightGBM")
     folds = metadata.get("folds")
     if not isinstance(folds, list) or not folds:
         raise ValueError(f"В metadata.json прогона {selected} нет фолдов")
@@ -391,6 +396,7 @@ def run_ets(
     metric = str(metadata.get("metric", config["data"].get("metric", "units")))
     target_column = str(metadata.get("target_column") or metric)
     source = input_path or str(metadata.get("data_input") or config["data"]["input"])
+    report_progress(progress, 12, "ETS: чтение факта")
     source_frame = read_ml_fact(source, horizons, config, metric)
     max_date = source_frame[DATE].max().normalize()
     requested = metadata.get("as_of") or config["data"].get("as_of")
@@ -410,10 +416,17 @@ def run_ets(
     )
     entity_keys = snapshot[keys].drop_duplicates()
     fold_reports: list[dict[str, Any]] = []
-    for fold in folds:
+    fold_count = max(1, len(folds))
+    for index, fold in enumerate(folds, start=1):
+        report_progress(
+            progress,
+            15 + 65 * (index - 1) / fold_count,
+            f"ETS: фолд {index}/{fold_count}",
+        )
         report, fold_warnings = _fold_report(snapshot, fold, keys)
         fold_reports.append(report)
         warnings_list.extend(fold_warnings)
+    report_progress(progress, 82, "ETS: итоговый прогноз")
     forecast_rows, totals, forecast_warnings = _final_forecast(
         source_daily,
         entity_keys,
@@ -456,7 +469,9 @@ def run_ets(
         "totals": totals,
         "warnings": warnings_list,
     }
+    report_progress(progress, 97, "ETS: запись отчёта")
     write_json_atomic(output, payload)
+    report_progress(progress, 100, "ETS: готово")
     rows = [
         {
             "run_id": selected,

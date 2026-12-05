@@ -17,8 +17,13 @@ from workflow import (
     run_export,
     run_forecast,
     run_ingest,
+    run_ml_audit,
+    run_ml_ets,
+    run_ml_evaluate,
     run_ml_export,
     run_ml_features,
+    run_ml_predict,
+    run_ml_train,
     run_season,
     run_validate,
 )
@@ -81,6 +86,12 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_train.add_argument("--seed", type=int, default=42)
     ml_train.add_argument("--metric", choices=("units", "kg", "amount"))
     ml_train.set_defaults(handler=handle_ml_train)
+
+    ml_ets = commands.add_parser("ml-ets", help="рассчитать ETS-бенчмарк")
+    ml_ets.add_argument("--run-id")
+    ml_ets.add_argument("--input", help="CSV, XLSX или Parquet")
+    ml_ets.add_argument("--config", default="configs/model.yaml")
+    ml_ets.set_defaults(handler=handle_ml_ets)
 
     ml_evaluate = commands.add_parser("ml-evaluate", help="оценить модель на rolling-origin")
     ml_evaluate.add_argument("--run-id")
@@ -206,10 +217,8 @@ def handle_ml_features(args: argparse.Namespace, config: dict[str, Any]) -> None
 def handle_ml_train(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Обучает LightGBM и сохраняет артефакты run."""
     del config
-    from ml.train import train_run
-
     print_result(
-        train_run(
+        run_ml_train(
             config_path=args.config,
             seed=args.seed,
             input_path=args.input,
@@ -219,33 +228,39 @@ def handle_ml_train(args: argparse.Namespace, config: dict[str, Any]) -> None:
     )
 
 
+def handle_ml_ets(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Считает ETS-бенчмарк и обновляет реестр."""
+    del config
+    print_result(
+        run_ml_ets(
+            config_path=args.config,
+            run_id=args.run_id,
+            input_path=args.input,
+        )
+    )
+
+
 def handle_ml_evaluate(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Оценивает fold-прогнозы и сохраняет отчёт."""
     del config
-    from ml.evaluate import evaluate_run
-
-    report = evaluate_run(args.run_id, args.segments or [], args.config)
     print_result(
-        {
-            "title": "ML-оценка",
-            "rows": report["rows"],
-            "warnings": report["warnings"],
-            "notes": [f"Отчёт: data/evaluations/{report['run_id']}.json"],
-        }
+        run_ml_evaluate(
+            config_path=args.config,
+            run_id=args.run_id,
+            segments=args.segments,
+        )
     )
 
 
 def handle_ml_predict(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Строит рекурсивный прогноз и сохраняет Parquet."""
     del config
-    from ml.predict import predict_run
-
     print_result(
-        predict_run(
+        run_ml_predict(
+            config_path=args.config,
             run_id=args.run_id,
             horizon=args.horizon,
             level=args.level,
-            config_path=args.config,
             input_path=args.input,
             as_of=args.as_of,
         )
@@ -255,19 +270,12 @@ def handle_ml_predict(args: argparse.Namespace, config: dict[str, Any]) -> None:
 def handle_ml_audit(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Проверяет point-in-time и пересечения."""
     del config
-    from ml.leakage_audit import audit_run
-
-    report = audit_run(args.run_id, args.check, args.config)
     print_result(
-        {
-            "title": "ML-аудит утечек",
-            "rows": [
-                {"проверка": name, "статус": value.get("status")}
-                for name, value in report["checks"].items()
-            ],
-            "warnings": report["warnings"],
-            "notes": [f"Отчёт: data/audits/{report['run_id']}_leakage.json"],
-        }
+        run_ml_audit(
+            config_path=args.config,
+            run_id=args.run_id,
+            checks=args.check,
+        )
     )
 
 

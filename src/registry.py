@@ -551,6 +551,7 @@ def _artifact_candidates(
         ("feature_importance", f"{models}/{run_id}/feature_importance.csv", None),
         ("config_snapshot", f"{models}/{run_id}/config_snapshot.yaml", None),
         ("evaluation", f"{evaluations}/{run_id}.json", None),
+        ("ets", f"{evaluations}/{run_id}_ets.json", None),
         ("audit", f"{audits}/{run_id}_leakage.json", None),
         ("forecast", f"{forecasts}/{run_id}/forecast_{weeks}w.parquet", None),
         ("forecast_metadata", f"{forecasts}/{run_id}/forecast_{weeks}w_metadata.json", None),

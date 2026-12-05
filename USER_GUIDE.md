@@ -678,7 +678,8 @@ python3 planner.py gui
 
 Команда автоматически выбирает `run_id`, генерирует `data/reports/dashboard.html`
 и при флаге `--open` открывает файл в браузере по умолчанию. Реестр она только
-читает: `register_run` не вызывается.
+читает: `register_run` не вызывается. Запуски создают и регистрируют
+`ml-train` и `ml-predict`.
 
 ```bash
 python3 planner.py dashboard
@@ -708,13 +709,14 @@ flowchart TD
     F -- да --> G["Выбрать самый свежий из реестра<br/>и предупредить об отсутствии прогноза"]
     F -- нет --> H{"Есть latest_model?"}
     H -- да --> I["Fallback на latest_model<br/>без явного run_id"]
-    H -- нет --> J["Ошибка: выполните ml-train<br/>и register_run"]
+    H -- нет --> J["Ошибка: выполните ml-train<br/>или register_run"]
 ```
 
-Если latest-модель ещё не зарегистрирована, команда не меняет реестр. При
-непустом реестре она выводит предупреждение и выбирает зарегистрированный
-запуск; при пустом реестре остаётся fallback на latest-модель. Чтобы открыть
-именно эту модель, сначала выполните `register_run`:
+Если latest-модель ещё не зарегистрирована (например, создана старой версией
+или напрямую через доменный модуль), команда не меняет реестр. При непустом
+реестре она выводит предупреждение и выбирает зарегистрированный запуск; при
+пустом реестре остаётся fallback на latest-модель. Чтобы открыть именно эту
+модель, сначала выполните `register_run`:
 
 ```bash
 python3 -c "from src.registry import register_run; print(register_run('<run_id>', status='completed'))"
@@ -832,12 +834,12 @@ GUI не хранит отдельный профиль настроек: при
 
 | Поле | Что подставлять | Зачем и какая команда использует |
 |---|---|---|
-| `ML-файл` | путь к очищенному CSV/XLSX/Parquet с каноническими колонками; пусто — `data.input` из `configs/model.yaml` | Источник для `ML-признаки`, `ML-обучение`, `ML-прогноз`. Если файл не указан и в конфиге нет `data.input`, команда завершится ошибкой. |
+| `ML-файл` | путь к очищенному CSV/XLSX/Parquet с каноническими колонками; пусто — `data.input` из `configs/model.yaml` | Источник для `ML-признаки`, `ML-обучение`, `ML-ETS` и `ML-прогноз`. Если файл не указан и в конфиге нет `data.input`, команда завершится ошибкой. |
 | `ML-конфиг` | `configs/model.yaml` | Параметры модели, target, метрики, пути и список сегментов. Используется всеми ML-командами и дашбордом. |
 | `ML-метрика` | `units`, `kg` или `amount` | Целевая метрика для `ML-признаки` и `ML-обучение`. `ML-прогноз` берёт метрику из метаданных обученной модели. |
 | `ML-горизонт` | `1w`, `3w` или `6w`; по умолчанию `6w` | Длина прогноза для `ML-прогноз` и горизонт выгрузки для `ML-экспорт`. |
 | `ML-уровень` | например `sku,client,delivery_point` | Уровень агрегации для `ML-прогноз`. Поддерживаются алиасы вроде `client`, `sku`, `delivery_point`, `category`, `region`, `channel`, `brand`. |
-| `ML-run ID` | пусто или конкретный `run_id` | Идентификатор модели для `ML-оценка`, `ML-прогноз`, `ML-аудит`, `ML-экспорт` и дашборда. После `ML-обучение` заполняется автоматически. Для дашборда пустое значение означает latest-зарегистрированный запуск из реестра; latest-модель используется только при пустом реестре. |
+| `ML-run ID` | пусто или конкретный `run_id` | Идентификатор модели для `ML-ETS`, `ML-оценка`, `ML-прогноз`, `ML-аудит`, `ML-экспорт` и дашборда. После `ML-обучение` заполняется автоматически. `ML-обучение` и `ML-прогноз` также автоматически регистрируют запуск в реестре. Для дашборда пустое значение означает latest-зарегистрированный запуск из реестра; latest-модель используется только при пустом реестре. |
 | `ML-output` | относительный путь XLSX; пусто — `data/exports/ml_<run_id>.xlsx` | Куда записать файл `ML-экспорт`. |
 | `ML-срез (as-of)` | `ГГГГ-ММ-ДД` или `ДД.ММ.ГГГГ` | Единая дата среза для `ML-признаки`, `ML-обучение` и `ML-прогноз`: признаки строятся строго по данным до неё, обучение использует тот же срез, а прогноз явно сверяет его с датой обучения. Кнопки `▲`/`▼`, стрелки и колесо меняют день. Пустое поле использует `data.as_of` из конфига или последнюю дату данных; для `ML-признаки` пустая дата при `null` в конфиге остаётся ошибкой. |
 | `ML-seed` | целое число, обычно `42` | Зерно воспроизводимости для `ML-обучение`. |
@@ -852,11 +854,34 @@ GUI не хранит отдельный профиль настроек: при
 
 1. Заполните `ML-файл`, `ML-конфиг` и `ML-метрику`. Для отдельного point-in-time
    набора укажите `ML-срез (as-of)`; одна дата используется всеми ML-командами.
-2. Нажмите `ML-обучение`; поле `ML-run ID` заполнится автоматически.
-3. Выполните `ML-аудит` и `ML-оценка`, затем `ML-прогноз` с нужными
-   `ML-горизонт` и `ML-уровень`; дата среза остаётся той же.
-4. Выполните `ML-экспорт`; при необходимости задайте `ML-output`.
-5. Откройте `Дашборд` и проверьте выбранный `ML-run ID`.
+2. Нажмите `ML-обучение`; поле `ML-run ID` заполнится автоматически, а запуск
+   появится в реестре со статусом `trained`.
+3. При необходимости нажмите `ML-ETS`, чтобы рассчитать полный ETS-бенчмарк
+   на фолдах. Шаг не автоматический и может идти несколько часов.
+4. Выполните `ML-аудит` и `ML-оценка`, затем `ML-прогноз` с нужными
+   `ML-горизонт` и `ML-уровень`; дата среза остаётся той же. После прогноза
+   запуск обновляется в реестре до `completed`.
+5. Выполните `ML-экспорт`; при необходимости задайте `ML-output`.
+6. Откройте `Дашборд` и проверьте выбранный `ML-run ID`.
+
+#### Если оставить ML-поля пустыми и нажать `ML-ETS`
+
+`ML-ETS` использует не все поля формы:
+
+| Поле | Поведение при пустом значении |
+|---|---|
+| `ML-run ID` | Берётся последняя обученная модель из `data/models/latest.json`. Если latest-модели нет, появится ошибка «Нет обученной модели: сначала выполните ml-train». |
+| `ML-файл` | Берётся путь из `metadata.json` выбранной модели (`data_input`), иначе `data.input` из `ML-конфига`. Если файл недоступен, будет ошибка чтения. |
+| `ML-конфиг` | Подставляется `configs/model.yaml`. |
+| `ML-метрика`, `ML-горизонт`, `ML-уровень`, `ML-output`, `ML-срез (as-of)` | Для ETS не используются: метрика, срез и горизонт берутся из метаданных модели и конфига. |
+| `ML-seed` | Должен оставаться целым числом. Если очистить его вместе со всеми полями, GUI не запустит ETS и покажет «ML-seed должен быть целым числом». |
+| `ML-segments`, `ML-проверки` | Для ETS не используются. |
+
+Если `ML-run ID` и `ML-файл` пусты, но latest-модель существует и её
+`data_input` доступен, `ML-ETS` запустит полный ETS-бенчмарк для последней
+модели. Это может занять несколько часов; прогноз не создаётся, статус запуска
+в реестре не меняется, а `_ets.json` добавляется в артефакты. Если нужна другая
+модель, заполните `ML-run ID` явно.
 
 #### Пример: прогноз, начинающийся 05.12.2023
 
@@ -1017,7 +1042,7 @@ data:
 - `Ингест`, `Базовая линия`, `Сезонность`, `Прогноз`, `Дезагрегация`,
   `Валидация`, `Экспорт` — выполнение отдельной команды.
 - `Очистить лог` — очистка области вывода.
-- `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`,
+- `ML-признаки`, `ML-обучение`, `ML-ETS`, `ML-аудит`, `ML-оценка`, `ML-прогноз`,
   `ML-экспорт` — отдельные ML-команды. Они выполняются в фоновом потоке:
   под кнопками видны процент и текущий этап, окно остаётся отзывчивым, а кнопки
   блокируются до завершения. Кнопки отмены нет.
@@ -1165,6 +1190,7 @@ stateDiagram-v2
 | `data/models/<run_id>/` | `ml-train` | модель, метаданные, fold-прогнозы | да, если запуск не нужен |
 | `data/audits/<run_id>_leakage.json` | `ml-audit` | проверки утечек и post-hoc | да, пересоздаётся |
 | `data/evaluations/<run_id>.json` | `ml-evaluate` | WAPE/MASE/MAE/RMSE, сегменты | да, пересоздаётся |
+| `data/evaluations/<run_id>_ets.json` | `ml-ets` | полный ETS-бенчмарк на фолдах | да, пересоздаётся |
 | `data/forecasts/<run_id>/forecast_6w.parquet` | `ml-predict` | ML-прогноз и интервалы | да, если прогноз не нужен |
 | `data/manifests/<run_id>.json` | ML-цикл | хеши входа, конфига, кода и окружения | нет, нужен для приёмки |
 | `data/registry.sqlite` | ML-цикл | запуски, артефакты, метрики, решения | нет, это журнал аудита |
@@ -1532,6 +1558,7 @@ flowchart LR
     B --> C["features.parquet + registry"]
     C --> D["ml-train"]
     D --> E["model.txt + metadata + folds"]
+    E --> ETS["ml-ets: полный ETS-бенчмарк"]
     E --> F["ml-audit"]
     E --> G["ml-evaluate"]
     F --> H["audit OK?"]
@@ -1565,6 +1592,7 @@ flowchart LR
 ```bash
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2024-12-01
 python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2024-12-01
+python3 planner.py ml-ets --run-id <run_id> --config configs/model.yaml
 python3 planner.py ml-audit --check point-in-time,group-overlap,post-hoc
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region --config configs/model.yaml
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client,delivery_point --as-of 2024-12-01 --config configs/model.yaml
@@ -1584,6 +1612,7 @@ data/models/<run_id>/metadata.json
 data/models/<run_id>/fold_predictions.parquet
 data/audits/<run_id>_leakage.json
 data/evaluations/<run_id>.json
+data/evaluations/<run_id>_ets.json
 data/forecasts/<run_id>/forecast_6w.parquet
 data/exports/ml_<run_id>.xlsx
 data/reports/<run_id>.md
@@ -1661,7 +1690,7 @@ flowchart LR
 flowchart TD
     S["1. Подготовить входной файл<br/>и проверить даты"] --> F["2. ml-features<br/>--as-of 2023-12-04"]
     F --> T["3. ml-train<br/>--as-of 2023-12-04 --seed 42"]
-    T --> RID["run_id и metadata.json<br/>latest.json — только подсказка"]
+    T --> RID["run_id и metadata.json<br/>реестр: trained автоматически"]
     RID --> A["4. ml-audit"]
     RID --> EV["5. ml-evaluate"]
     A --> G{"Критических находок нет?"}
@@ -1670,7 +1699,7 @@ flowchart TD
     EV --> P
     P --> PAR["forecast_6w.parquet"]
     PAR --> XLS["7. ml-export<br/>ml_<run_id>.xlsx"]
-    PAR --> REG["8. register_run<br/>реестр и манифест"]
+    PAR --> REG["8. реестр: completed<br/>манифест и latest автоматически"]
     REG --> REP["9. src.report --run-id<br/><run_id>.md и .html"]
     REG --> DASH["10. src.report --static-dashboard<br/>data/reports/dashboard.html"]
     DASH --> GUI["11. GUI → Дашборд<br/>ML-run ID = <run_id>"]
@@ -1760,8 +1789,15 @@ PY
 
 Ожидаемо: `as_of = 2023-12-04`, `metric = units`, `seed = 42`.
 
-Важно: `ml-train` создаёт артефакты модели, но **не добавляет запись** в
-`data/registry.sqlite`. Регистрация — отдельный шаг 8.
+Опционально рассчитайте полный ETS-бенчмарк:
+
+```bash
+python3 planner.py ml-ets --run-id <run_id> --input data/sales_fact.csv
+```
+
+`ml-train` автоматически регистрирует запуск в `data/registry.sqlite` как
+`trained`. `ml-ets` добавляет ETS-отчёт в артефакты реестра, не меняя статус
+запуска; шаг может идти несколько часов.
 
 #### 16.5.6. Шаг 4. Аудит утечек
 
@@ -1844,8 +1880,10 @@ python3 planner.py ml-export \
 
 #### 16.5.10. Шаг 8. Регистрация запуска
 
-Это обязательный шаг, если отчёт и дашборд должны показывать именно новый
-`run_id`.
+Для обычного CLI/GUI-цикла отдельный шаг не нужен: `ml-train` автоматически
+регистрирует запуск как `trained`, а `ml-predict` обновляет его до `completed`.
+Ручная регистрация нужна для старых или импортированных артефактов, а также
+если запуск создавался напрямую через доменные модули.
 
 ```bash
 python3 -c "from src.registry import register_run; print(register_run('<run_id>', status='completed'))"
@@ -1943,14 +1981,15 @@ sequenceDiagram
 
     U->>CLI: ml-train --as-of 2023-12-04
     CLI->>FS: model.txt, metadata.json, folds
+    CLI->>REG: register_run(<run_id>, trained)
     U->>CLI: ml-audit / ml-evaluate
     CLI->>FS: audit.json, evaluation.json
     U->>CLI: ml-predict --as-of 2023-12-04
     CLI->>FS: forecast_6w.parquet
+    CLI->>REG: register_run(<run_id>, completed)
+    REG->>FS: record, manifest, latest
     U->>CLI: ml-export
     CLI->>FS: ml_<run_id>.xlsx
-    U->>REG: register_run(<run_id>)
-    REG->>FS: record, manifest, latest
     U->>REP: report --run-id <run_id>
     REP->>FS: <run_id>.md, <run_id>.html
     U->>REP: static-dashboard --run-id <run_id>
@@ -1968,7 +2007,7 @@ flowchart TD
     A["Открыт дашборд"] --> B{"Указан ML-run ID?"}
     B -- да --> C{"run_id есть в registry.sqlite?"}
     B -- нет --> D["planner.py dashboard: latest_model в реестре,<br/>затем latest реестра; GUI: latest реестра"]
-    C -- нет --> E["Ошибка: запуск отсутствует в реестре.<br/>Выполнить register_run или flow"]
+    C -- нет --> E["Ошибка: запуск отсутствует в реестре.<br/>Повторить ml-train/ml-predict<br/>или выполнить register_run"]
     C -- да --> F{"Есть forecast_6w.parquet?"}
     D --> F
     F -- нет --> G["Выполнить ml-predict"]
@@ -2156,23 +2195,23 @@ flowchart TD
 ### 18.1. Почему новый запуск не появился в GUI-дашборде
 
 GUI-дашборд читает **только** `data/registry.sqlite` и артефакты выбранного
-запуска. Команды `ML-обучение`, `ML-прогноз` и `ML-экспорт` создают модель,
-прогноз и XLSX, но **не регистрируют** запуск в реестре. Реестр обновляет
-полный Prefect flow (`python3 -m src.flow --src ...`) или явный вызов
-`register_run`.
+запуска. `ML-обучение` автоматически регистрирует запуск как `trained`, а
+`ML-прогноз` обновляет его до `completed`. `ML-экспорт` реестр не меняет.
+Для старых или импортированных артефактов реестр обновляет полный Prefect flow
+(`python3 -m src.flow --src ...`) или явный вызов `register_run`.
 
 Поэтому возможны две разные ситуации:
 
-- в реестре есть старый запуск, а `latest_model` уже указывает на новый:
-  GUI без `ML-run ID` покажет старый запуск из реестра, потому что реестр
-  не пуст; `planner.py dashboard` выберет новый запуск только если он уже
-  зарегистрирован и у него есть прогноз;
+- в реестре есть старый запуск, а `latest_model` указывает на новый, который
+  не регистрировался автоматически (старая версия или прямой вызов доменного
+  модуля): GUI без `ML-run ID` покажет старый запуск из реестра; нужно
+  повторить `ml-train`/`ml-predict` или выполнить `register_run`;
 - в `ML-run ID` введён `run_id`, которого нет в реестре: GUI покажет ошибку
   «Запуск ... отсутствует в реестре» и не подменит его старым запуском;
   `planner.py dashboard --run-id` также завершится ошибкой.
 
 Пример из артефактов проекта: модель `f0b32546d033` существует, но в
-`data/registry.sqlite` её нет — там только `76fb98e986ab` и `5292d975b8ff`.
+`data/registry.sqlite` её нет, потому что она создана до авторегистрации.
 При этом `data/models/f0b32546d033/metadata.json` показывает
 `as_of=2023-10-04`, а `forecast_6w.parquet` покрывает `2023-10-05..2023-11-15`
 — это другой срез, не `2023-12-05`. Артефакты модели, прогноза, аудита, оценки
@@ -2188,9 +2227,9 @@ GUI-дашборд читает **только** `data/registry.sqlite` и ар�
 
 | Симптом | Причина | Действие |
 |---|---|---|
-| `Реестр` пуст | нет `registry.sqlite` или не было зарегистрированного запуска | выполнить Prefect flow; `ml-train` создаёт артефакты, но не запись реестра |
-| Дашборд показывает старый запуск | в реестре только старый `run_id`, а `latest_model` ещё не зарегистрирована | выполнить flow/`register_run` для нового запуска; GUI берёт latest реестра |
-| Ошибка «Запуск ... отсутствует в реестре» | введён `run_id`, которого нет в `registry.sqlite` | выполнить flow/регистрацию или очистить поле |
+| `Реестр` пуст | нет `registry.sqlite` или не было зарегистрированного запуска | выполнить `ml-train` или Prefect flow; `ml-train` регистрирует запуск как `trained` |
+| Дашборд показывает старый запуск | `latest_model` указывает на запуск, созданный старой версией без авторегистрации | повторить `ml-train`/`ml-predict` или выполнить `register_run`; GUI берёт latest реестра |
+| Ошибка «Запуск ... отсутствует в реестре» | введён `run_id`, которого нет в `registry.sqlite` | повторить `ml-train`/`ml-predict`, выполнить `register_run` или очистить поле |
 | `Прогноз` показывает причину | нет `forecast_6w.parquet` | выполнить `ml-predict` |
 | `Метрики` пусты | нет evaluation или запуск ещё `trained` | выполнить `ml-evaluate` |
 | `Аудит` содержит FAIL | сработали проверки утечек | прочитать причины и не использовать прогноз как план |
@@ -2233,12 +2272,14 @@ python3 planner.py export --format xlsx --version v1
 # ML-контур
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2026-06-01
 python3 planner.py ml-train --config configs/model.yaml --seed 42 --as-of 2026-06-01
+python3 planner.py ml-ets --run-id <run_id> --config configs/model.yaml
 python3 planner.py ml-audit --run-id <run_id> --check point-in-time,group-overlap,post-hoc
 python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region
 python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client --as-of 2026-06-01
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
 
-# Регистрация запуска для отчёта и дашборда
+# ml-train/ml-predict уже зарегистрировали запуск;
+# для старых артефактов при необходимости:
 python3 -c "from src.registry import register_run; print(register_run('<run_id>', status='completed'))"
 
 # GUI

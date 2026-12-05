@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Проверки SQLite-реестра запусков и манифестов воспроизводимости."""
 
+import hashlib
 import json
 import sqlite3
 import sys
@@ -160,6 +161,25 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(latest_model["manifest"], f"data/manifests/{run_id}.json")
         self.assertEqual(latest_forecast["run_id"], run_id)
         self.assertEqual(latest_forecast["forecast"], f"data/forecasts/{run_id}/forecast_6w.parquet")
+
+    def test_manifest_includes_ets_artifact(self) -> None:
+        """ETS-отчёт попадает в манифест с корректным SHA-256."""
+        run_id = "abcdef123456"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root, run_id)
+            ets_path = root / f"data/evaluations/{run_id}_ets.json"
+            _write_json(ets_path, {"run_id": run_id, "model": "ets"})
+            ets_sha = hashlib.sha256(ets_path.read_bytes()).hexdigest()
+            with patch("storage.data_root", return_value=root):
+                registry.register_run(run_id, "configs/model.yaml", status="trained")
+            manifest = json.loads(
+                (root / f"data/manifests/{run_id}.json").read_text(encoding="utf-8")
+            )
+        artifacts = {item["kind"]: item for item in manifest["artifacts"]}
+        self.assertIn("ets", artifacts)
+        self.assertEqual(artifacts["ets"]["path"], f"data/evaluations/{run_id}_ets.json")
+        self.assertEqual(artifacts["ets"]["sha256"], ets_sha)
 
     def test_missing_manifest_makes_acceptance_fail(self) -> None:
         """Отсутствие манифеста — безусловный FAIL приёмки."""

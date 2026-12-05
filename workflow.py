@@ -246,6 +246,24 @@ def run_ml_features(
     )
 
 
+def _register_ml_run(
+    run_id: str | None,
+    config_path: str,
+    status: str | None,
+) -> dict[str, Any]:
+    """Регистрирует ML-запуск, чтобы его видели отчёт и дашборд."""
+    if not run_id:
+        raise ValueError("ML-команда не вернула run_id: запуск не зарегистрирован")
+    from src.registry import register_run
+
+    try:
+        return register_run(run_id, config_path=config_path, status=status)
+    except Exception as exc:
+        raise ValueError(
+            f"ML-запуск {run_id} создан, но регистрация в реестре не удалась: {exc}"
+        ) from exc
+
+
 def run_ml_train(
     config_path: str = "configs/model.yaml",
     seed: int = 42,
@@ -254,7 +272,7 @@ def run_ml_train(
     as_of: str | None = None,
     progress: ProgressCallback | None = None,
 ) -> Result:
-    """Обучает ML-модель и возвращает run_id и метрики."""
+    """Обучает ML-модель, регистрирует запуск и возвращает run_id и метрики."""
     from ml.train import train_run
 
     extra = {"progress": progress} if progress is not None else {}
@@ -266,6 +284,7 @@ def run_ml_train(
         as_of=as_of,
         **extra,
     )
+    _register_ml_run(payload.get("run_id"), config_path, "trained")
     return make_result(
         str(payload.get("title", "ML-обучение")),
         payload.get("rows"),
@@ -273,6 +292,43 @@ def run_ml_train(
         payload.get("notes"),
         run_id=payload.get("run_id"),
         metadata=payload.get("metadata"),
+    )
+
+
+def run_ml_ets(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    input_path: str | None = None,
+    progress: ProgressCallback | None = None,
+) -> Result:
+    """Считает ETS-бенчмарк, обновляет реестр и возвращает сводку."""
+    from src.ets import run_ets
+
+    extra = {"progress": progress} if progress is not None else {}
+    payload = run_ets(
+        run_id=run_id,
+        config_path=config_path,
+        input_path=input_path,
+        **extra,
+    )
+    selected = payload.get("run_id")
+    _register_ml_run(selected, config_path, None)
+    output = str(payload.get("output", ""))
+    notes = [f"Файл: {output}"] if output else []
+    metadata = payload.get("metadata") or {}
+    if metadata.get("as_of"):
+        notes.append(f"Срез: {metadata['as_of']}")
+    if metadata.get("horizon_weeks"):
+        notes.append(f"Горизонт: {metadata['horizon_weeks']} нед.")
+    return make_result(
+        str(payload.get("title", "ETS-бенчмарк")),
+        payload.get("rows"),
+        payload.get("warnings"),
+        notes,
+        run_id=selected,
+        output=output,
+        metrics=payload.get("metrics"),
+        metadata=metadata,
     )
 
 
@@ -306,7 +362,7 @@ def run_ml_predict(
     as_of: str | None = None,
     progress: ProgressCallback | None = None,
 ) -> Result:
-    """Строит ML-прогноз и возвращает недельную сводку."""
+    """Строит ML-прогноз, регистрирует запуск и возвращает недельную сводку."""
     from ml.predict import predict_run
 
     extra = {"progress": progress} if progress is not None else {}
@@ -320,12 +376,14 @@ def run_ml_predict(
         **extra,
     )
     output = str(payload.get("output", ""))
+    selected = payload.get("metadata", {}).get("run_id")
+    _register_ml_run(selected, config_path, "completed")
     return make_result(
         str(payload.get("title", "ML-прогноз")),
         payload.get("rows"),
         payload.get("warnings"),
         [f"Файл: {output}"] if output else [],
-        run_id=payload.get("metadata", {}).get("run_id"),
+        run_id=selected,
         output=output,
     )
 
