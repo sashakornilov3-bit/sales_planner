@@ -188,8 +188,12 @@ def prepare_panel(
             work[name] = numeric_series(work[name]).fillna(0.0)
             extras.append(str(name))
 
+    work["_target_promo"] = work["_target_value"].where(work["_is_promo"], 0.0)
+    work["_target_nonpromo"] = work["_target_value"].where(~work["_is_promo"], 0.0)
     aggregations: dict[str, str] = {
         "_target_value": "sum",
+        "_target_promo": "sum",
+        "_target_nonpromo": "sum",
         "_qty_value": "sum",
         "_kg_value": "sum",
         "_amount_value": "sum",
@@ -214,6 +218,8 @@ def prepare_panel(
         .rename(
             columns={
                 "_target_value": TARGET,
+                "_target_promo": "y_promo",
+                "_target_nonpromo": "y_nonpromo",
                 "_qty_value": "qty",
                 "_kg_value": "kg",
                 "_amount_value": "amount_no_vat",
@@ -248,6 +254,10 @@ def prepare_panel(
         if name in panel:
             panel[name] = panel.groupby(list(ENTITY_KEYS), sort=False, dropna=False)[name].ffill()
     panel[TARGET] = panel[TARGET].fillna(0.0)
+    panel["y_promo"] = panel.get("y_promo", 0.0)
+    panel["y_nonpromo"] = panel.get("y_nonpromo", 0.0)
+    panel["y_promo"] = pd.to_numeric(panel["y_promo"], errors="coerce").fillna(0.0)
+    panel["y_nonpromo"] = pd.to_numeric(panel["y_nonpromo"], errors="coerce").fillna(0.0)
     panel["is_promo"] = panel["is_promo"].fillna(0).astype(int)
     panel["promo_type"] = panel["promo_type"].fillna("none").astype(str)
     panel["promo_article"] = panel["promo_article"].fillna("none").astype(str)
@@ -258,6 +268,7 @@ def prepare_panel(
     panel["censored"] = panel[date_column] > (
         cutoff - pd.Timedelta(days=int(model_config["target"].get("censoring_days", 7)))
     )
+    panel = add_promo_profile(panel, model_config)
     return panel
 
 
@@ -333,6 +344,119 @@ def _calendar_features(frame: pd.DataFrame, date_column: str, country: str) -> N
     years = sorted({int(year) for year in dates.dt.year.dropna().unique()})
     holiday_dates = holidays.country_holidays(country, years=years)
     frame["is_holiday"] = dates.dt.normalize().isin(holiday_dates).astype("int8")
+
+
+def promo_mode(config: dict[str, Any]) -> str:
+    """Возвращает режим учёта промо в ML-прогнозе."""
+    mode = str(config.get("model", {}).get("promo_mode", "legacy")).strip().lower()
+    if mode not in {"legacy", "separate_models"}:
+        raise ValueError(f"Неизвестный режим промо: {mode}")
+    return mode
+
+
+def _promo_profile_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Возвращает настройки исторического промо-профиля."""
+    raw = config.get("model", {}).get("promo_profile", {})
+    return raw if isinstance(raw, dict) else {}
+
+
+def _safe_rate(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
+    """Считает долю с защитой от деления на ноль."""
+    num = pd.to_numeric(numerator, errors="coerce").fillna(0.0)
+    den = pd.to_numeric(denominator, errors="coerce").fillna(0.0)
+    return pd.Series(np.where(den > 0, num / den, 0.0), index=num.index, dtype=float)
+
+
+def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFrame:
+    """Строит исторический промо-профиль без утечки будущего.
+
+    Профиль считается только по строкам с известным фактом (`y` не NaN) и по
+    датам до `as_of`. Для будущих дат берётся наиболее специфичный доступный
+    уровень: категория+день недели+месяц, затем категория+месяц, затем категория.
+    """
+    profile_cfg = _promo_profile_config(config)
+    window_days = max(7, int(profile_cfg.get("window_days", 56)))
+    min_history_days = max(1, int(profile_cfg.get("min_history_days", 28)))
+    source = panel.copy()
+    source[DATE] = pd.to_datetime(source[DATE], errors="coerce")
+    source = source[source[DATE].notna()].copy()
+    known = source[source[TARGET].notna()].copy()
+    known = known.sort_values(DATE)
+    if known.empty:
+        out = source[[*ENTITY_KEYS, DATE]].copy()
+        out["promo_rate_hist"] = 0.0
+        out["promo_share_hist"] = 0.0
+        return out
+    max_date = known[DATE].max().normalize()
+    history_start = max_date - pd.Timedelta(days=window_days - 1)
+    hist = known[known[DATE] >= history_start].copy()
+    if hist.empty or hist[DATE].nunique() < min_history_days:
+        hist = known.copy()
+
+    hist["_dow"] = hist[DATE].dt.day_of_week.astype("int16")
+    hist["_month"] = hist[DATE].dt.month.astype("int16")
+    hist["_promo_qty"] = pd.to_numeric(hist.get("y_promo", 0.0), errors="coerce").fillna(0.0)
+    hist["_total_qty"] = pd.to_numeric(hist.get(TARGET, 0.0), errors="coerce").fillna(0.0)
+    hist["_promo_flag"] = (hist["_promo_qty"] > 0).astype(float)
+
+    base = source[[*ENTITY_KEYS, DATE] + (["Категория"] if "Категория" in source.columns else [])].copy()
+    base["_dow"] = base[DATE].dt.day_of_week.astype("int16")
+    base["_month"] = base[DATE].dt.month.astype("int16")
+    if "Категория" not in base.columns:
+        base["Категория"] = "не указано"
+
+    def agg(keys: list[str], suffix: str) -> pd.DataFrame:
+        grouped = hist.groupby(keys, dropna=False).agg(
+            _promo_days=("_promo_flag", "sum"),
+            _days=("_promo_flag", "size"),
+            _promo_qty=("_promo_qty", "sum"),
+            _total_qty=("_total_qty", "sum"),
+        ).reset_index()
+        grouped[f"rate_{suffix}"] = _safe_rate(grouped["_promo_days"], grouped["_days"])
+        grouped[f"share_{suffix}"] = _safe_rate(grouped["_promo_qty"], grouped["_total_qty"])
+        return grouped[[*keys, f"rate_{suffix}", f"share_{suffix}"]]
+
+    cat_dow_month = agg(["Категория", "_dow", "_month"], "cdm")
+    cat_month = agg(["Категория", "_month"], "cm")
+    cat = agg(["Категория"], "c")
+    global_rate = float((hist["_promo_flag"] > 0).mean())
+    global_share = float(_safe_rate(hist["_promo_qty"], hist["_total_qty"]).mean())
+
+    merged = base.merge(cat_dow_month, on=["Категория", "_dow", "_month"], how="left")
+    merged = merged.merge(cat_month, on=["Категория", "_month"], how="left")
+    merged = merged.merge(cat, on=["Категория"], how="left")
+    merged["promo_rate_hist"] = (
+        merged["rate_cdm"].fillna(merged["rate_cm"]).fillna(merged["rate_c"]).fillna(global_rate)
+    )
+    merged["promo_share_hist"] = (
+        merged["share_cdm"].fillna(merged["share_cm"]).fillna(merged["share_c"]).fillna(global_share)
+    )
+    return merged[[*ENTITY_KEYS, DATE, "promo_rate_hist", "promo_share_hist"]]
+
+
+def add_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFrame:
+    """Добавляет исторический промо-профиль к панели."""
+    if (
+        "promo_rate_hist" in panel.columns
+        and "promo_share_hist" in panel.columns
+        and panel["promo_rate_hist"].notna().all()
+        and panel["promo_share_hist"].notna().all()
+    ):
+        return panel
+    profile_cfg = _promo_profile_config(config)
+    source = str(profile_cfg.get("source", "historical")).strip().lower()
+    if source in {"none", "off", "disabled"}:
+        result = panel.copy()
+        result["promo_rate_hist"] = 0.0
+        result["promo_share_hist"] = 0.0
+        return result
+    if source != "historical":
+        raise ValueError(f"Неизвестный источник промо-профиля: {source}")
+    profile = _historical_promo_profile(panel, config)
+    merged = panel.merge(profile, on=[*ENTITY_KEYS, DATE], how="left")
+    merged["promo_rate_hist"] = pd.to_numeric(merged["promo_rate_hist"], errors="coerce").fillna(0.0)
+    merged["promo_share_hist"] = pd.to_numeric(merged["promo_share_hist"], errors="coerce").fillna(0.0)
+    return merged
 
 
 def _registry_entry(
@@ -424,6 +548,25 @@ def build_features(
                 _registry_entry(name, "promo", 0, "medium", "planning_assumption", scope="same_row")
             )
 
+    profile_cfg = _promo_profile_config(model_config)
+    if promo_mode(model_config) == "separate_models" and str(profile_cfg.get("source", "historical")).lower() == "historical":
+        if "promo_rate_hist" not in frame:
+            frame = add_promo_profile(frame, model_config)
+        if "promo_share_hist" not in frame:
+            frame["promo_share_hist"] = 0.0
+        for name in ("promo_rate_hist", "promo_share_hist"):
+            frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(0.0)
+            registry.append(
+                _registry_entry(
+                    name,
+                    "historical_promo_profile",
+                    0,
+                    "medium",
+                    "before_prediction",
+                    scope="historical_profile",
+                )
+            )
+
     post_hoc = config.get("post_hoc", {})
     post_hoc_columns = {
         "posthoc_shelf_life": ("shelf_life", "medium"),
@@ -499,6 +642,7 @@ def prepare_training_data(
     model_config: dict[str, Any],
     metric: str,
     as_of: object,
+    target_name: str = TARGET,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str], list[str]]:
     """Готовит обучающую таблицу, реестр и списки признаков."""
     panel = prepare_panel(frame, horizons, model_config, metric, as_of)
@@ -513,7 +657,9 @@ def prepare_training_data(
     training = features[features[date_column] <= cutoff].copy()
     if ready_column in training:
         training = training[training[ready_column].notna()].copy()
-    training = training[training[TARGET].notna()].reset_index(drop=True)
+    if target_name not in training.columns:
+        training[target_name] = 0.0
+    training = training[training[target_name].notna()].reset_index(drop=True)
     columns = feature_columns(training, registry)
     categorical = categorical_columns(registry)
     return training, registry, columns, categorical
@@ -576,19 +722,36 @@ def extend_future_panel(
     )
     future_dates = pd.date_range(cutoff + pd.Timedelta(days=1), periods=days, freq="D")
     chunks: list[pd.DataFrame] = []
+    mode = promo_mode(model_config)
+    profile_cfg = _promo_profile_config(model_config)
+    use_profile = mode == "separate_models" and str(profile_cfg.get("source", "historical")).lower() == "historical"
+    future_fill = int(model_config.get("features", {}).get("promo", {}).get("future_fill", 0))
     for future_date in future_dates:
         chunk = last.copy()
         chunk[date_column] = future_date
         chunk[TARGET] = pd.NA
-        chunk["is_promo"] = int(
-            model_config.get("features", {}).get("promo", {}).get("future_fill", 0)
-        )
+        chunk["y_promo"] = 0.0
+        chunk["y_nonpromo"] = 0.0
         chunk["promo_type"] = "none"
         chunk["promo_article"] = "none"
         chunk["censored"] = False
+        chunk["is_promo"] = future_fill
         chunks.append(chunk)
     future = pd.concat(chunks, ignore_index=True)
-    return pd.concat([panel, future], ignore_index=True, sort=False)
+    result = pd.concat([panel, future], ignore_index=True, sort=False)
+    if use_profile:
+        # Профиль считаем только по фактической истории (известная цель).
+        history = result[result[TARGET].notna()].copy()
+        if history.empty:
+            history = result[result[date_column] <= cutoff].copy()
+        profile_source = pd.concat([history, result[result[TARGET].isna()].copy()], ignore_index=True, sort=False)
+        profile_source = profile_source.drop(columns=["promo_rate_hist", "promo_share_hist"], errors="ignore")
+        result = add_promo_profile(profile_source, model_config)
+        future_mask = result[TARGET].isna()
+        rate = pd.to_numeric(result.loc[future_mask, "promo_rate_hist"], errors="coerce").fillna(0.0)
+        share = pd.to_numeric(result.loc[future_mask, "promo_share_hist"], errors="coerce").fillna(0.0)
+        result.loc[future_mask, "is_promo"] = ((rate >= 0.2) | (share >= 0.2)).astype(int).to_numpy()
+    return result
 
 
 def feature_dataset_run(

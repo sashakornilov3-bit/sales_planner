@@ -66,6 +66,12 @@ model:
   num_threads: 1
   seed: 42
   include_promo: true
+  promo_mode: separate_models  # legacy | separate_models
+  promo_profile:
+    source: historical  # historical | none
+    window_days: 56
+    min_history_days: 28
+    fallback: category_dow_month
   sampling:
     fraction: 1.0  # [ИЛЛЮСТРАТИВНО] for large inputs
     stratify_by: "Категория"

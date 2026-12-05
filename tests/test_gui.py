@@ -79,6 +79,9 @@ class GuiTests(unittest.TestCase):
             "ML-сегменты",
             "ML-проверки",
             "ML-конфиг",
+            "Режим промо",
+            "Источник промо-профиля",
+            "Окно профиля, дней",
         }
         self.assertEqual(set(FIELD_HINTS), expected)
         self.assertTrue(all(text.strip() for text in FIELD_HINTS.values()))

@@ -129,6 +129,9 @@ FIELD_HINTS = {
     "ML-сегменты": "Сегменты для ML-оценки через запятую, например client,category,region.",
     "ML-проверки": "Проверки утечек для ML-аудита через запятую, например point-in-time,group-overlap,post-hoc.",
     "ML-конфиг": "YAML-конфиг модели: target, признаки, метрики и пути. По умолчанию configs/model.yaml.",
+    "Режим промо": "Как учитывать промо в прогнозе: legacy = будущее без промо (0); separate_models = non-promo + promo по историческому профилю (D1).",
+    "Источник промо-профиля": "Откуда брать будущий промо-профиль для D1: historical = по истории; none = не применять профиль.",
+    "Окно профиля, дней": "Сколько прошлых дней использовать для исторического промо-профиля (D1).",
 }
 
 ML_BUTTON_HINTS = {
@@ -460,6 +463,7 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
                     ("note", "Примечание"),
                 ],
             ),
+            "chart": dashboard_view.folds_wape_chart(context.get("folds") or []),
         },
         {
             "title": "Сегменты",
@@ -478,6 +482,7 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
                     ("note", "Примечание"),
                 ],
             ),
+            "chart": dashboard_view.segments_wape_chart(segments),
         },
         {
             "title": "Важность признаков",
@@ -535,6 +540,7 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
                         ("upper", "Верхняя граница 80%"),
                     ],
                 ),
+                "chart": dashboard_view.forecast_volume_chart(forecast),
             },
             {
                 "title": "Топ-10 клиентов по прогнозу",
@@ -542,6 +548,7 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
                     forecast.get("by_client"),
                     [("client", "Клиент"), ("forecast", "Прогноз")],
                 ),
+                "chart": dashboard_view.forecast_clients_chart(forecast),
             },
         ]
 
@@ -1140,6 +1147,15 @@ class App(tk.Tk):
                 defaults.get("ml_checks", "point-in-time,group-overlap,post-hoc"),
             )
         )
+        self.ml_promo_mode_var = tk.StringVar(
+            value=str(defaults.get("ml_promo_mode", "separate_models"))
+        )
+        self.ml_promo_profile_var = tk.StringVar(
+            value=str(defaults.get("ml_promo_profile", "historical"))
+        )
+        self.ml_promo_window_var = tk.StringVar(
+            value=str(defaults.get("ml_promo_window_days", 56))
+        )
 
         paned = ttk.Panedwindow(main, orient=tk.VERTICAL)
         paned.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
@@ -1428,6 +1444,25 @@ class App(tk.Tk):
             ("ML-сегменты", ttk.Entry(card, textvariable=self.ml_segments_var)),
             ("ML-проверки", ttk.Entry(card, textvariable=self.ml_checks_var)),
             ("ML-конфиг", ttk.Entry(card, textvariable=self.ml_config_var)),
+            (
+                "Режим промо",
+                ttk.Combobox(
+                    card,
+                    textvariable=self.ml_promo_mode_var,
+                    values=["legacy", "separate_models"],
+                    state="readonly",
+                ),
+            ),
+            (
+                "Источник промо-профиля",
+                ttk.Combobox(
+                    card,
+                    textvariable=self.ml_promo_profile_var,
+                    values=["historical", "zero"],
+                    state="readonly",
+                ),
+            ),
+            ("Окно профиля, дней", ttk.Entry(card, textvariable=self.ml_promo_window_var)),
         )
         for index, (label, widget) in enumerate(fields):
             self._add_field(card, label, widget, index // 3, index % 3)
@@ -1630,6 +1665,16 @@ class App(tk.Tk):
 
         canonical = dashboard_view.canonical_parameter
         metric = value(self.ml_metric_var)
+        promo_window_var = self.__dict__.get("ml_promo_window_var")
+        promo_window = value(promo_window_var) if promo_window_var is not None else "56" 
+        try:
+            promo_window_days = int(promo_window) if promo_window else 56
+        except ValueError as exc:
+            raise ValueError("Окно профиля промо должно быть целым числом") from exc
+        if promo_window_days < 7:
+            raise ValueError("Окно профиля промо должно быть не меньше 7 дней")
+        promo_mode_var = self.__dict__.get("ml_promo_mode_var")
+        promo_profile_var = self.__dict__.get("ml_promo_profile_var")
         return {
             "config_path": value(self.ml_config_var) or "configs/model.yaml",
             "input_path": value(self.ml_input_var),
@@ -1651,6 +1696,11 @@ class App(tk.Tk):
                 "ml_check", self.ml_checks_var.get()
             )
             or None,
+            "overrides": {
+                "promo_mode": (value(promo_mode_var) if promo_mode_var is not None else "separate_models"),
+                "promo_profile_source": (value(promo_profile_var) if promo_profile_var is not None else "historical"),
+                "promo_profile_window_days": promo_window_days,
+            },
         }
 
     def _append_log(self, text: str, tag: str | None = None) -> None:
@@ -1863,9 +1913,10 @@ class App(tk.Tk):
                 "ml-features": lambda: run_ml_features(
                     params["config_path"],
                     params["input_path"],
-                    params["as_of"],
                     params["metric"],
+                    params["as_of"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
                 "ml-train": lambda: run_ml_train(
                     params["config_path"],
@@ -1874,6 +1925,7 @@ class App(tk.Tk):
                     params["metric"],
                     params["as_of"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
                 "ml-ets": lambda: run_ml_ets(
                     params["config_path"],
@@ -1886,6 +1938,7 @@ class App(tk.Tk):
                     params["run_id"],
                     params["segments"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
                 "ml-predict": lambda: run_ml_predict(
                     params["config_path"],
@@ -1895,12 +1948,14 @@ class App(tk.Tk):
                     params["input_path"],
                     params["as_of"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
                 "ml-audit": lambda: run_ml_audit(
                     params["config_path"],
                     params["run_id"],
                     params["checks"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
                 "ml-export": lambda: run_ml_export(
                     params["config_path"],
@@ -1908,6 +1963,7 @@ class App(tk.Tk):
                     params["output"],
                     params["horizon"],
                     progress=progress,
+                    overrides=params["overrides"],
                 ),
             }
             return actions[name]()

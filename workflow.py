@@ -43,6 +43,37 @@ def make_result(
     payload.update(extra)
     return payload
 
+def prepare_ml_config(
+    config_path: str = "configs/model.yaml",
+    overrides: dict[str, Any] | None = None,
+) -> str:
+    """Создаёт эффективный ML-конфиг с переопределениями из GUI."""
+    config = load_yaml_config(config_path)
+    if not isinstance(config, dict):
+        raise ValueError(f"ML-конфиг должен быть mapping: {config_path}")
+    clean = {key: value for key, value in (overrides or {}).items() if value is not None}
+    if not clean:
+        return config_path
+    model = dict(config.get("model") or {})
+    promo_profile = dict(model.get("promo_profile") or {})
+    if "promo_mode" in clean:
+        model["promo_mode"] = str(clean["promo_mode"])
+    if "promo_profile_source" in clean:
+        promo_profile["source"] = str(clean["promo_profile_source"])
+    if "promo_profile_window_days" in clean:
+        promo_profile["window_days"] = int(clean["promo_profile_window_days"])
+    model["promo_profile"] = promo_profile
+    config["model"] = model
+    path = resolve_writable("data/.ml_config_effective.yaml")
+    try:
+        import yaml
+    except ImportError as exc:
+        raise ValueError("Для сохранения ML-конфига требуется PyYAML") from exc
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return str(path)
+
+
 
 def parameter(params: dict[str, Any], key: str, config: dict[str, Any]) -> Any:
     """Берёт значение параметра из ввода, затем из секции defaults конфига."""
@@ -216,52 +247,29 @@ def run_ml_features(
     input_path: str | None = None,
     as_of: str | None = None,
     metric: str | None = None,
+    overrides: dict[str, Any] | None = None,
     progress: ProgressCallback | None = None,
 ) -> Result:
-    """Строит ML-признаки и возвращает сводку для CLI/GUI."""
-    from src.features import run_features
+    """Строит и сохраняет point-in-time ML-признаки."""
+    from ml.features import feature_dataset_run
 
-    model = load_yaml_config(config_path, required=("data", "paths"))
-    source = input_path or str(model["data"].get("input", model["paths"]["input"]))
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
-    payload = run_features(
-        source,
-        as_of,
+    payload = feature_dataset_run(
+        config_path=effective,
+        input_path=input_path,
+        as_of=as_of,
         metric=metric,
-        config_path=config_path,
         **extra,
     )
-    metadata = payload.get("metadata", {})
     return make_result(
         str(payload.get("title", "ML-признаки")),
         payload.get("rows"),
         payload.get("warnings"),
-        [
-            f"Файл: {metadata.get('output', '')}",
-            f"Схема: {metadata.get('schema', '')}",
-        ]
-        if metadata.get("output")
-        else [],
-        metadata=metadata,
+        [f"Срез: {(payload.get('metadata') or {}).get('as_of', '—')}"],
+        metadata=payload.get("metadata"),
+        config_path=effective,
     )
-
-
-def _register_ml_run(
-    run_id: str | None,
-    config_path: str,
-    status: str | None,
-) -> dict[str, Any]:
-    """Регистрирует ML-запуск, чтобы его видели отчёт и дашборд."""
-    if not run_id:
-        raise ValueError("ML-команда не вернула run_id: запуск не зарегистрирован")
-    from src.registry import register_run
-
-    try:
-        return register_run(run_id, config_path=config_path, status=status)
-    except Exception as exc:
-        raise ValueError(
-            f"ML-запуск {run_id} создан, но регистрация в реестре не удалась: {exc}"
-        ) from exc
 
 
 def run_ml_train(
@@ -270,21 +278,23 @@ def run_ml_train(
     input_path: str | None = None,
     metric: str | None = None,
     as_of: str | None = None,
+    overrides: dict[str, Any] | None = None,
     progress: ProgressCallback | None = None,
 ) -> Result:
     """Обучает ML-модель, регистрирует запуск и возвращает run_id и метрики."""
     from ml.train import train_run
 
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
     payload = train_run(
-        config_path=config_path,
+        config_path=effective,
         seed=seed,
         input_path=input_path,
         metric=metric,
         as_of=as_of,
         **extra,
     )
-    _register_ml_run(payload.get("run_id"), config_path, "trained")
+    _register_ml_run(payload.get("run_id"), effective, "trained")
     return make_result(
         str(payload.get("title", "ML-обучение")),
         payload.get("rows"),
@@ -292,6 +302,7 @@ def run_ml_train(
         payload.get("notes"),
         run_id=payload.get("run_id"),
         metadata=payload.get("metadata"),
+        config_path=effective,
     )
 
 
@@ -337,12 +348,14 @@ def run_ml_evaluate(
     run_id: str | None = None,
     segments: str | list[str] | None = None,
     progress: ProgressCallback | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> Result:
     """Оценивает ML-модель и возвращает таблицу метрик."""
     from ml.evaluate import evaluate_run
 
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
-    report = evaluate_run(run_id, segments or [], config_path, **extra)
+    report = evaluate_run(run_id, segments or [], effective, **extra)
     selected = report.get("run_id")
     return make_result(
         "ML-оценка",
@@ -350,6 +363,7 @@ def run_ml_evaluate(
         report.get("warnings"),
         [f"Отчёт: data/evaluations/{selected}.json"],
         run_id=selected,
+        config_path=effective,
     )
 
 
@@ -361,23 +375,25 @@ def run_ml_predict(
     input_path: str | None = None,
     as_of: str | None = None,
     progress: ProgressCallback | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> Result:
     """Строит ML-прогноз, регистрирует запуск и возвращает недельную сводку."""
     from ml.predict import predict_run
 
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
     payload = predict_run(
         run_id=run_id,
         horizon=horizon,
         level=level,
-        config_path=config_path,
+        config_path=effective,
         input_path=input_path,
         as_of=as_of,
         **extra,
     )
     output = str(payload.get("output", ""))
     selected = payload.get("metadata", {}).get("run_id")
-    _register_ml_run(selected, config_path, "completed")
+    _register_ml_run(selected, effective, "completed")
     return make_result(
         str(payload.get("title", "ML-прогноз")),
         payload.get("rows"),
@@ -385,6 +401,7 @@ def run_ml_predict(
         [f"Файл: {output}"] if output else [],
         run_id=selected,
         output=output,
+        config_path=effective,
     )
 
 
@@ -393,12 +410,14 @@ def run_ml_audit(
     run_id: str | None = None,
     checks: str | list[str] | None = None,
     progress: ProgressCallback | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> Result:
     """Проверяет ML-модель на утечки и возвращает статусы проверок."""
     from ml.leakage_audit import audit_run
 
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
-    report = audit_run(run_id, checks, config_path, **extra)
+    report = audit_run(run_id, checks, effective, **extra)
     rows = [
         {"проверка": name, "статус": value.get("status")}
         for name, value in report.get("checks", {}).items()
@@ -415,6 +434,7 @@ def run_ml_audit(
         run_id=selected,
         status=report.get("status"),
         critical=report.get("critical", []),
+        config_path=effective,
     )
 
 
@@ -425,14 +445,16 @@ def run_ml_export(
     horizon: str | None = None,
     max_rows: int | None = None,
     progress: ProgressCallback | None = None,
+    overrides: dict[str, Any] | None = None,
 ) -> Result:
     """Экспортирует обучение и прогноз ML в Excel и возвращает сводку."""
     from ml.export import export_run
 
+    effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
     payload = export_run(
         run_id=run_id,
-        config_path=config_path,
+        config_path=effective,
         output=output,
         horizon=horizon,
         max_rows=max_rows,
@@ -445,6 +467,7 @@ def run_ml_export(
         payload.get("notes"),
         run_id=payload.get("run_id"),
         output=payload.get("output"),
+        config_path=effective,
     )
 
 

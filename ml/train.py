@@ -16,14 +16,18 @@ import pandas as pd
 from ml.evaluate import mae, wape
 from ml.progress import ProgressCallback, report_progress
 from ml.features import (
+    DATE,
     ENTITY_KEYS,
     TARGET,
+    build_features,
+    categorical_columns,
     category_levels,
     feature_columns,
     limit_entities,
     make_feature_matrix,
     parse_as_of,
-    prepare_training_data,
+    prepare_panel,
+    promo_mode,
     resolve_metric_column,
 )
 from ml.splits import inner_tuning_folds, rolling_origin_folds, select_fold
@@ -122,6 +126,7 @@ def _fit_model(
     categorical: list[str],
     params: dict[str, Any],
     seed: int,
+    target_name: str = TARGET,
 ) -> Any:
     """Обучает нативный LightGBM Booster на готовой матрице признаков."""
     import lightgbm as lgb
@@ -130,7 +135,7 @@ def _fit_model(
     native, rounds = _native_params(params, seed)
     dataset = lgb.Dataset(
         matrix,
-        label=pd.to_numeric(train[TARGET], errors="coerce").fillna(0).to_numpy(),
+        label=pd.to_numeric(train[target_name], errors="coerce").fillna(0).to_numpy(),
         categorical_feature=[name for name in categorical if name in matrix],
         free_raw_data=False,
     )
@@ -154,6 +159,7 @@ def _tune(
     start: float = 0.0,
     span: float = 0.0,
     label: str = "",
+    target_name: str = TARGET,
 ) -> tuple[dict[str, Any], float, float, list[dict[str, Any]]]:
     """Подбирает параметры только по внутренним фолдам train-окна."""
     candidates = _candidate_params(config, seed)
@@ -169,10 +175,10 @@ def _tune(
         for fold_index, fold in enumerate(inner, 1):
             inner_train, inner_test = select_fold(train, fold)
             if not inner_train.empty and not inner_test.empty:
-                model = _fit_model(inner_train, columns, categorical, candidate, seed)
+                model = _fit_model(inner_train, columns, categorical, candidate, seed, target_name=target_name)
                 predicted = _predict_model(model, inner_test, columns, categorical)
                 actual = (
-                    pd.to_numeric(inner_test[TARGET], errors="coerce")
+                    pd.to_numeric(inner_test[target_name], errors="coerce")
                     .fillna(0)
                     .to_numpy()
                 )
@@ -334,9 +340,18 @@ def train_run(
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
-    training, registry, columns, categorical = prepare_training_data(
-        frame, horizons, config, chosen_metric, as_of
-    )
+    panel = prepare_panel(frame, horizons, config, chosen_metric, as_of)
+    training_full, registry = build_features(panel, horizons, config, chosen_metric)
+    cutoff = as_of - pd.Timedelta(days=int(config["target"].get("censoring_days", 7)))
+    lags = list(config.get("features", {}).get("lags", [7]))
+    minimal_lag = max(int(lag) for lag in lags) if lags else 1
+    ready_column = f"lag_{minimal_lag}"
+    training = training_full[training_full[DATE] <= cutoff].copy()
+    if ready_column in training:
+        training = training[training[ready_column].notna()].copy()
+    training = training[training[TARGET].notna()].reset_index(drop=True)
+    columns = feature_columns(training, registry)
+    categorical = categorical_columns(registry)
     if training.empty:
         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] после лагов не осталось обучающих строк")
     report_progress(progress, 20, "ML-обучение: выборка и rolling-origin")
@@ -364,6 +379,7 @@ def train_run(
     run_id = hashlib.sha256(
         f"{data_hash}|{config_hash}|{seed}|{library_version}|{chosen_metric}".encode()
     ).hexdigest()[:12]
+    mode = promo_mode(config)
     folds = rolling_origin_folds(training, config, date_column)
     fold_predictions: list[pd.DataFrame] = []
     fold_metrics: list[dict[str, Any]] = []
@@ -390,6 +406,7 @@ def train_run(
             start=percent_start,
             span=tune_span,
             label=f"fold {fold_index}/{fold_count}",
+            target_name=TARGET,
         )
         report_progress(
             progress,
@@ -398,8 +415,17 @@ def train_run(
         )
         best_params = params
         tuning_details.append({"fold": fold["fold"], "candidates": details})
-        model = _fit_model(train_part, columns, categorical, params, seed)
-        predicted = _predict_model(model, test_part, columns, categorical)
+        if mode == "separate_models":
+            model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo")
+            model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo")
+            pred_nonpromo = _predict_model(model_nonpromo, test_part, columns, categorical)
+            pred_promo = _predict_model(model_promo, test_part, columns, categorical)
+            predicted = np.clip(pred_nonpromo + pred_promo, 0.0, None)
+        else:
+            model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET)
+            predicted = _predict_model(model, test_part, columns, categorical)
+            pred_nonpromo = None
+            pred_promo = None
         actual = pd.to_numeric(test_part[TARGET], errors="coerce").fillna(0).to_numpy()
         baseline = (
             pd.to_numeric(test_part.get("lag_7", 0), errors="coerce")
@@ -413,6 +439,10 @@ def train_run(
             if name in test_part:
                 output[name] = test_part[name].to_numpy()
         output["y_pred"] = predicted
+        if pred_nonpromo is not None:
+            output["y_pred_nonpromo"] = pred_nonpromo
+        if pred_promo is not None:
+            output["y_pred_promo"] = pred_promo
         output["y_baseline"] = baseline
         output["y_lower"] = np.clip(predicted + residual_low, 0, None)
         output["y_upper"] = np.clip(predicted + residual_high, 0, None)
@@ -444,14 +474,23 @@ def train_run(
         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] не удалось построить fold-прогнозы")
     all_predictions = pd.concat(fold_predictions, ignore_index=True)
     report_progress(progress, 76, "ML-обучение: финальная модель")
-    final_model = _fit_model(training, columns, categorical, best_params, seed)
+    promo_model_path = None
+    if mode == "separate_models":
+        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_nonpromo")
+        final_promo_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_promo")
+    else:
+        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name=TARGET)
+        final_promo_model = None
     report_progress(progress, 86, "ML-обучение: сохранение артефактов")
     level_values = category_levels(training, categorical)
     run_dir = f"{config['paths']['models']}/{run_id}"
     model_path = resolve_writable(f"{run_dir}/model.txt")
     model_path.parent.mkdir(parents=True, exist_ok=True)
     final_model.save_model(str(model_path))
-    snapshot = training[[*keys, date_column, TARGET, *dimensions]]
+    if final_promo_model is not None:
+        promo_model_path = resolve_writable(f"{run_dir}/model_promo.txt")
+        final_promo_model.save_model(str(promo_model_path))
+    snapshot = training[[*keys, date_column, TARGET, *[c for c in ("y_promo", "y_nonpromo") if c in training], *dimensions]]
     snapshot = snapshot.drop_duplicates(subset=[*keys, date_column])
     write_parquet_atomic(f"{run_dir}/fold_predictions.parquet", all_predictions)
     write_parquet_atomic(f"{run_dir}/features.parquet", snapshot)
@@ -501,6 +540,11 @@ def train_run(
         "assumptions": list(config["target"].get("assumptions", [])),
         "warnings": warnings,
         "test_access_count": 0,
+        "promo_mode": mode,
+        "model_files": {
+            "total": "model.txt",
+            "promo": "model_promo.txt" if promo_model_path else None,
+        },
     }
     write_json_atomic(f"{run_dir}/metadata.json", metadata)
     write_json_atomic(

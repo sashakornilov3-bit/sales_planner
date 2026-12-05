@@ -1699,7 +1699,47 @@ flowchart LR
   целиком (не строки) с пометкой `[ИЛЛЮСТРАТИВНО]`. Прогноз по такой выборке
   нельзя использовать как управленческий план.
 
-### 16.2. Команды
+### 16.2. Последовательность и команды
+
+```mermaid
+flowchart TD
+    A["1. Подготовка входа<br/>CSV/XLSX/Parquet с каноническими колонками<br/>история >= 52 недель после прогрева лагов"] --> B["2. Выбрать параметры<br/>metric: units|kg|amount<br/>as_of: последняя дата истории<br/>config: configs/model.yaml<br/>seed: обычно 42"]
+    B --> C{"Нужен отдельный<br/>набор признаков?"}
+
+    C -- "Да, диагностика/проверка" --> D["3a. ml-features<br/>читает вход, строит point-in-time признаки<br/>пишет data/features/features.parquet,<br/>feature_schema.json, feature_registry.json"]
+    C -- "Нет, обучение само строит признаки" --> E
+    D --> E["3. ml-train<br/>строит признаки, rolling-origin фолды,<br/>обучает LightGBM, сохраняет модель/metadata/folds"]
+
+    E --> E1["Артефакты обучения<br/>data/models/&lt;run_id&gt;/model.txt<br/>metadata.json, folds.json, feature_registry.json,<br/>features.parquet, fold_predictions.parquet"]
+    E1 --> E2["Реестр: register_run(..., status=trained)<br/>latest_model обновлён"]
+    E2 --> F{"Нужен ETS-бенчмарк?"}
+
+    F -- "Да (долго, часы возможны)" --> G["4. ml-ets --run-id &lt;run_id&gt;<br/>берёт metadata/фолды модели,<br/>считает ETS на тех же фолдах,<br/>пишет data/evaluations/&lt;run_id&gt;_ets.json"]
+    F -- "Нет" --> H
+    G --> G1["Реестр: обновление артефактов,<br/>статус не меняется"]
+    G1 --> H
+
+    H["5. ml-audit --run-id &lt;run_id&gt;<br/>проверки: point-in-time, group-overlap,<br/>post-hoc, near-duplicate, target"] --> H1["Отчёт: data/audits/&lt;run_id&gt;_leakage.json"]
+    H1 --> I{"Есть критические<br/>находки?"}
+    I -- "Да" --> X["ОСТАНОВ<br/>CLI: exit code 1<br/>прогноз/приёмка блокируются до устранения причины"]
+    I -- "Нет / только warning" --> J["6. ml-evaluate --run-id &lt;run_id&gt;<br/>WAPE/MASE/MAE/RMSE, bootstrap,<br/>срезы по сегментам"]
+    J --> J1["Отчёт: data/evaluations/&lt;run_id&gt;.json"]
+
+    J1 --> K["7. ml-predict --run-id &lt;run_id&gt;<br/>--horizon 6w --level sku,client,delivery_point<br/>строит рекурсивный прогноз от as_of"]
+    K --> K1["Артефакты прогноза<br/>data/forecasts/&lt;run_id&gt;/forecast_6w.parquet<br/>summary_6w.json, reconciliation_check.json"]
+    K1 --> K2["Реестр: register_run(..., status=completed)<br/>latest_forecast обновлён"]
+    K2 --> L["8. ml-export --run-id &lt;run_id&gt;<br/>собирает Excel-книгу из артефактов"]
+    L --> L1["Файл: data/exports/ml_&lt;run_id&gt;.xlsx<br/>реестр не меняется"]
+
+    L1 --> M["9. Просмотр результата"]
+    K2 --> M
+    M --> M1["GUI: кнопка Дашборд / ML-run ID"]
+    M --> M2["CLI: planner.py dashboard --run-id &lt;run_id&gt; --open"]
+    M --> M3["Отчёт: python -m src.report --run-id &lt;run_id&gt;"]
+    M --> M4["Streamlit: streamlit run src/dashboard.py"]
+```
+
+Команды того же цикла:
 
 ```bash
 python3 planner.py ml-features --input data/cleaned_fact.parquet --as-of 2024-12-01
@@ -1711,8 +1751,13 @@ python3 planner.py ml-predict --run-id <run_id> --horizon 6w --level sku,client,
 python3 planner.py ml-export --run-id <run_id> --horizon 6w
 ```
 
-`ml-audit` без `--run-id` проверяет последнюю модель. Критический аудит
-(пересечение train/test, target в признаках) завершает команду кодом `1`.
+Примечания:
+
+- `ml-train` и `ml-predict` должны использовать один и тот же `--as-of`.
+- `ml-features` отдельно запускать необязательно: `ml-train` сам строит признаки.
+- `ml-ets` — опциональный долгий шаг; он не создаёт `forecast_<N>w.parquet`.
+- `ml-audit` без `--run-id` проверяет последнюю модель; критический аудит завершает команду кодом `1`.
+- `ml-export` только создаёт XLSX и не регистрирует запуск.
 
 ### 16.3. Файлы
 

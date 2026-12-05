@@ -124,6 +124,20 @@ def _ratio_table(history: pd.DataFrame) -> pd.DataFrame:
     return grouped[[*keys, "kg_per_unit", "amount_per_unit", "amount_per_kg"]]
 
 
+def _predict_component(
+    booster: Any,
+    frame: pd.DataFrame,
+    columns: list[str],
+    categorical: list[str],
+    levels: dict[str, list[str]],
+) -> np.ndarray:
+    """Предсказывает компонент прогноза и обрезает отрицательные значения."""
+    if booster is None or frame.empty:
+        return np.zeros(len(frame), dtype=float)
+    matrix = make_feature_matrix(frame, columns, categorical, categories=levels)
+    return np.clip(np.asarray(booster.predict(matrix), dtype=float), 0, None)
+
+
 def _convert_primary(primary: np.ndarray, metric: str, ratios: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Пересчитывает прогноз выбранной метрики в шт, кг и сумму без НДС."""
     values = np.clip(np.asarray(primary, dtype=float), 0, None)
@@ -156,6 +170,7 @@ def _future_one_day(
     categorical: list[str],
     levels: dict[str, list[str]],
     booster: Any,
+    promo_booster: Any | None,
     residual_low: float,
     residual_high: float,
     dimensions: list[str],
@@ -165,20 +180,36 @@ def _future_one_day(
     future_date = working[DATE].max()
     features, _ = build_features(working, horizons, config, metric)
     current = features[features[DATE] == future_date].copy().reset_index(drop=True)
-    matrix = make_feature_matrix(current, columns, categorical, categories=levels)
-    primary = np.clip(np.asarray(booster.predict(matrix), dtype=float), 0, None)
+    if promo_booster is None:
+        primary = _predict_component(booster, current, columns, categorical, levels)
+        primary_nonpromo = primary
+        promo_component = np.zeros(len(current), dtype=float)
+    else:
+        primary_nonpromo = _predict_component(booster, current, columns, categorical, levels)
+        promo_component = _predict_component(promo_booster, current, columns, categorical, levels)
+        primary = np.clip(primary_nonpromo + promo_component, 0, None)
+    promo_rate = pd.to_numeric(current.get("promo_rate_hist", 0.0), errors="coerce").fillna(0.0).to_numpy()
+    promo_share = pd.to_numeric(current.get("promo_share_hist", 0.0), errors="coerce").fillna(0.0).to_numpy()
+    promo_factor = np.clip(np.maximum(promo_rate, promo_share), 0.0, 1.0)
     prediction = current[[*ENTITY_KEYS, DATE, *dimensions]].copy()
     prediction["_primary"] = primary
+    prediction["_nonpromo"] = primary_nonpromo
+    prediction["_promo"] = np.clip(promo_component, 0, None)
+    prediction["_promo_rate"] = promo_factor
     prediction["_lower"] = np.clip(primary + residual_low, 0, None)
     prediction["_upper"] = np.clip(primary + residual_high, 0, None)
     working = working.merge(
-        prediction[[*ENTITY_KEYS, DATE, "_primary"]],
+        prediction[[*ENTITY_KEYS, DATE, "_primary", "_promo"]],
         on=[*ENTITY_KEYS, DATE],
         how="left",
     )
     mask = working[DATE] == future_date
     working.loc[mask, TARGET] = working.loc[mask, "_primary"].fillna(0)
-    working = working.drop(columns=["_primary"])
+    working.loc[mask, "y_promo"] = working.loc[mask, "_promo"].fillna(0)
+    working.loc[mask, "y_nonpromo"] = (
+        working.loc[mask, "_primary"].fillna(0) - working.loc[mask, "_promo"].fillna(0)
+    ).clip(lower=0)
+    working = working.drop(columns=["_primary", "_promo"])
     return working, prediction
 
 
@@ -251,6 +282,10 @@ def predict_run(
         raise ValueError(f"Файл модели не найден: {model_path}")
     report_progress(progress, 22, "ML-прогноз: загрузка модели")
     booster = lgb.Booster(model_file=str(model_path))
+    promo_booster = None
+    promo_model_path = resolve_writable(f"{paths['models']}/{selected_run}/model_promo.txt")
+    if promo_model_path.is_file():
+        promo_booster = lgb.Booster(model_file=str(promo_model_path))
     columns = list(metadata["feature_columns"])
     categorical = list(metadata.get("categorical_features", []))
     levels_map = dict(metadata.get("category_levels", {}))
@@ -268,6 +303,7 @@ def predict_run(
             categorical,
             levels_map,
             booster,
+            promo_booster,
             float(residual_low),
             float(residual_high),
             dimensions,
@@ -288,11 +324,24 @@ def predict_run(
     units, kg, amount = _convert_primary(
         future["_primary"].to_numpy(), metric, future
     )
+    promo_units, promo_kg, promo_amount = _convert_primary(
+        future.get("_promo", pd.Series(0.0, index=future.index)).to_numpy(), metric, future
+    )
+    nonpromo_units, nonpromo_kg, nonpromo_amount = _convert_primary(
+        future.get("_nonpromo", future["_primary"]).to_numpy(), metric, future
+    )
     lower_units, _, _ = _convert_primary(future["_lower"].to_numpy(), metric, future)
     upper_units, _, _ = _convert_primary(future["_upper"].to_numpy(), metric, future)
     future["Прогноз шт"] = units
     future["Прогноз кг"] = kg
     future["Прогноз сумма без НДС"] = amount
+    future["Прогноз promo шт"] = promo_units
+    future["Прогноз promo кг"] = promo_kg
+    future["Прогноз promo сумма без НДС"] = promo_amount
+    future["Прогноз non-promo шт"] = nonpromo_units
+    future["Прогноз non-promo кг"] = nonpromo_kg
+    future["Прогноз non-promo сумма без НДС"] = nonpromo_amount
+    future["Профиль промо"] = pd.to_numeric(future.get("_promo_rate", 0.0), errors="coerce").fillna(0.0)
     future["Нижняя граница 80%"] = lower_units
     future["Верхняя граница 80%"] = upper_units
     future["Версия"] = selected_run
@@ -307,6 +356,13 @@ def predict_run(
         "Прогноз шт",
         "Прогноз кг",
         "Прогноз сумма без НДС",
+        "Прогноз promo шт",
+        "Прогноз promo кг",
+        "Прогноз promo сумма без НДС",
+        "Прогноз non-promo шт",
+        "Прогноз non-promo кг",
+        "Прогноз non-promo сумма без НДС",
+        "Профиль промо",
         "Нижняя граница 80%",
         "Верхняя граница 80%",
         "Версия",
@@ -316,7 +372,12 @@ def predict_run(
     if set(levels) != set(ENTITY_KEYS):
         valid_levels = [name for name in levels if name in output]
         if valid_levels:
-            numeric = ["Прогноз шт", "Прогноз кг", "Прогноз сумма без НДС", "Нижняя граница 80%", "Верхняя граница 80%"]
+            numeric = [
+                "Прогноз шт", "Прогноз кг", "Прогноз сумма без НДС",
+                "Прогноз promo шт", "Прогноз promo кг", "Прогноз promo сумма без НДС",
+                "Прогноз non-promo шт", "Прогноз non-promo кг", "Прогноз non-promo сумма без НДС",
+                "Нижняя граница 80%", "Верхняя граница 80%",
+            ]
             output = (
                 output.groupby([*valid_levels, DATE], dropna=False)[numeric]
                 .sum()
@@ -325,6 +386,7 @@ def predict_run(
             for name in ENTITY_KEYS:
                 if name not in output:
                     output[name] = "Все"
+            output["Профиль промо"] = 0.0
             output["Версия"] = selected_run
             output["Статус"] = status
             output = output[columns_out]

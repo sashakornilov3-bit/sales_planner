@@ -362,7 +362,107 @@ def importance_chart(
                 "tone": "neutral",
             }
         )
-    return {"title": "Топ признаков LightGBM", "rows": rows, "target": None}
+    return {
+        "title": "Топ признаков модели",
+        "rows": rows,
+        "target": None,
+        "overall": str(feature_importance.get("total") or ""),
+    }
+
+
+def folds_wape_chart(folds: list[dict[str, Any]], limit: int = 12) -> dict[str, Any]:
+    """Готовит диаграмму WAPE LightGBM по фолдам."""
+    rows: list[dict[str, Any]] = []
+    values: list[float] = []
+    for item in (folds or [])[:limit]:
+        raw = number_value(item.get("lgbm_wape"))
+        if raw is None:
+            continue
+        values.append(raw)
+        rows.append(
+            {
+                "label": f"fold {item.get('fold') or '—'}",
+                "value": str(item.get("lgbm_wape") or "—"),
+                "raw": raw,
+            }
+        )
+    maximum = max(values) if values else 0.0
+    for row in rows:
+        raw = float(row.pop("raw"))
+        row["width"] = bar_width(raw, maximum)
+        row["tone"] = "pass" if maximum > 0 and raw <= maximum * 0.7 else "neutral"
+    return {"title": "WAPE LightGBM по фолдам (ниже лучше)", "rows": rows, "target": None, "overall": ""}
+
+
+def segments_wape_chart(segments: dict[str, Any], limit: int = 10) -> dict[str, Any]:
+    """Готовит диаграмму проблемных сегментов по WAPE LightGBM."""
+    source = (segments.get("rows") or [])[:limit]
+    values = [
+        number_value(row.get("lgbm_wape"))
+        for row in source
+        if number_value(row.get("lgbm_wape")) is not None
+    ]
+    maximum = max(values) if values else 0.0
+    rows = []
+    for row in source:
+        raw = number_value(row.get("lgbm_wape"))
+        if raw is None:
+            continue
+        rows.append(
+            {
+                "label": str(row.get("segment") or "—"),
+                "value": str(row.get("lgbm_wape") or "—"),
+                "width": bar_width(raw, maximum),
+                "tone": "fail" if maximum > 0 and raw >= maximum * 0.85 else "pending",
+            }
+        )
+    return {"title": "Топ сегментов по WAPE (проблемные зоны)", "rows": rows, "target": None, "overall": ""}
+
+
+def forecast_volume_chart(forecast: dict[str, Any], limit: int = 12) -> dict[str, Any]:
+    """Готовит диаграмму суммарного прогноза по датам."""
+    source = (forecast.get("by_date") or [])[:limit]
+    values = [
+        number_value(row.get("forecast"))
+        for row in source
+        if number_value(row.get("forecast")) is not None
+    ]
+    maximum = max(values) if values else 0.0
+    rows = []
+    for row in source:
+        raw = number_value(row.get("forecast"))
+        rows.append(
+            {
+                "label": str(row.get("date") or "—"),
+                "value": str(row.get("forecast") or "—"),
+                "width": bar_width(raw, maximum) if raw is not None else 0.0,
+                "tone": "neutral",
+            }
+        )
+    return {"title": "Прогноз по датам (сумма)", "rows": rows, "target": None, "overall": ""}
+
+
+def forecast_clients_chart(forecast: dict[str, Any], limit: int = 10) -> dict[str, Any]:
+    """Готовит диаграмму топ-клиентов по объёму прогноза."""
+    source = (forecast.get("by_client") or [])[:limit]
+    values = [
+        number_value(row.get("forecast"))
+        for row in source
+        if number_value(row.get("forecast")) is not None
+    ]
+    maximum = max(values) if values else 0.0
+    rows = []
+    for row in source:
+        raw = number_value(row.get("forecast"))
+        rows.append(
+            {
+                "label": str(row.get("client") or "—"),
+                "value": str(row.get("forecast") or "—"),
+                "width": bar_width(raw, maximum) if raw is not None else 0.0,
+                "tone": "neutral",
+            }
+        )
+    return {"title": "Топ клиентов по прогнозу", "rows": rows, "target": None, "overall": ""}
 
 
 def registry_metric_rows(metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
