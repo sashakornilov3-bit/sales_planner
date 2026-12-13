@@ -74,6 +74,23 @@ def prepare_ml_config(
     return str(path)
 
 
+def _register_ml_run(
+    run_id: str | None,
+    config_path: str,
+    status: str | None,
+) -> dict[str, Any]:
+    """Регистрирует ML-запуск и не маскирует ошибки реестра."""
+    if not run_id:
+        raise ValueError("ML-команда не вернула run_id")
+    from src.registry import register_run
+
+    try:
+        return register_run(run_id, config_path=config_path, status=status)
+    except Exception as exc:
+        raise ValueError(
+            f"Не удалось зарегистрировать ML-запуск {run_id}: {exc}"
+        ) from exc
+
 
 def parameter(params: dict[str, Any], key: str, config: dict[str, Any]) -> Any:
     """Берёт значение параметра из ввода, затем из секции defaults конфига."""
@@ -251,23 +268,29 @@ def run_ml_features(
     progress: ProgressCallback | None = None,
 ) -> Result:
     """Строит и сохраняет point-in-time ML-признаки."""
-    from ml.features import feature_dataset_run
+    from src.features import run_features
 
     effective = prepare_ml_config(config_path, overrides)
     extra = {"progress": progress} if progress is not None else {}
-    payload = feature_dataset_run(
-        config_path=effective,
-        input_path=input_path,
-        as_of=as_of,
+    payload = run_features(
+        input_path,
+        as_of,
         metric=metric,
+        config_path=effective,
         **extra,
     )
+    metadata = payload.get("metadata") or {}
+    notes: list[str] = []
+    if metadata.get("output"):
+        notes.append(f"Файл: {metadata['output']}")
+    if metadata.get("schema"):
+        notes.append(f"Схема: {metadata['schema']}")
     return make_result(
         str(payload.get("title", "ML-признаки")),
         payload.get("rows"),
         payload.get("warnings"),
-        [f"Срез: {(payload.get('metadata') or {}).get('as_of', '—')}"],
-        metadata=payload.get("metadata"),
+        notes,
+        metadata=metadata,
         config_path=effective,
     )
 

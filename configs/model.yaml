@@ -85,7 +85,10 @@ features:
   promo:
     enabled: true
     known_at_planning: true
+    future_source: none  # none | historical; plan требует отдельного календаря
     future_fill: 0
+    future_type: ""
+    future_article: ""
   post_hoc:
     enabled: true
     require_audit: true
@@ -120,6 +123,15 @@ forecast:
   interval_level: 0.80
   residual_quantiles: [0.10, 0.90]
   history_window_days: 120
+  promo_scenario: none  # none | historical
+  sum_control:
+    enabled: true
+    mode: reconcile  # cap | reconcile
+    method: ets  # ets | dow
+    history_days: 365
+    fallback_window_days: 56
+    min_history_days: 56
+    max_ratio: 2.5
   status: draft
 
 paths:

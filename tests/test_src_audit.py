@@ -39,7 +39,7 @@ class AuditTests(unittest.TestCase):
 
     def _train(self, root: Path, config: dict) -> tuple[str, Path]:
         """Обучает минимальную модель во временном data-root."""
-        frame = make_sales_frame(days=600, clients=2, skus=2)
+        frame = make_sales_frame(days=600, clients=2, skus=2, nonpromo_marker="")
         source = root / "input.parquet"
         frame.to_parquet(source, index=False)
         trained = train_run(

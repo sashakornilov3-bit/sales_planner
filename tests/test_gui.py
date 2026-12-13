@@ -97,9 +97,31 @@ class GuiTests(unittest.TestCase):
             "ML-прогноз",
             "ML-аудит",
             "ML-экспорт",
+            "Без промо",
+            "С промо D1",
         }
         self.assertEqual(set(ML_BUTTON_HINTS), expected)
         self.assertTrue(all(text.strip() for text in ML_BUTTON_HINTS.values()))
+
+    def test_promo_preset_buttons_switch_without_running(self) -> None:
+        """Кнопки промо меняют режим и профиль, но не запускают ML."""
+        app = App.__new__(App)
+        app.ml_promo_mode_var = fake_var("")
+        app.ml_promo_profile_var = fake_var("")
+        app._run_ml_command = Mock()
+
+        app._set_ml_promo_preset("legacy")
+        app.ml_promo_mode_var.set.assert_called_once_with("Одна модель (legacy)")
+        app.ml_promo_profile_var.set.assert_called_once_with("Отключён")
+
+        app.ml_promo_mode_var.reset_mock()
+        app.ml_promo_profile_var.reset_mock()
+        app._set_ml_promo_preset("separate_models")
+        app.ml_promo_mode_var.set.assert_called_once_with(
+            "Раздельные promo/non-promo (D1)"
+        )
+        app.ml_promo_profile_var.set.assert_called_once_with("Исторический")
+        app._run_ml_command.assert_not_called()
 
     def test_choose_theme_prefers_native_windows(self) -> None:
         """На Windows выбирается vista, иначе используется clam."""
@@ -382,6 +404,8 @@ class GuiTests(unittest.TestCase):
         app.ml_checks_var = fake_var(
             "Данные на момент прогноза, Пересечение групп"
         )
+        app.ml_promo_mode_var = fake_var("Раздельные promo/non-promo (D1)")
+        app.ml_promo_profile_var = fake_var("Нулевой (без промо)")
         params = app._collect_ml_params()
         self.assertEqual(params["metric"], "kg")
         self.assertEqual(params["horizon"], "3w")
@@ -389,6 +413,8 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(params["as_of"], "2026-06-01")
         self.assertEqual(params["segments"], "client,category,region")
         self.assertEqual(params["checks"], "point-in-time,group-overlap")
+        self.assertEqual(params["overrides"]["promo_mode"], "separate_models")
+        self.assertEqual(params["overrides"]["promo_profile_source"], "zero")
 
     def test_ml_commands_are_registered(self) -> None:
         """В GUI зарегистрированы все семь отдельных ML-кнопок."""
@@ -429,8 +455,16 @@ class GuiTests(unittest.TestCase):
             "notes": [],
             "run_id": "abc123",
         }
-        with patch("gui.run_ml_train", return_value=payload):
+        with patch("gui.run_ml_train", return_value=payload) as run:
             run_ml_sync(app, "ml-train")
+        self.assertEqual(
+            run.call_args.kwargs["overrides"],
+            {
+                "promo_mode": "separate_models",
+                "promo_profile_source": "historical",
+                "promo_profile_window_days": 56,
+            },
+        )
         app.ml_run_id_var.set.assert_called_once_with("abc123")
         self.assertIn("ML-обучение", app._append_log.call_args.args[0])
 
@@ -580,6 +614,11 @@ class GuiTests(unittest.TestCase):
             "exports/ml_abc123.xlsx",
             "3w",
             progress=ANY,
+            overrides={
+                "promo_mode": "separate_models",
+                "promo_profile_source": "historical",
+                "promo_profile_window_days": 56,
+            },
         )
         self.assertIn("ML-экспорт", app._append_log.call_args.args[0])
 

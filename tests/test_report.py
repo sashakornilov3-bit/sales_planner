@@ -237,6 +237,83 @@ def _prepare_registry(root: Path) -> Path:
 class ReportTests(unittest.TestCase):
     """Проверяет self-contained отчёт, статусы и честные пометки."""
 
+    def test_actual_forecast_comparison_uses_nonpromo_fact_after_as_of(self) -> None:
+        """Сравнение берёт non-promo факт после среза и не ждёт конца прогноза."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            data = root / "data"
+            dates = pd.date_range("2024-01-01", "2024-01-08", freq="D")
+            fact = pd.DataFrame(
+                {
+                    "Дата": [*dates, pd.Timestamp("2024-01-07")],
+                    "Отгружено шт": [10, 10, 10, 10, 10, 20, 10, 5, 100],
+                    "Вид операции (промо)": [""] * 8 + ["Акция"],
+                }
+            )
+            fact.to_parquet(data / "cleaned_fact.parquet", index=False)
+            paths = {"cleaned_fact": "data/cleaned_fact.parquet"}
+            metadata = {"metric": "units", "as_of": "2024-01-05"}
+            forecast_meta = {
+                "file": f"data/forecasts/{RUN_ID}/forecast_6w.parquet",
+                "as_of": "2024-01-05",
+                "promo_scenario": "none",
+                "history_window_days": 120,
+            }
+            with patch("storage.data_root", return_value=root):
+                prepared = report._actual_forecast_data(paths, metadata, forecast_meta)
+                comparison = report._actual_forecast_comparison(prepared)
+
+        self.assertIsNotNone(prepared)
+        self.assertEqual(prepared["history"].index.max(), pd.Timestamp("2024-01-05"))
+        self.assertEqual(prepared["actual_future"].index.max(), pd.Timestamp("2024-01-08"))
+        self.assertTrue(prepared["promo_filtered"])
+        self.assertTrue(comparison["available"])
+        self.assertEqual(comparison["actual_label"], "Факт non-promo")
+        self.assertEqual(comparison["actual"], "35")
+        self.assertEqual(comparison["forecast"], "48")
+        self.assertEqual(comparison["wape"], "65.7%")
+        self.assertEqual(comparison["bias"], "37.1%")
+
+    def test_dashboard_shows_nonpromo_comparison_kpis(self) -> None:
+        """HTML-дашборд показывает KPI сравнения с non-promo фактом."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            data = root / "data"
+            dates = pd.date_range("2024-01-01", "2024-01-08", freq="D")
+            pd.DataFrame(
+                {
+                    "Дата": [*dates, pd.Timestamp("2024-01-07")],
+                    "Отгружено шт": [10, 10, 10, 10, 10, 20, 10, 5, 100],
+                    "Вид операции (промо)": [""] * 8 + ["Акция"],
+                }
+            ).to_parquet(data / "cleaned_fact.parquet", index=False)
+            _write_json(
+                data / f"forecasts/{RUN_ID}/forecast_6w_metadata.json",
+                {
+                    "run_id": RUN_ID,
+                    "status": "draft",
+                    "as_of": "2024-01-05",
+                    "promo_scenario": "none",
+                    "file": f"data/forecasts/{RUN_ID}/forecast_6w.parquet",
+                    "history_window_days": 120,
+                },
+            )
+            with (
+                patch("storage.data_root", return_value=root),
+                patch("src.report._plotly_js", return_value=PLOTLY_STUB),
+            ):
+                result = report.generate_static_dashboard(
+                    "configs/model.yaml", run_id=RUN_ID
+                )
+            html = (root / result["html"]).read_text(encoding="utf-8")
+        self.assertIn("Сравнение с фактом после среза", html)
+        self.assertIn("Факт non-promo", html)
+        self.assertIn("65.7%", html)
+        self.assertIn("37.1%", html)
+
     def test_report_is_self_contained_and_passes_clean_run(self) -> None:
         """Чистый запуск даёт PASS, inline Plotly и оба файла отчёта."""
         with tempfile.TemporaryDirectory() as folder:

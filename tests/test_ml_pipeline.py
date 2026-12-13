@@ -41,7 +41,7 @@ class MlPipelineTests(unittest.TestCase):
 
     def test_full_ml_cycle_on_synthetic_data(self) -> None:
         """Полный цикл создаёт модель, отчёты и прогноз с валидным контрактом."""
-        frame = make_sales_frame(days=600, clients=2, skus=2)
+        frame = make_sales_frame(days=600, clients=2, skus=2, nonpromo_marker="")
         config = copy.deepcopy(load_yaml_config("configs/model.yaml"))
         config["model"]["tuning"]["enabled"] = False
         config["model"]["params"].update({"n_estimators": 20, "max_depth": 3, "num_leaves": 7})
@@ -106,6 +106,9 @@ class MlPipelineTests(unittest.TestCase):
                     ),
                 )
                 self.assertTrue(evaluation["splits"])
+                self.assertEqual(evaluation["target"], "non-promo")
+                self.assertEqual(evaluation["promo_scenario"], "none")
+                self.assertTrue(any("MASE" in item for item in evaluation["warnings"]))
                 latest_evaluation = evaluate_run(None, "category")
                 self.assertEqual(latest_evaluation["run_id"], run_id)
                 self.assertFalse(
@@ -126,6 +129,9 @@ class MlPipelineTests(unittest.TestCase):
                     ),
                 )
                 self.assertEqual(forecast["metadata"]["as_of"], as_of)
+                self.assertEqual(forecast["metadata"]["promo_scenario"], "none")
+                self.assertTrue(forecast["metadata"]["sum_control"]["enabled"])
+                self.assertIn("reference", forecast["metadata"]["sum_control"])
                 self.assertFalse(
                     any("отличается от даты обучения" in item for item in forecast["warnings"])
                 )
@@ -150,6 +156,10 @@ class MlPipelineTests(unittest.TestCase):
                 self.assertTrue((output["Прогноз шт"] >= 0).all())
                 self.assertTrue((output["Прогноз кг"] >= 0).all())
                 self.assertTrue((output["Прогноз сумма без НДС"] >= 0).all())
+                promo_total = output.get(
+                    "Прогноз промо шт", pd.Series(0.0, index=output.index)
+                )
+                self.assertTrue((pd.to_numeric(promo_total, errors="coerce").fillna(0) == 0).all())
                 exported = export_run(
                     run_id,
                     output="data/exports/ml_all.xlsx",

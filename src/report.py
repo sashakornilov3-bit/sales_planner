@@ -965,6 +965,153 @@ def _open_questions(context: dict[str, Any]) -> list[str]:
     return questions
 
 
+def _promo_marker_column() -> str:
+    """Возвращает колонку признака промо из конфигурации горизонтов."""
+    try:
+        columns = storage.load_config().get("columns", {})
+        return str(columns.get("promo_operation", "Вид операции (промо)"))
+    except (ValueError, KeyError, OSError):
+        return "Вид операции (промо)"
+
+
+def _forecast_entity_keys(forecast: pd.DataFrame) -> pd.DataFrame | None:
+    """Возвращает ключи сущностей прогноза, если они не агрегированы в ``Все``."""
+    keys = ["Клиент", "Номенклатура", "Адрес доставки"]
+    if not all(name in forecast.columns for name in keys):
+        return None
+    unique = forecast[keys].drop_duplicates()
+    if unique.isin(["Все"]).any().any():
+        return None
+    return unique
+
+
+def _actual_forecast_data(
+    paths: dict[str, Any],
+    metadata: dict[str, Any],
+    forecast_meta: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Готовит aligned-ряды факта, факта после среза и прогноза."""
+    metric = str(metadata.get("metric") or "units")
+    actual_col, forecast_col, lower_col, upper_col = METRIC_COLUMNS.get(
+        metric, METRIC_COLUMNS["units"]
+    )
+    source = str(paths.get("cleaned_fact", "data/cleaned_fact.parquet"))
+    forecast = _read_parquet(str(forecast_meta.get("file"))) if forecast_meta else None
+    if forecast is None or "Дата" not in forecast or forecast_col not in forecast:
+        return None
+    future = forecast.copy()
+    future["Дата"] = pd.to_datetime(future["Дата"], errors="coerce")
+    future[forecast_col] = pd.to_numeric(
+        future[forecast_col], errors="coerce"
+    ).fillna(0.0)
+    forecast_daily = (
+        future.dropna(subset=["Дата"]).groupby("Дата")[forecast_col].sum()
+    )
+    if forecast_daily.empty:
+        return None
+    scenario = str(
+        (forecast_meta or {}).get("promo_scenario")
+        or metadata.get("promo_scenario")
+        or "historical"
+    ).strip().lower()
+    as_of_raw = (forecast_meta or {}).get("as_of") or metadata.get("as_of")
+    as_of = pd.to_datetime(as_of_raw, errors="coerce")
+    if pd.isna(as_of):
+        as_of = forecast_daily.index.min() - pd.Timedelta(days=1)
+    as_of = pd.Timestamp(as_of).normalize()
+
+    daily = pd.Series(dtype="float64")
+    promo_filtered = scenario != "none"
+    if scenario == "none":
+        promo_filtered = False
+    facts = _read_parquet(source)
+    if facts is not None and not facts.empty:
+        facts = facts.copy()
+        facts["Дата"] = pd.to_datetime(facts["Дата"], errors="coerce")
+        facts[actual_col] = pd.to_numeric(
+            facts[actual_col], errors="coerce"
+        ).fillna(0.0)
+        entity_keys = _forecast_entity_keys(future)
+        if entity_keys is not None:
+            facts = facts.merge(entity_keys, on=list(entity_keys.columns), how="inner")
+        if scenario == "none":
+            promo_col = _promo_marker_column()
+            if promo_col in facts.columns:
+                promo = (
+                    facts[promo_col]
+                    .astype("string")
+                    .fillna("")
+                    .str.strip()
+                    .ne("")
+                )
+                facts = facts[~promo]
+                promo_filtered = True
+        daily = facts.dropna(subset=["Дата"]).groupby("Дата")[actual_col].sum()
+    window = int((forecast_meta or {}).get("history_window_days", 120))
+    start = as_of - pd.Timedelta(days=window)
+    history = daily[(daily.index >= start) & (daily.index <= as_of)]
+    actual_future = daily[
+        (daily.index > as_of) & (daily.index <= forecast_daily.index.max())
+    ]
+    actual_label = "Факт non-promo" if scenario == "none" else "Факт"
+    return {
+        "history": history,
+        "actual_future": actual_future,
+        "forecast_daily": forecast_daily,
+        "forecast": future,
+        "actual_col": actual_col,
+        "forecast_col": forecast_col,
+        "lower_col": lower_col,
+        "upper_col": upper_col,
+        "as_of": as_of,
+        "scenario": scenario,
+        "actual_label": actual_label,
+        "promo_filtered": promo_filtered,
+    }
+
+
+def _actual_forecast_comparison(data: dict[str, Any] | None) -> dict[str, Any]:
+    """Считает KPI сравнения прогноза с фактом после среза."""
+    if data is None:
+        return {"available": False, "reason": "Нет данных прогноза"}
+    if data["scenario"] == "none" and not data["promo_filtered"]:
+        return {
+            "available": False,
+            "reason": "Нет колонки промо для сравнения с non-promo фактом",
+        }
+    actual = data["actual_future"]
+    forecast = data["forecast_daily"]
+    dates = actual.index.intersection(forecast.index)
+    if len(dates) == 0:
+        return {"available": False, "reason": "Нет совпадающих дат факта и прогноза"}
+    actual_values = actual.loc[dates].to_numpy(dtype=float)
+    forecast_values = forecast.loc[dates].to_numpy(dtype=float)
+    denominator = float(abs(actual_values).sum())
+    wape = (
+        float(abs(actual_values - forecast_values).sum() / denominator)
+        if denominator > 0
+        else None
+    )
+    mae = float(abs(actual_values - forecast_values).mean())
+    bias = (
+        float((forecast_values.sum() - actual_values.sum()) / denominator)
+        if denominator > 0
+        else None
+    )
+    return {
+        "available": True,
+        "scenario": data["scenario"],
+        "as_of": data["as_of"].strftime("%Y-%m-%d"),
+        "dates": int(len(dates)),
+        "actual": _fmt(actual_values.sum(), 0),
+        "forecast": _fmt(forecast_values.sum(), 0),
+        "wape": _pct(wape),
+        "mae": _fmt(mae, 0),
+        "bias": _pct(bias),
+        "actual_label": data["actual_label"],
+    }
+
+
 def _actual_forecast_figure(
     paths: dict[str, Any],
     metadata: dict[str, Any],
@@ -973,53 +1120,45 @@ def _actual_forecast_figure(
     """Строит график факта и прогноза с интервалом 80%."""
     import plotly.graph_objects as go
 
-    metric = str(metadata.get("metric") or "units")
-    actual_col, forecast_col, lower_col, upper_col = METRIC_COLUMNS.get(
-        metric, METRIC_COLUMNS["units"]
-    )
-    source = str(paths.get("cleaned_fact", "data/cleaned_fact.parquet"))
-    facts = _read_parquet(source, ["Дата", actual_col])
-    forecast = _read_parquet(str(forecast_meta.get("file"))) if forecast_meta else None
-    if forecast is None or "Дата" not in forecast or forecast_col not in forecast:
+    data = _actual_forecast_data(paths, metadata, forecast_meta)
+    if data is None:
         return None
-
-    daily = pd.Series(dtype="float64")
-    if facts is not None and not facts.empty:
-        facts = facts.copy()
-        facts["Дата"] = pd.to_datetime(facts["Дата"], errors="coerce")
-        facts[actual_col] = pd.to_numeric(
-            facts[actual_col], errors="coerce"
-        ).fillna(0.0)
-        daily = facts.dropna(subset=["Дата"]).groupby("Дата")[actual_col].sum()
-        window = int((forecast_meta or {}).get("history_window_days", 120))
-        start = daily.index.max() - pd.Timedelta(days=window)
-        daily = daily[daily.index >= start]
-
-    future = forecast.copy()
-    future["Дата"] = pd.to_datetime(future["Дата"], errors="coerce")
-    future[forecast_col] = pd.to_numeric(
-        future[forecast_col], errors="coerce"
-    ).fillna(0.0)
-    future_daily = future.dropna(subset=["Дата"]).groupby("Дата")[forecast_col].sum()
-    if future_daily.empty:
-        return None
+    history = data["history"]
+    actual_future = data["actual_future"]
+    forecast_daily = data["forecast_daily"]
+    forecast = data["forecast"]
+    actual_col = data["actual_col"]
+    lower_col = data["lower_col"]
+    upper_col = data["upper_col"]
 
     figure = go.Figure()
-    if not daily.empty:
+    if not history.empty:
         figure.add_trace(
             go.Scatter(
-                x=daily.index,
-                y=daily.values,
-                name="Факт",
+                x=history.index,
+                y=history.values,
+                name=data["actual_label"],
                 mode="lines",
                 line={"color": "#52606d", "width": 2},
-                hovertemplate="Факт: %{y:,.0f}<extra></extra>",
+                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
+            )
+        )
+    if not actual_future.empty:
+        figure.add_trace(
+            go.Scatter(
+                x=actual_future.index,
+                y=actual_future.values,
+                name=f"{data['actual_label']} после среза",
+                mode="lines+markers",
+                line={"color": "#52606d", "width": 2, "dash": "dash"},
+                marker={"size": 4},
+                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
             )
         )
     figure.add_trace(
         go.Scatter(
-            x=future_daily.index,
-            y=future_daily.values,
+            x=forecast_daily.index,
+            y=forecast_daily.values,
             name="Прогноз",
             mode="lines+markers",
             line={"color": "#1f5f8b", "width": 3},
@@ -1031,7 +1170,7 @@ def _actual_forecast_figure(
         lower = pd.to_numeric(forecast[lower_col], errors="coerce").fillna(0.0)
         upper = pd.to_numeric(forecast[upper_col], errors="coerce").fillna(0.0)
         band = pd.DataFrame(
-            {"Дата": future["Дата"], "low": lower, "high": upper}
+            {"Дата": forecast["Дата"], "low": lower, "high": upper}
         ).dropna()
         band = band.groupby("Дата")[["low", "high"]].sum()
         figure.add_trace(
@@ -1056,16 +1195,16 @@ def _actual_forecast_figure(
                 hoverinfo="skip",
             )
         )
-    if not daily.empty:
-        figure.add_vline(
-            x=future_daily.index.min(),
-            line_dash="dot",
-            line_color="#9a6700",
-            annotation_text="Начало прогноза",
-            annotation_position="top left",
-        )
+    figure.add_vline(
+        x=forecast_daily.index.min(),
+        line_dash="dot",
+        line_color="#9a6700",
+        annotation_text="Начало прогноза",
+        annotation_position="top left",
+    )
+    title = f"{data['actual_label']} и прогноз"
     figure.update_layout(
-        title="Факт и прогноз" if not daily.empty else "Прогноз",
+        title=title,
         xaxis_title="Дата",
         yaxis_title=actual_col,
         template="plotly_white",
@@ -1581,11 +1720,21 @@ def _forecast_rows(
 ) -> dict[str, Any]:
     """Суммирует прогноз по датам и клиентам для статического dashboard."""
     if not selected:
-        return {"by_date": [], "by_client": [], "reason": "Запуск не выбран"}
+        return {
+            "by_date": [],
+            "by_client": [],
+            "reason": "Запуск не выбран",
+            "comparison": {"available": False, "reason": "Запуск не выбран"},
+        }
     forecasts = str(paths.get("forecasts", "data/forecasts"))
     frame = _read_parquet(f"{forecasts}/{selected}/forecast_6w.parquet")
     if frame is None or frame.empty:
-        return {"by_date": [], "by_client": [], "reason": "Файл прогноза отсутствует"}
+        return {
+            "by_date": [],
+            "by_client": [],
+            "reason": "Файл прогноза отсутствует",
+            "comparison": {"available": False, "reason": "Файл прогноза отсутствует"},
+        }
     columns = METRIC_COLUMNS.get(metric, METRIC_COLUMNS["units"])
     date_column, target = "Дата", columns[1]
     lower, upper = columns[2], columns[3]
@@ -1621,7 +1770,23 @@ def _forecast_rows(
             {"client": str(row["Клиент"]), "forecast": _fmt(row[target], 0)}
             for _, row in top.iterrows()
         ]
-    return {"by_date": dates, "by_client": clients, "reason": ""}
+    forecast_meta = _read_json(
+        f"{forecasts}/{selected}/forecast_6w_metadata.json"
+    ) or {}
+    if "file" not in forecast_meta:
+        forecast_meta["file"] = f"{forecasts}/{selected}/forecast_6w.parquet"
+    model_meta = _read_json(
+        f"{paths.get('models', 'data/models')}/{selected}/metadata.json"
+    ) or {}
+    comparison = _actual_forecast_comparison(
+        _actual_forecast_data(paths, model_meta, forecast_meta)
+    )
+    return {
+        "by_date": dates,
+        "by_client": clients,
+        "reason": "",
+        "comparison": comparison,
+    }
 
 
 def build_dashboard_context(
@@ -1665,7 +1830,12 @@ def build_dashboard_context(
         "report_link": "",
         "metric": metric,
         "metric_label": dashboard_view.metric_label(metric),
-        "forecast": {"by_date": [], "by_client": [], "reason": "Запуск не выбран"},
+        "forecast": {
+            "by_date": [],
+            "by_client": [],
+            "reason": "Запуск не выбран",
+            "comparison": {"available": False, "reason": "Запуск не выбран"},
+        },
         "run": {},
         "folds": [],
         "overall": {},

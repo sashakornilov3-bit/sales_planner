@@ -26,7 +26,7 @@ class LgbmRunTests(unittest.TestCase):
 
     def test_run_lgbm_writes_model_params_and_evaluation(self) -> None:
         """Один прогон создаёт model.txt, params.json и evaluation JSON."""
-        frame = make_sales_frame(days=600, clients=2, skus=2)
+        frame = make_sales_frame(days=600, clients=2, skus=2, nonpromo_marker="")
         config = copy.deepcopy(load_yaml_config("configs/model.yaml"))
         config["model"]["tuning"]["enabled"] = False
         config["model"]["params"].update(

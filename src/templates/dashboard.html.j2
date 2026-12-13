@@ -214,7 +214,21 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <section id="forecast">
 <h2>3. Прогноз 6 недель с интервалами</h2>
 {% if charts.actual_vs_forecast %}
-<div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Факт показан до даты среза, прогноз — с 80% интервалом; вертикальная линия отмечает начало прогноза.</p></div>
+<div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Факт показан до даты среза, факт после среза — пунктиром; прогноз — с 80% интервалом. Вертикальная линия отмечает начало прогноза.</p></div>
+{% if forecast.comparison and forecast.comparison.available %}
+<h3>Сравнение с фактом после среза</h3>
+<div class="grid">
+<div class="kpi">Даты <b>{{ forecast.comparison.dates }}</b></div>
+<div class="kpi">{{ forecast.comparison.actual_label }} <b>{{ forecast.comparison.actual }}</b></div>
+<div class="kpi">Прогноз <b>{{ forecast.comparison.forecast }}</b></div>
+<div class="kpi">WAPE <b>{{ forecast.comparison.wape }}</b></div>
+<div class="kpi">MAE <b>{{ forecast.comparison.mae }}</b></div>
+<div class="kpi">Смещение <b>{{ forecast.comparison.bias }}</b></div>
+</div>
+<p class="chart-note">Срез: {{ forecast.comparison.as_of }}; сценарий: {{ forecast.comparison.scenario }}. Сравнение идёт только по совпадающим датам.</p>
+{% elif forecast.comparison and forecast.comparison.reason %}
+<p class="muted">Сравнение с фактом недоступно: {{ forecast.comparison.reason }}.</p>
+{% endif %}
 {% endif %}
 {% if forecast.reason %}
 <p class="muted">{{ forecast.reason }}</p>

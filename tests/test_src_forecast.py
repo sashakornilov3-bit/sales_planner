@@ -35,7 +35,7 @@ class ForecastTests(unittest.TestCase):
         )
         config["features"]["post_hoc"]["enabled"] = False
         config["features"]["post_hoc"]["unit_price"] = False
-        frame = make_sales_frame(days=600, clients=2, skus=2)
+        frame = make_sales_frame(days=600, clients=2, skus=2, nonpromo_marker="")
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             source = root / "input.parquet"

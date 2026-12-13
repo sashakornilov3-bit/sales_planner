@@ -143,6 +143,8 @@ ML_BUTTON_HINTS = {
     "ML-прогноз": "Построить прогноз на 1, 3 или 6 недель и зарегистрировать completed.",
     "ML-аудит": "Проверить утечки: point-in-time, пересечения групп и post-hoc признаки.",
     "ML-экспорт": "Выгрузить обучение и прогноз выбранного запуска в XLSX.",
+    "Без промо": "Переключить режим на legacy и отключить промо-профиль; обучение не запускается.",
+    "С промо D1": "Переключить режим на separate_models и исторический профиль; обучение не запускается.",
 }
 
 
@@ -1148,10 +1150,10 @@ class App(tk.Tk):
             )
         )
         self.ml_promo_mode_var = tk.StringVar(
-            value=str(defaults.get("ml_promo_mode", "separate_models"))
+            value=label("ml_promo_mode", defaults.get("ml_promo_mode", "separate_models"))
         )
         self.ml_promo_profile_var = tk.StringVar(
-            value=str(defaults.get("ml_promo_profile", "historical"))
+            value=label("ml_promo_profile", defaults.get("ml_promo_profile", "historical"))
         )
         self.ml_promo_window_var = tk.StringVar(
             value=str(defaults.get("ml_promo_window_days", 56))
@@ -1449,7 +1451,10 @@ class App(tk.Tk):
                 ttk.Combobox(
                     card,
                     textvariable=self.ml_promo_mode_var,
-                    values=["legacy", "separate_models"],
+                    values=[
+                        dashboard_view.parameter_label("ml_promo_mode", value)
+                        for value in ("legacy", "separate_models")
+                    ],
                     state="readonly",
                 ),
             ),
@@ -1458,7 +1463,10 @@ class App(tk.Tk):
                 ttk.Combobox(
                     card,
                     textvariable=self.ml_promo_profile_var,
-                    values=["historical", "zero"],
+                    values=[
+                        dashboard_view.parameter_label("ml_promo_profile", value)
+                        for value in ("historical", "zero", "none")
+                    ],
                     state="readonly",
                 ),
             ),
@@ -1466,15 +1474,30 @@ class App(tk.Tk):
         )
         for index, (label, widget) in enumerate(fields):
             self._add_field(card, label, widget, index // 3, index % 3)
+        promo_switch = ttk.Frame(card, style="Card.TFrame")
+        promo_switch.grid(row=5, column=0, columnspan=6, sticky=tk.W, pady=(6, 0))
+        for label, mode in (
+            ("Без промо", "legacy"),
+            ("С промо D1", "separate_models"),
+        ):
+            button = ttk.Button(
+                promo_switch,
+                text=label,
+                command=lambda value=mode: self._set_ml_promo_preset(value),
+            )
+            button.pack(side=tk.LEFT, padx=(0, 6))
+            _bind_tooltip(button, ML_BUTTON_HINTS[label])
+            self._buttons.append(button)
         self._hint(
             card,
             "Пустой run ID означает последний запуск. Дата среза: ГГГГ-ММ-ДД или ДД.ММ.ГГГГ; "
             "колесо и стрелки меняют день. Для ML-признаков дата обязательна, "
-            "для обучения и прогноза пустое поле берёт значение из конфига.",
-            4,
+            "для обучения и прогноза пустое поле берёт значение из конфига. "
+            "Окно профиля промо — последние N календарных дней истории до среза (дефолт 56).",
+            6,
         )
         progress_row = ttk.Frame(card, style="Card.TFrame")
-        progress_row.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        progress_row.grid(row=7, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
         ttk.Label(
             progress_row,
             textvariable=self.progress_text_var,
@@ -1489,7 +1512,7 @@ class App(tk.Tk):
         )
         self.ml_progress.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(12, 0))
         actions = ttk.Frame(card, style="Card.TFrame")
-        actions.grid(row=6, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
+        actions.grid(row=8, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
         items: list[tuple[str, Callable[[], Any], bool]] = [
             ("Обзор ML", self._browse_ml_input, False)
         ]
@@ -1651,6 +1674,17 @@ class App(tk.Tk):
             ),
         }
 
+    def _set_ml_promo_preset(self, mode: str) -> None:
+        """Переключает режим промо и профиль, не запуская ML-команду."""
+        canonical_mode = dashboard_view.canonical_parameter("ml_promo_mode", mode)
+        profile = "historical" if canonical_mode == "separate_models" else "none"
+        self.ml_promo_mode_var.set(
+            dashboard_view.parameter_label("ml_promo_mode", canonical_mode)
+        )
+        self.ml_promo_profile_var.set(
+            dashboard_view.parameter_label("ml_promo_profile", profile)
+        )
+
     def _collect_ml_params(self) -> dict[str, Any]:
         """Собирает параметры ML-команд и проверяет числовой seed."""
         try:
@@ -1666,7 +1700,7 @@ class App(tk.Tk):
         canonical = dashboard_view.canonical_parameter
         metric = value(self.ml_metric_var)
         promo_window_var = self.__dict__.get("ml_promo_window_var")
-        promo_window = value(promo_window_var) if promo_window_var is not None else "56" 
+        promo_window = value(promo_window_var) if promo_window_var is not None else "56"
         try:
             promo_window_days = int(promo_window) if promo_window else 56
         except ValueError as exc:
@@ -1675,6 +1709,10 @@ class App(tk.Tk):
             raise ValueError("Окно профиля промо должно быть не меньше 7 дней")
         promo_mode_var = self.__dict__.get("ml_promo_mode_var")
         promo_profile_var = self.__dict__.get("ml_promo_profile_var")
+        promo_mode = value(promo_mode_var) if promo_mode_var is not None else None
+        promo_profile = (
+            value(promo_profile_var) if promo_profile_var is not None else None
+        )
         return {
             "config_path": value(self.ml_config_var) or "configs/model.yaml",
             "input_path": value(self.ml_input_var),
@@ -1697,8 +1735,12 @@ class App(tk.Tk):
             )
             or None,
             "overrides": {
-                "promo_mode": (value(promo_mode_var) if promo_mode_var is not None else "separate_models"),
-                "promo_profile_source": (value(promo_profile_var) if promo_profile_var is not None else "historical"),
+                "promo_mode": canonical(
+                    "ml_promo_mode", promo_mode or "separate_models"
+                ),
+                "promo_profile_source": canonical(
+                    "ml_promo_profile", promo_profile or "historical"
+                ),
                 "promo_profile_window_days": promo_window_days,
             },
         }
@@ -1913,8 +1955,8 @@ class App(tk.Tk):
                 "ml-features": lambda: run_ml_features(
                     params["config_path"],
                     params["input_path"],
-                    params["metric"],
                     params["as_of"],
+                    params["metric"],
                     progress=progress,
                     overrides=params["overrides"],
                 ),

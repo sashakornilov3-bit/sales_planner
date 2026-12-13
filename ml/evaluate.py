@@ -243,6 +243,13 @@ def evaluate_run(
     features = read_parquet(f"{run_dir}/features.parquet")
     keys = list(model_config["validation"]["group_key"])
     predictions = _add_zero_share(predictions, features, keys)
+    scenario = str(metadata.get("promo_scenario", "historical")).strip().lower()
+    nonpromo = scenario == "none"
+    required_nonpromo = {"y_true_nonpromo", "y_pred_nonpromo"}
+    if nonpromo and not required_nonpromo.issubset(predictions.columns):
+        raise ValueError(
+            "Для сценария без промо в fold_predictions нет non-promo факта или прогноза"
+        )
     report_progress(progress, 10, "ML-оценка: расчёт метрик по фолдам")
     requested = normalize_segments(segments) or [
         item for item in model_config["segments"] if item != "zero_share"
@@ -254,11 +261,17 @@ def evaluate_run(
         "run_id": selected,
         "seed": metadata.get("seed"),
         "version": metadata.get("library_version"),
-        "target": metadata.get("target_column"),
+        "target": "non-promo" if nonpromo else metadata.get("target_column"),
+        "promo_scenario": scenario,
         "segments": requested,
         "splits": [],
         "warnings": [],
     }
+    if nonpromo:
+        report["warnings"].append(
+            "MASE для сценария без промо использует общий lag_7 baseline; "
+            "сравнивайте его с осторожностью"
+        )
     folds = sorted(predictions["fold"].unique())
     fold_count = max(1, len(folds))
     for fold_index, fold in enumerate(folds, 1):
@@ -268,17 +281,21 @@ def evaluate_run(
             f"ML-оценка: fold {fold_index}/{fold_count}",
         )
         frame = predictions[predictions["fold"] == fold].copy()
-        actual = frame["y_true"].to_numpy()
-        predicted = frame["y_pred"].to_numpy()
+        actual_col = "y_true_nonpromo" if nonpromo else "y_true"
+        predicted_col = "y_pred_nonpromo" if nonpromo else "y_pred"
+        lower_col = "y_lower_nonpromo" if nonpromo else "y_lower"
+        upper_col = "y_upper_nonpromo" if nonpromo else "y_upper"
+        actual = frame[actual_col].to_numpy()
+        predicted = frame[predicted_col].to_numpy()
         baseline = frame["y_baseline"].to_numpy()
         metrics = _metric_set(actual, predicted, baseline)
         coverage = (
             interval_coverage(
                 actual,
-                frame["y_lower"].to_numpy(),
-                frame["y_upper"].to_numpy(),
+                frame[lower_col].to_numpy(),
+                frame[upper_col].to_numpy(),
             )
-            if {"y_lower", "y_upper"}.issubset(frame.columns)
+            if {lower_col, upper_col}.issubset(frame.columns)
             else math.nan
         )
         base_metrics = _metric_set(actual, baseline, baseline)
@@ -330,8 +347,8 @@ def evaluate_run(
             for value, part in frame.groupby(column, dropna=False):
                 if len(part) < 5:
                     continue
-                part_actual = part["y_true"].to_numpy()
-                part_pred = part["y_pred"].to_numpy()
+                part_actual = part[actual_col].to_numpy()
+                part_pred = part[predicted_col].to_numpy()
                 part_base = part["y_baseline"].to_numpy()
                 part_metrics = _metric_set(part_actual, part_pred, part_base)
                 part_base_metrics = _metric_set(part_actual, part_base, part_base)

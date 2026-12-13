@@ -114,6 +114,15 @@ PARAMETER_LABELS: dict[str, dict[str, str]] = {
         "naive": "Наивный прогноз",
     },
     "export_format": {"xlsx": "Excel (XLSX)"},
+    "ml_promo_mode": {
+        "legacy": "Одна модель (legacy)",
+        "separate_models": "Раздельные promo/non-promo (D1)",
+    },
+    "ml_promo_profile": {
+        "historical": "Исторический",
+        "zero": "Нулевой (без промо)",
+        "none": "Отключён",
+    },
 }
 
 UNVERIFIED_LABEL = "Не проверено"

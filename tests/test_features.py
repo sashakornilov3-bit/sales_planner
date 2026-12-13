@@ -16,11 +16,14 @@ from ml.features import (
     DATE,
     ENTITY_KEYS,
     TARGET,
+    add_nonpromo_demand,
     build_features,
+    extend_future_panel,
     feature_columns,
     limit_entities,
     prepare_panel,
     prepare_training_data,
+    promo_scenario,
 )
 from ml.splits import (
     assert_no_entity_date_overlap,
@@ -60,6 +63,26 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(one.iloc[10]["lag_7"], one.iloc[3][TARGET])
         self.assertIn("lag_7", {item["feature"] for item in registry})
 
+    def test_nonpromo_demand_ignores_promo_zero_days(self) -> None:
+        """Лаги non-promo не обнуляются на промо-днях и не видят будущее."""
+        panel = pd.DataFrame(
+            {
+                "Клиент": ["C0"] * 6,
+                "Номенклатура": ["SKU0"] * 6,
+                "Адрес доставки": ["A0"] * 6,
+                DATE: pd.date_range("2024-01-01", periods=6),
+                TARGET: [10, 10, 10, 20, 20, 30],
+                "y_nonpromo": [10, 0, 0, 20, 0, 30],
+                "is_promo": [0, 1, 1, 0, 1, 0],
+            }
+        )
+        demand = add_nonpromo_demand(panel, self.config)
+        self.assertEqual(demand.tolist(), [10.0, 10.0, 10.0, 15.0, 15.0, 20.0])
+        changed = panel.copy()
+        changed.loc[5, "y_nonpromo"] = 999
+        changed_demand = add_nonpromo_demand(changed, self.config)
+        self.assertEqual(changed_demand.iloc[:5].tolist(), demand.iloc[:5].tolist())
+
     def test_training_drops_censored_days_and_warmup(self) -> None:
         """Последние 7 дней и первые 42 дня лагов не попадают в обучение."""
         training, _, columns, _ = prepare_training_data(
@@ -98,6 +121,26 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue(after.issubset(before))
         counts = sampled.groupby(list(ENTITY_KEYS)).size()
         self.assertTrue((counts == self.frame[DATE].nunique()).all())
+
+    def test_future_panel_without_promo_has_no_promo_flags(self) -> None:
+        """Сценарий без промо не размечает будущие строки как промо."""
+        self.assertEqual(promo_scenario(self.config), "none")
+        cutoff = self.frame[DATE].max()
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            self.config,
+            "units",
+            cutoff,
+        )
+        future = extend_future_panel(
+            panel, cutoff, 3, self.horizons, self.config
+        )
+        future_rows = future[future[DATE] > cutoff]
+        self.assertEqual(len(future_rows), len(panel[list(ENTITY_KEYS)].drop_duplicates()) * 3)
+        self.assertTrue((future_rows["is_promo"] == 0).all())
+        self.assertFalse((future_rows["promo_type"] == "none").any())
+        self.assertFalse((future_rows["promo_article"] == "none").any())
 
     def test_post_hoc_features_are_registered_as_high_risk(self) -> None:
         """Post-hoc признаки помечены в реестре и доступны для аудита."""

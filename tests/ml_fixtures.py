@@ -6,7 +6,12 @@ import numpy as np
 import pandas as pd
 
 
-def make_sales_frame(days: int = 600, clients: int = 4, skus: int = 3) -> pd.DataFrame:
+def make_sales_frame(
+    days: int = 600,
+    clients: int = 4,
+    skus: int = 3,
+    nonpromo_marker: str = "-",
+) -> pd.DataFrame:
     """Создаёт детерминированную панель клиент×SKU×адрес×день."""
     rng = np.random.default_rng(7)
     dates = pd.date_range("2023-01-01", periods=days, freq="D")
@@ -19,7 +24,7 @@ def make_sales_frame(days: int = 600, clients: int = 4, skus: int = 3) -> pd.Dat
                     0,
                     int(20 + 10 * np.sin(date.day_of_year / 7) + rng.normal(0, 8)),
                 )
-                promo = "Акция" if date.weekday() == 5 and sku % 3 == 0 else "-"
+                promo = "Акция" if date.weekday() == 5 and sku % 3 == 0 else nonpromo_marker
                 amount = quantity * 100.0
                 rows.append(
                     {

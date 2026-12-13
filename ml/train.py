@@ -14,11 +14,17 @@ import numpy as np
 import pandas as pd
 
 from ml.evaluate import mae, wape
+from ml.hierarchical import (
+    aggregate_weekly_frame,
+    is_hierarchical,
+    smooth_nonpromo_demand,
+)
 from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
     ENTITY_KEYS,
     TARGET,
+    add_nonpromo_demand,
     build_features,
     categorical_columns,
     category_levels,
@@ -28,6 +34,7 @@ from ml.features import (
     parse_as_of,
     prepare_panel,
     promo_mode,
+    promo_scenario,
     resolve_metric_column,
 )
 from ml.splits import inner_tuning_folds, rolling_origin_folds, select_fold
@@ -213,10 +220,20 @@ def _tune(
     return best_params, lower, upper, details
 
 
-def _ets_total(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, float] | None:
+def _ets_total(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    config: dict[str, Any],
+) -> dict[str, float] | None:
     """Считает ETS baseline только на верхнеуровневом агрегате."""
     total = train.groupby(DATE)[TARGET].sum().sort_index()
     if len(total) < 14 or test.empty:
+        return None
+    weekly = str(config.get("data", {}).get("frequency", "D")).upper() in {
+        "W", "WEEK", "WEEKLY", "W-TUE"
+    }
+    seasonal_periods = 52 if weekly else 7
+    if len(total) < seasonal_periods * 2:
         return None
     try:
         from statsmodels.tsa.holtwinters import ExponentialSmoothing
@@ -225,7 +242,7 @@ def _ets_total(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, float] | No
             total.to_numpy(),
             trend=None,
             seasonal="add",
-            seasonal_periods=7,
+            seasonal_periods=seasonal_periods,
             initialization_method="estimated",
         ).fit()
         horizon = int(test[DATE].dt.normalize().nunique())
@@ -236,6 +253,46 @@ def _ets_total(train: pd.DataFrame, test: pd.DataFrame) -> dict[str, float] | No
         return {"wape": wape(actual, forecast), "mae": mae(actual, forecast)}
     except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
         return None
+
+
+def _reconcile_predictions(
+    predicted: np.ndarray,
+    train_part: pd.DataFrame,
+    test_part: pd.DataFrame,
+    config: dict[str, Any],
+) -> tuple[np.ndarray, bool]:
+    """Сверяет дневной итог fold-прогноза с non-promo reference."""
+    from ml.predict import _apply_sum_control, _reference_totals
+
+    control = config.get("forecast", {}).get("sum_control", {})
+    if not bool(control.get("enabled", False)) or is_hierarchical(config):
+        return predicted, False
+    mode = str(control.get("mode", "cap")).strip().lower()
+    max_ratio = float(control.get("max_ratio", 2.5))
+    future_dates = pd.DatetimeIndex(sorted(pd.to_datetime(test_part[DATE]).unique()))
+    reference, _, _ = _reference_totals(train_part, future_dates, config)
+    frame = pd.DataFrame(
+        {
+            DATE: pd.to_datetime(test_part[DATE]).to_numpy(),
+            "_primary": predicted,
+            "_nonpromo": predicted,
+            "_lower": predicted,
+            "_upper": predicted,
+        }
+    )
+    parts = []
+    for date, group in frame.groupby(DATE, sort=False):
+        value = reference.get(date)
+        parts.append(
+            _apply_sum_control(
+                group,
+                float(value) if value is not None and pd.notna(value) else None,
+                max_ratio,
+                mode=mode,
+            )
+        )
+    controlled = pd.concat(parts).sort_index()
+    return controlled["_primary"].to_numpy(), bool(controlled["_control_applied"].any())
 
 
 def _stratified_sample(
@@ -330,8 +387,6 @@ def train_run(
 
     report_progress(progress, 5, "ML-обучение: чтение факта")
     frame = read_ml_fact(source, horizons, config, chosen_metric)
-    frame, entity_sampling = limit_entities(frame, config, seed)
-    report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
     requested_as_of = config["data"].get("as_of")
     as_of = parse_as_of(requested_as_of) if requested_as_of else frame[DATE].max().normalize()
     max_date = frame[DATE].max().normalize()
@@ -340,7 +395,21 @@ def train_run(
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
+    hierarchical = is_hierarchical(config)
+    if hierarchical:
+        frame = aggregate_weekly_frame(frame, horizons, config, chosen_metric, as_of)
+        warnings.append(
+            "Иерархический режим: недельная панель client×SKU, развёртка по дням и адресам"
+        )
+    frame, entity_sampling = limit_entities(frame, config, seed)
+    report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
     panel = prepare_panel(frame, horizons, config, chosen_metric, as_of)
+    scenario = promo_scenario(config)
+    if scenario == "none" and not (
+        hierarchical and not smooth_nonpromo_demand(config)
+    ):
+        panel["_target_actual"] = panel[TARGET]
+        panel[TARGET] = add_nonpromo_demand(panel, config)
     training_full, registry = build_features(panel, horizons, config, chosen_metric)
     cutoff = as_of - pd.Timedelta(days=int(config["target"].get("censoring_days", 7)))
     lags = list(config.get("features", {}).get("lags", [7]))
@@ -349,7 +418,11 @@ def train_run(
     training = training_full[training_full[DATE] <= cutoff].copy()
     if ready_column in training:
         training = training[training[ready_column].notna()].copy()
-    training = training[training[TARGET].notna()].reset_index(drop=True)
+    if scenario == "none":
+        training = training[training["is_promo"].fillna(0).eq(0)].copy()
+        training = training[training["y_nonpromo"].notna()].reset_index(drop=True)
+    else:
+        training = training[training[TARGET].notna()].reset_index(drop=True)
     columns = feature_columns(training, registry)
     categorical = categorical_columns(registry)
     if training.empty:
@@ -371,8 +444,9 @@ def train_run(
             )
     keys = list(ENTITY_KEYS)
     date_column = DATE
+    hash_target = "_target_actual" if "_target_actual" in training else TARGET
     data_hash = _hash_frame(
-        training[[*keys, date_column, TARGET]].sort_values([*keys, date_column])
+        training[[*keys, date_column, hash_target]].sort_values([*keys, date_column])
     )
     config_hash = _hash_config(config)
     library_version = _library_version()
@@ -406,7 +480,7 @@ def train_run(
             start=percent_start,
             span=tune_span,
             label=f"fold {fold_index}/{fold_count}",
-            target_name=TARGET,
+            target_name="y_nonpromo" if scenario == "none" else TARGET,
         )
         report_progress(
             progress,
@@ -417,30 +491,51 @@ def train_run(
         tuning_details.append({"fold": fold["fold"], "candidates": details})
         if mode == "separate_models":
             model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo")
-            model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo")
             pred_nonpromo = _predict_model(model_nonpromo, test_part, columns, categorical)
-            pred_promo = _predict_model(model_promo, test_part, columns, categorical)
-            predicted = np.clip(pred_nonpromo + pred_promo, 0.0, None)
+            if scenario == "none":
+                pred_promo = None
+                predicted = np.clip(pred_nonpromo, 0.0, None)
+            else:
+                model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo")
+                pred_promo = _predict_model(model_promo, test_part, columns, categorical)
+                predicted = np.clip(pred_nonpromo + pred_promo, 0.0, None)
         else:
             model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET)
             predicted = _predict_model(model, test_part, columns, categorical)
             pred_nonpromo = None
             pred_promo = None
-        actual = pd.to_numeric(test_part[TARGET], errors="coerce").fillna(0).to_numpy()
+        if scenario == "none":
+            predicted, reconciled = _reconcile_predictions(
+                predicted, train_part, test_part, config
+            )
+            pred_nonpromo = predicted
+            if reconciled:
+                pred_promo = None
+        actual_column = "y_nonpromo" if scenario == "none" else TARGET
+        actual = pd.to_numeric(test_part[actual_column], errors="coerce").fillna(0).to_numpy()
+        baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
         baseline = (
-            pd.to_numeric(test_part.get("lag_7", 0), errors="coerce")
+            pd.to_numeric(test_part.get(baseline_column, 0), errors="coerce")
             .fillna(0)
             .clip(lower=0)
             .to_numpy()
         )
-        output = test_part[[*keys, date_column, TARGET]].copy()
-        output = output.rename(columns={TARGET: "y_true"})
+        output = test_part[[*keys, date_column]].copy()
+        output["y_true"] = pd.to_numeric(
+            test_part.get("_target_actual", test_part[TARGET]), errors="coerce"
+        ).fillna(0.0).to_numpy()
+        if "y_nonpromo" in test_part:
+            output["y_true_nonpromo"] = pd.to_numeric(
+                test_part["y_nonpromo"], errors="coerce"
+            ).fillna(0.0).to_numpy()
         for name in dimensions:
             if name in test_part:
                 output[name] = test_part[name].to_numpy()
         output["y_pred"] = predicted
         if pred_nonpromo is not None:
             output["y_pred_nonpromo"] = pred_nonpromo
+            output["y_lower_nonpromo"] = np.clip(pred_nonpromo + residual_low, 0, None)
+            output["y_upper_nonpromo"] = np.clip(pred_nonpromo + residual_high, 0, None)
         if pred_promo is not None:
             output["y_pred_promo"] = pred_promo
         output["y_baseline"] = baseline
@@ -462,7 +557,7 @@ def train_run(
                 "params": params,
             }
         )
-        ets = _ets_total(train_part, test_part)
+        ets = _ets_total(train_part, test_part, config)
         ets_metrics.append({"fold": int(fold["fold"]), "metrics": ets})
         train_seconds.append(round(time.perf_counter() - fold_start, 3))
         report_progress(
@@ -477,7 +572,9 @@ def train_run(
     promo_model_path = None
     if mode == "separate_models":
         final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_nonpromo")
-        final_promo_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_promo")
+        final_promo_model = None
+        if scenario != "none":
+            final_promo_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_promo")
     else:
         final_model = _fit_model(training, columns, categorical, best_params, seed, target_name=TARGET)
         final_promo_model = None
@@ -490,7 +587,10 @@ def train_run(
     if final_promo_model is not None:
         promo_model_path = resolve_writable(f"{run_dir}/model_promo.txt")
         final_promo_model.save_model(str(promo_model_path))
-    snapshot = training[[*keys, date_column, TARGET, *[c for c in ("y_promo", "y_nonpromo") if c in training], *dimensions]]
+    snapshot = training[[*keys, date_column, *[c for c in ("y_promo", "y_nonpromo") if c in training], *dimensions]].copy()
+    snapshot[TARGET] = pd.to_numeric(
+        training.get("_target_actual", training[TARGET]), errors="coerce"
+    ).fillna(0.0).to_numpy()
     snapshot = snapshot.drop_duplicates(subset=[*keys, date_column])
     write_parquet_atomic(f"{run_dir}/fold_predictions.parquet", all_predictions)
     write_parquet_atomic(f"{run_dir}/features.parquet", snapshot)
@@ -541,6 +641,8 @@ def train_run(
         "warnings": warnings,
         "test_access_count": 0,
         "promo_mode": mode,
+        "promo_scenario": promo_scenario(config),
+        "hierarchical": bool(is_hierarchical(config)),
         "model_files": {
             "total": "model.txt",
             "promo": "model_promo.txt" if promo_model_path else None,

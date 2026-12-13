@@ -3,22 +3,32 @@ from __future__ import annotations
 """Рекурсивный прогноз на 6 недель и запись Parquet-витрины."""
 
 import math
+import warnings
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from ml.hierarchical import (
+    aggregate_weekly_frame,
+    disaggregate_forecast,
+    is_hierarchical,
+    smooth_nonpromo_demand,
+)
 from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
     ENTITY_KEYS,
     TARGET,
+    add_nonpromo_demand,
     build_features,
     extend_future_panel,
     limit_entities,
     make_feature_matrix,
+    panel_step_days,
     parse_as_of,
     prepare_panel,
+    promo_scenario,
     read_ml_fact,
 )
 from storage import (
@@ -161,6 +171,130 @@ def _convert_primary(primary: np.ndarray, metric: str, ratios: pd.DataFrame) -> 
     return np.clip(units, 0, None), np.clip(kg, 0, None), np.clip(amount, 0, None)
 
 
+def _daily_nonpromo_total(panel: pd.DataFrame, step_days: int = 1) -> pd.Series:
+    """Возвращает non-promo итог панели с шагом день или неделя."""
+    if "y_nonpromo" not in panel:
+        return pd.Series(dtype=float)
+    values = panel.groupby(DATE)["y_nonpromo"].sum()
+    values.index = pd.to_datetime(values.index)
+    frequency = "D" if step_days <= 1 else f"{int(step_days)}D"
+    return values.sort_index().asfreq(frequency).fillna(0.0)
+
+
+def _dow_reference(
+    history: pd.Series,
+    future_dates: pd.DatetimeIndex,
+    window_days: int,
+) -> pd.Series:
+    """Строит reference по среднему итогу для каждого дня недели."""
+    recent = history.tail(max(1, window_days))
+    if recent.empty:
+        return pd.Series(0.0, index=future_dates)
+    by_dow = recent.groupby(recent.index.day_of_week).mean()
+    fallback = float(recent.mean())
+    values = [float(by_dow.get(date.day_of_week, fallback)) for date in future_dates]
+    return pd.Series(values, index=future_dates)
+
+
+def _reference_totals(
+    panel: pd.DataFrame,
+    future_dates: pd.DatetimeIndex,
+    config: dict[str, Any],
+) -> tuple[pd.Series, str, list[str]]:
+    """Считает стабильный non-promo reference для контроля дневного итога."""
+    control = config.get("forecast", {}).get("sum_control", {})
+    if not bool(control.get("enabled", False)):
+        return pd.Series(np.nan, index=future_dates), "off", []
+    history = _daily_nonpromo_total(panel, panel_step_days(config))
+    if history.empty:
+        return (
+            pd.Series(0.0, index=future_dates),
+            "none",
+            ["Контроль суммы: нет non-promo истории, reference равен нулю"],
+        )
+    method = str(control.get("method", "ets")).strip().lower()
+    step_days = panel_step_days(config)
+    weekly = step_days > 1
+    min_periods = int(
+        control.get("min_history_weeks", 52)
+        if weekly
+        else control.get("min_history_days", 56)
+    )
+    history_periods = int(
+        control.get("history_weeks", 104)
+        if weekly
+        else control.get("history_days", 365)
+    )
+    fallback_periods = int(
+        control.get("fallback_window_weeks", 26)
+        if weekly
+        else control.get("fallback_window_days", 56)
+    )
+    candidates = [52, 26, 13, 4] if weekly else [7, 4]
+    seasonal_periods = next(
+        (value for value in candidates if len(history) >= value * 2), None
+    )
+    recent = history.tail(max(min_periods, history_periods))
+    if method == "ets" and len(recent) >= min_periods:
+        try:
+            from statsmodels.tsa.exponential_smoothing.ets import ETSModel
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                model = ETSModel(
+                    recent.to_numpy(dtype=float),
+                    error="add",
+                    trend="add",
+                    damped_trend=True,
+                    seasonal="add" if seasonal_periods else None,
+                    seasonal_periods=seasonal_periods or 1,
+                    initialization_method="estimated",
+                )
+                fitted = model.fit(disp=False, maxiter=1000)
+                values = np.clip(
+                    np.nan_to_num(fitted.forecast(len(future_dates)), nan=0.0),
+                    0.0,
+                    None,
+                )
+            return pd.Series(values, index=future_dates), "ets", []
+        except (ValueError, TypeError, RuntimeError, np.linalg.LinAlgError):
+            pass
+    message = "Контроль суммы: ETS недоступен, использован сезонный fallback"
+    return _dow_reference(history, future_dates, fallback_periods), "dow", [message]
+
+
+def _apply_sum_control(
+    prediction: pd.DataFrame,
+    reference_total: float | None,
+    max_ratio: float,
+    mode: str = "cap",
+) -> pd.DataFrame:
+    """Сверяет дневной итог с reference и масштабирует компоненты."""
+    result = prediction.copy()
+    result["_control_applied"] = False
+    raw_total = float(pd.to_numeric(result["_primary"], errors="coerce").fillna(0.0).sum())
+    if (
+        reference_total is None
+        or not np.isfinite(reference_total)
+        or reference_total <= 0
+        or raw_total <= 0
+        or (mode != "reconcile" and max_ratio <= 0)
+    ):
+        return result
+    if mode == "reconcile":
+        target_total = float(reference_total)
+    else:
+        target_total = min(raw_total, float(reference_total) * float(max_ratio))
+    if abs(target_total - raw_total) <= 1e-9:
+        return result
+    factor = target_total / raw_total
+    for name in ("_primary", "_nonpromo", "_lower", "_upper"):
+        values = pd.to_numeric(result.get(name, 0.0), errors="coerce").fillna(0.0)
+        result[name] = values * factor
+    result["_control_applied"] = True
+    return result
+
+
 def _future_one_day(
     working: pd.DataFrame,
     horizons: dict[str, Any],
@@ -174,13 +308,17 @@ def _future_one_day(
     residual_low: float,
     residual_high: float,
     dimensions: list[str],
+    scenario: str,
+    reference_total: float | None,
+    max_ratio: float,
+    control_mode: str = "cap",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Добавляет один будущий день и возвращает обновлённую панель и прогноз."""
     working = extend_future_panel(working, working[DATE].max(), 1, horizons, config)
     future_date = working[DATE].max()
     features, _ = build_features(working, horizons, config, metric)
     current = features[features[DATE] == future_date].copy().reset_index(drop=True)
-    if promo_booster is None:
+    if scenario == "none" or promo_booster is None:
         primary = _predict_component(booster, current, columns, categorical, levels)
         primary_nonpromo = primary
         promo_component = np.zeros(len(current), dtype=float)
@@ -193,11 +331,18 @@ def _future_one_day(
     promo_factor = np.clip(np.maximum(promo_rate, promo_share), 0.0, 1.0)
     prediction = current[[*ENTITY_KEYS, DATE, *dimensions]].copy()
     prediction["_primary"] = primary
+    prediction["_primary_raw"] = primary
     prediction["_nonpromo"] = primary_nonpromo
     prediction["_promo"] = np.clip(promo_component, 0, None)
-    prediction["_promo_rate"] = promo_factor
+    prediction["_promo_rate"] = 0.0 if scenario == "none" else promo_factor
     prediction["_lower"] = np.clip(primary + residual_low, 0, None)
     prediction["_upper"] = np.clip(primary + residual_high, 0, None)
+    if scenario == "none":
+        prediction = _apply_sum_control(
+            prediction, reference_total, max_ratio, mode=control_mode
+        )
+    else:
+        prediction["_control_applied"] = False
     working = working.merge(
         prediction[[*ENTITY_KEYS, DATE, "_primary", "_promo"]],
         on=[*ENTITY_KEYS, DATE],
@@ -234,13 +379,16 @@ def predict_run(
     paths = config["paths"]
     selected_run = _resolve_run_id(run_id, paths)
     metadata = read_json(f"{paths['models']}/{selected_run}/metadata.json")
+    scenario = promo_scenario(config)
+    if scenario == "none" and str(metadata.get("promo_mode", "")).lower() != "separate_models":
+        raise ValueError(
+            "Сценарий без промо требует модели separate_models: "
+            "переобучите запуск с promo_mode=separate_models"
+        )
     metric = str(metadata.get("metric", config["data"].get("metric", "units")))
     source = input_path or str(metadata.get("data_input") or config["data"]["input"])
     report_progress(progress, 8, "ML-прогноз: чтение факта")
     frame = read_ml_fact(source, horizons, config, metric)
-    frame, entity_sampling = limit_entities(
-        frame, config, int(metadata.get("seed", config.get("model", {}).get("seed", 42)))
-    )
     requested_as_of = config["data"].get("as_of")
     as_of = (
         parse_as_of(requested_as_of)
@@ -252,15 +400,50 @@ def predict_run(
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
+    hierarchical = is_hierarchical(config)
+    raw_frame = frame
+    if hierarchical:
+        frame = aggregate_weekly_frame(frame, horizons, config, metric, as_of)
+    frame, entity_sampling = limit_entities(
+        frame, config, int(metadata.get("seed", config.get("model", {}).get("seed", 42)))
+    )
     report_progress(progress, 18, "ML-прогноз: подготовка панели")
     slice_warnings: list[str] = []
+    if hierarchical:
+        slice_warnings.append(
+            "Иерархический режим: недельный прогноз развёрнут по дням и адресам"
+        )
     trained_as_of = str(metadata.get("as_of") or "").strip()
     if trained_as_of and as_of.strftime("%Y-%m-%d") != trained_as_of:
         slice_warnings.append(
             f"Дата среза {as_of.date()} отличается от даты обучения {trained_as_of}"
         )
     panel = prepare_panel(frame, horizons, config, metric, as_of)
+    if scenario == "none" and not (
+        hierarchical and not smooth_nonpromo_demand(config)
+    ):
+        panel[TARGET] = add_nonpromo_demand(panel, config)
     days = parse_horizon_days(horizon, int(config["forecast"].get("default_horizon_weeks", 6)))
+    step_days = panel_step_days(config)
+    periods = max(1, math.ceil(days / step_days))
+    future_dates = pd.date_range(
+        as_of + pd.Timedelta(days=step_days), periods=periods, freq=f"{step_days}D"
+    )
+    control_cfg = config.get("forecast", {}).get("sum_control", {})
+    max_ratio = float(control_cfg.get("max_ratio", 2.5))
+    control_mode = str(control_cfg.get("mode", "cap")).strip().lower()
+    if control_mode not in {"cap", "reconcile"}:
+        raise ValueError(f"Неизвестный forecast.sum_control.mode: {control_mode}")
+    if scenario == "none":
+        reference, reference_method, control_warnings = _reference_totals(
+            panel, future_dates, config
+        )
+    else:
+        reference = pd.Series(np.nan, index=future_dates)
+        reference_method = "off"
+        control_warnings = [
+            "Контроль суммы доступен только для сценария без промо и пропущен"
+        ] if bool(control_cfg.get("enabled", False)) else []
     levels = _normalize_levels(level, config)
     dimensions = [
         name
@@ -284,7 +467,7 @@ def predict_run(
     booster = lgb.Booster(model_file=str(model_path))
     promo_booster = None
     promo_model_path = resolve_writable(f"{paths['models']}/{selected_run}/model_promo.txt")
-    if promo_model_path.is_file():
+    if scenario != "none" and promo_model_path.is_file():
         promo_booster = lgb.Booster(model_file=str(promo_model_path))
     columns = list(metadata["feature_columns"])
     categorical = list(metadata.get("categorical_features", []))
@@ -292,8 +475,14 @@ def predict_run(
     residual_low, residual_high = metadata.get("interval_residuals", [-1.0, 1.0])
     working = panel.copy()
     future_parts: list[pd.DataFrame] = []
-    day_count = max(1, days)
-    for day_index in range(days):
+    day_count = max(1, periods)
+    for day_index in range(periods):
+        reference_value = reference.iloc[day_index]
+        reference_total = (
+            float(reference_value)
+            if scenario == "none" and pd.notna(reference_value)
+            else None
+        )
         working, prediction = _future_one_day(
             working,
             horizons,
@@ -307,14 +496,36 @@ def predict_run(
             float(residual_low),
             float(residual_high),
             dimensions,
+            scenario,
+            reference_total,
+            max_ratio,
+            control_mode,
         )
         future_parts.append(prediction)
         report_progress(
             progress,
             22 + 63 * (day_index + 1) / day_count,
-            f"ML-прогноз: день {day_index + 1}/{days}",
+            f"ML-прогноз: шаг {day_index + 1}/{periods}",
         )
     future = pd.concat(future_parts, ignore_index=True)
+    controlled = future.get("_control_applied", pd.Series(False, index=future.index))
+    controlled = controlled.fillna(False).astype(bool)
+    dates_controlled = int(future.loc[controlled, DATE].nunique())
+    total_before = float(
+        pd.to_numeric(future.get("_primary_raw", future["_primary"]), errors="coerce")
+        .fillna(0.0)
+        .sum()
+    )
+    total_after = float(
+        pd.to_numeric(future["_primary"], errors="coerce").fillna(0.0).sum()
+    )
+    if dates_controlled:
+        action = "сверен с reference" if control_mode == "reconcile" else "ограничен"
+        control_warnings.append(
+            f"Контроль суммы {action} "
+            f"для {dates_controlled} из {periods} шагов: "
+            f"{total_before:.0f} → {total_after:.0f} ({metric})"
+        )
     report_progress(progress, 87, "ML-прогноз: агрегация результата")
     history = panel[panel[DATE] > as_of - pd.Timedelta(days=28)]
     ratios = _ratio_table(history)
@@ -341,7 +552,12 @@ def predict_run(
     future["Прогноз non-promo шт"] = nonpromo_units
     future["Прогноз non-promo кг"] = nonpromo_kg
     future["Прогноз non-promo сумма без НДС"] = nonpromo_amount
-    future["Профиль промо"] = pd.to_numeric(future.get("_promo_rate", 0.0), errors="coerce").fillna(0.0)
+    if scenario == "none":
+        future["Профиль промо"] = 0.0
+    else:
+        future["Профиль промо"] = pd.to_numeric(
+            future.get("_promo_rate", 0.0), errors="coerce"
+        ).fillna(0.0)
     future["Нижняя граница 80%"] = lower_units
     future["Верхняя граница 80%"] = upper_units
     future["Версия"] = selected_run
@@ -369,6 +585,10 @@ def predict_run(
         "Статус",
     ]
     output = future[[*columns_out, *dimensions]].copy()
+    if hierarchical:
+        output = disaggregate_forecast(
+            output, raw_frame, horizons, config, metric, as_of
+        )
     if set(levels) != set(ENTITY_KEYS):
         valid_levels = [name for name in levels if name in output]
         if valid_levels:
@@ -407,6 +627,15 @@ def predict_run(
         f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w_summary.csv",
         summary.to_csv(index=False),
     )
+    sum_control_meta = {
+        "enabled": bool(control_cfg.get("enabled", False)),
+        "mode": control_mode,
+        "reference": reference_method,
+        "max_ratio": max_ratio,
+        "dates_controlled": dates_controlled,
+        "total_before": total_before,
+        "total_after": total_after,
+    }
     write_json_atomic(
         f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w_metadata.json",
         {
@@ -418,6 +647,9 @@ def predict_run(
             "status": status,
             "metric": metric,
             "file": relative,
+            "promo_scenario": scenario,
+            "sum_control": sum_control_meta,
+            "hierarchical": bool(hierarchical),
             "warnings": [
                 "Прогноз является черновиком и требует валидации на отложенном периоде"
             ]
@@ -426,7 +658,8 @@ def predict_run(
                 if status == "иллюстративно"
                 else []
             )
-            + slice_warnings,
+            + slice_warnings
+            + control_warnings,
             "sampling": entity_sampling,
         },
     )
@@ -447,12 +680,16 @@ def predict_run(
             if entity_sampling.get("illustrative")
             else []
         )
-        + slice_warnings,
+        + slice_warnings
+        + control_warnings,
         "forecast": output,
         "metadata": {
             "run_id": selected_run,
             "as_of": as_of.strftime("%Y-%m-%d"),
             "rows": int(len(output)),
             "levels": levels,
+            "promo_scenario": scenario,
+            "sum_control": sum_control_meta,
+            "hierarchical": bool(hierarchical),
         },
     }

@@ -111,6 +111,21 @@ def _grouped_rolling(
     return result.reindex(frame.index)
 
 
+def panel_frequency(model_config: dict[str, Any]) -> str:
+    """Возвращает шаг панели: ``D`` для дня или ``W`` для недели."""
+    raw = str(model_config.get("data", {}).get("frequency", "D")).strip().upper()
+    if raw in {"D", "DAY", "DAILY"}:
+        return "D"
+    if raw in {"W", "WEEK", "WEEKLY", "W-TUE"}:
+        return "W"
+    raise ValueError(f"Неизвестная частота панели data.frequency: {raw}")
+
+
+def panel_step_days(model_config: dict[str, Any]) -> int:
+    """Возвращает длину шага панели в днях."""
+    return 7 if panel_frequency(model_config) == "W" else 1
+
+
 def prepare_panel(
     frame: pd.DataFrame,
     horizons: dict[str, Any],
@@ -243,7 +258,13 @@ def prepare_panel(
     first_dates = grouped.groupby(list(ENTITY_KEYS), dropna=False)[date_column].min().reset_index()
     first_dates = first_dates.rename(columns={date_column: "_first_date"})
     entities = grouped[list(ENTITY_KEYS)].drop_duplicates()
-    calendar = pd.DataFrame({date_column: pd.date_range(grouped[date_column].min(), cutoff)})
+    frequency = panel_frequency(model_config)
+    calendar_dates = (
+        pd.date_range(grouped[date_column].min(), cutoff, freq="W-TUE")
+        if frequency == "W"
+        else pd.date_range(grouped[date_column].min(), cutoff)
+    )
+    calendar = pd.DataFrame({date_column: calendar_dates})
     grid = entities.merge(calendar, how="cross").merge(first_dates, on=list(ENTITY_KEYS))
     grid = grid[grid[date_column] >= grid["_first_date"]].drop(columns=["_first_date"])
     panel = grid.merge(grouped, on=[*ENTITY_KEYS, date_column], how="left")
@@ -354,6 +375,35 @@ def promo_mode(config: dict[str, Any]) -> str:
     return mode
 
 
+def promo_scenario(config: dict[str, Any]) -> str:
+    """Возвращает сценарий промо: ``none`` или ``historical``.
+
+    Если ключ не задан, сохраняется прежнее поведение для D1-конфигов:
+    отдельные модели с историческим профилем считаются сценарием historical.
+    """
+    raw = config.get("forecast", {}).get("promo_scenario")
+    if raw is None or str(raw).strip() == "":
+        source = str(
+            config.get("model", {}).get("promo_profile", {}).get("source", "historical")
+        ).strip().lower()
+        return "historical" if promo_mode(config) == "separate_models" and source == "historical" else "none"
+    scenario = str(raw).strip().lower()
+    if scenario not in {"none", "historical"}:
+        raise ValueError(f"Неизвестный сценарий промо: {scenario}")
+    return scenario
+
+
+def promo_future_source(config: dict[str, Any]) -> str:
+    """Возвращает источник будущего промо-флага для панели."""
+    raw = config.get("features", {}).get("promo", {}).get("future_source")
+    if raw is None or str(raw).strip() == "":
+        return "historical" if promo_scenario(config) == "historical" else "none"
+    source = str(raw).strip().lower()
+    if source not in {"none", "historical"}:
+        raise ValueError(f"Неизвестный источник будущего промо: {source}")
+    return source
+
+
 def _promo_profile_config(config: dict[str, Any]) -> dict[str, Any]:
     """Возвращает настройки исторического промо-профиля."""
     raw = config.get("model", {}).get("promo_profile", {})
@@ -445,7 +495,7 @@ def add_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFra
         return panel
     profile_cfg = _promo_profile_config(config)
     source = str(profile_cfg.get("source", "historical")).strip().lower()
-    if source in {"none", "off", "disabled"}:
+    if source in {"none", "off", "disabled", "zero"}:
         result = panel.copy()
         result["promo_rate_hist"] = 0.0
         result["promo_share_hist"] = 0.0
@@ -562,7 +612,7 @@ def build_features(
                     "historical_promo_profile",
                     0,
                     "medium",
-                    "before_prediction",
+                    "known_in_advance",
                     scope="historical_profile",
                 )
             )
@@ -704,6 +754,23 @@ def category_levels(
     }
 
 
+def _future_nonpromo_value(
+    panel: pd.DataFrame,
+    column: str,
+    cutoff: pd.Timestamp,
+    default: str,
+) -> str:
+    """Возвращает типичное non-promo значение категории из истории до среза."""
+    if column not in panel:
+        return default
+    history = panel[(panel[DATE] <= cutoff) & (panel["is_promo"] == 0)]
+    values = history[column].dropna().astype(str)
+    values = values[values.str.strip().ne("")]
+    if values.empty:
+        return default
+    return str(values.mode().iloc[0])
+
+
 def extend_future_panel(
     panel: pd.DataFrame,
     as_of: object,
@@ -720,20 +787,34 @@ def extend_future_panel(
         .tail(1)
         .copy()
     )
-    future_dates = pd.date_range(cutoff + pd.Timedelta(days=1), periods=days, freq="D")
+    step_days = panel_step_days(model_config)
+    future_dates = pd.date_range(
+        cutoff + pd.Timedelta(days=step_days), periods=days, freq=f"{step_days}D"
+    )
     chunks: list[pd.DataFrame] = []
-    mode = promo_mode(model_config)
     profile_cfg = _promo_profile_config(model_config)
-    use_profile = mode == "separate_models" and str(profile_cfg.get("source", "historical")).lower() == "historical"
-    future_fill = int(model_config.get("features", {}).get("promo", {}).get("future_fill", 0))
+    future_source = promo_future_source(model_config)
+    use_profile = (
+        future_source == "historical"
+        and promo_mode(model_config) == "separate_models"
+        and str(profile_cfg.get("source", "historical")).lower() == "historical"
+    )
+    promo_cfg = model_config.get("features", {}).get("promo", {})
+    future_fill = int(promo_cfg.get("future_fill", 0))
+    future_type = _future_nonpromo_value(
+        panel, "promo_type", cutoff, str(promo_cfg.get("future_type", ""))
+    )
+    future_article = _future_nonpromo_value(
+        panel, "promo_article", cutoff, str(promo_cfg.get("future_article", ""))
+    )
     for future_date in future_dates:
         chunk = last.copy()
         chunk[date_column] = future_date
         chunk[TARGET] = pd.NA
         chunk["y_promo"] = 0.0
         chunk["y_nonpromo"] = 0.0
-        chunk["promo_type"] = "none"
-        chunk["promo_article"] = "none"
+        chunk["promo_type"] = future_type
+        chunk["promo_article"] = future_article
         chunk["censored"] = False
         chunk["is_promo"] = future_fill
         chunks.append(chunk)
@@ -752,6 +833,47 @@ def extend_future_panel(
         share = pd.to_numeric(result.loc[future_mask, "promo_share_hist"], errors="coerce").fillna(0.0)
         result.loc[future_mask, "is_promo"] = ((rate >= 0.2) | (share >= 0.2)).astype(int).to_numpy()
     return result
+
+
+
+
+def add_nonpromo_demand(
+    panel: pd.DataFrame,
+    model_config: dict[str, Any] | None = None,
+) -> pd.Series:
+    """Строит point-in-time non-promo спрос без нулей промо-дней.
+
+    На non-promo днях берётся rolling-среднее фактических non-promo продаж за
+    окно; на промо-днях значение переносится вперёд с последнего non-promo дня.
+    Нули промо-дней не попадают в лаги и rolling-признаки.
+    """
+    config = (model_config or {}).get("features", {}).get("promo", {})
+    window = int(config.get("nonpromo_impute_window_days", 28))
+    if "y_nonpromo" not in panel:
+        return pd.to_numeric(panel.get(TARGET, 0.0), errors="coerce").fillna(0.0)
+    keys = list(ENTITY_KEYS)
+
+    def _entity(group: pd.DataFrame) -> pd.Series:
+        dates = pd.DatetimeIndex(group[DATE])
+        values = pd.Series(
+            pd.to_numeric(group["y_nonpromo"], errors="coerce").fillna(0.0).to_numpy(),
+            index=dates,
+        )
+        if "is_promo" in group:
+            known_mask = pd.to_numeric(group["is_promo"], errors="coerce").fillna(0).eq(0).to_numpy()
+        else:
+            known_mask = np.ones(len(group), dtype=bool)
+        known = values[known_mask]
+        if known.empty:
+            return pd.Series(0.0, index=group.index)
+        rolled = known.rolling(f"{window}D", min_periods=1).mean()
+        aligned = rolled.reindex(dates).ffill().fillna(0.0)
+        return pd.Series(aligned.to_numpy(), index=group.index)
+
+    parts = [_entity(group) for _, group in panel.groupby(keys, sort=False)]
+    demand = pd.concat(parts) if parts else pd.Series(dtype=float)
+    demand = demand[~demand.index.duplicated(keep="first")]
+    return pd.to_numeric(demand.reindex(panel.index), errors="coerce").fillna(0.0)
 
 
 def feature_dataset_run(

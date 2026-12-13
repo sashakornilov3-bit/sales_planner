@@ -147,7 +147,10 @@
     "ml_as_of": "",
     "ml_seed": 42,
     "ml_segments": "client,category,region",
-    "ml_checks": "point-in-time,group-overlap,post-hoc"
+    "ml_checks": "point-in-time,group-overlap,post-hoc",
+    "ml_promo_mode": "separate_models",
+    "ml_promo_profile": "historical",
+    "ml_promo_window_days": 56
   },
   "gui": {
     "title": "Планировщик продаж",
