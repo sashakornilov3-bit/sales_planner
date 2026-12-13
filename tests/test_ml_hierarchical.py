@@ -17,6 +17,7 @@ from ml.hierarchical import (
     aggregate_weekly_frame,
     disaggregate_forecast,
 )
+from ml.train import _candidate_params, _native_params
 from storage import load_config
 
 
@@ -128,6 +129,21 @@ class HierarchicalTests(unittest.TestCase):
         )
         self.assertEqual(output[DATE].nunique(), 7)
         self.assertGreater(output[ENTITY_KEYS[2]].nunique(), 1)
+
+    def test_candidate_params_keep_configured_l1_objective(self) -> None:
+        """Конфиг с отключённым tuning сохраняет regression_l1."""
+        config = _config()
+        config["model"] = {
+            "params": {"objective": "regression_l1", "n_estimators": 10},
+            "tuning": {"enabled": False},
+            "deterministic": True,
+            "num_threads": 1,
+        }
+        params = _candidate_params(config, 42)[0]
+        self.assertEqual(params["objective"], "regression_l1")
+        native, rounds = _native_params(params, 42)
+        self.assertEqual(native["objective"], "regression_l1")
+        self.assertEqual(rounds, 10)
 
     def test_prepare_panel_uses_weekly_calendar(self) -> None:
         """prepare_panel строит календарь с недельным шагом."""

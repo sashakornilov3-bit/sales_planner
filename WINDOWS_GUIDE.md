@@ -576,7 +576,7 @@ py -3 -m unittest discover -s tests -v
 Ожидаемо:
 
 ```text
-Ran 144 tests ... OK (E2E без ML_E2E=1 пропускается)
+Ran 183 tests ... OK (E2E без ML_E2E=1 пропускается)
 ```
 
 Тесты покрывают чтение CSV/XLSX, кодировки, разделители, выбор листа,

@@ -18,6 +18,7 @@ from ml.features import (
     TARGET,
     add_nonpromo_demand,
     build_features,
+    categorical_columns,
     extend_future_panel,
     feature_columns,
     limit_entities,
@@ -141,6 +142,75 @@ class FeatureTests(unittest.TestCase):
         self.assertTrue((future_rows["is_promo"] == 0).all())
         self.assertFalse((future_rows["promo_type"] == "none").any())
         self.assertFalse((future_rows["promo_article"] == "none").any())
+
+    def test_spike_features_use_only_past_rows(self) -> None:
+        """key_max и key_nz_count не включают текущий факт."""
+        config = {
+            **self.config,
+            "features": {
+                **self.config["features"],
+                "spike": {"enabled": True, "windows": [4]},
+            },
+        }
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            config,
+            "units",
+            self.frame[DATE].max(),
+        )
+        featured, registry = build_features(panel, self.horizons, config, "units")
+        one = featured[
+            (featured["Клиент"] == "C0")
+            & (featured["Номенклатура"] == "SKU0")
+        ].sort_values(DATE)
+        past = one.iloc[6:10][TARGET]
+        self.assertEqual(one.iloc[10]["key_max_4"], past.max())
+        self.assertEqual(one.iloc[10]["key_nz_count_4"], (past > 0).sum())
+        self.assertIn("key_max_4", {item["feature"] for item in registry})
+
+    def test_entity_ids_are_registered_as_categorical(self) -> None:
+        """Настроенные ID клиента и SKU попадают в категориальные признаки."""
+        config = {
+            **self.config,
+            "features": {
+                **self.config["features"],
+                "entity_ids": ["Клиент", "Номенклатура"],
+            },
+        }
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            config,
+            "units",
+            self.frame[DATE].max(),
+        )
+        _, registry = build_features(panel, self.horizons, config, "units")
+        entries = {item["feature"]: item for item in registry}
+        self.assertEqual(entries["Клиент"]["scope"], "entity")
+        self.assertEqual(entries["Клиент"]["available_at"], "known_in_advance")
+        self.assertEqual(entries["Номенклатура"]["scope"], "entity")
+        self.assertIn("Клиент", categorical_columns(registry))
+        self.assertIn("Номенклатура", categorical_columns(registry))
+
+    def test_entity_ids_reject_unknown_columns(self) -> None:
+        """Опечатка в entity_ids не маскируется пустым списком признаков."""
+        config = {
+            **self.config,
+            "features": {
+                **self.config["features"],
+                "entity_ids": ["Неизвестный ключ"],
+            },
+        }
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            config,
+            "units",
+            self.frame[DATE].max(),
+        )
+        with self.assertRaises(ValueError):
+            build_features(panel, self.horizons, config, "units")
 
     def test_post_hoc_features_are_registered_as_high_risk(self) -> None:
         """Post-hoc признаки помечены в реестре и доступны для аудита."""

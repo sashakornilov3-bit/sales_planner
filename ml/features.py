@@ -105,8 +105,27 @@ def _grouped_rolling(
         result = rolling.median()
     elif how == "std":
         result = rolling.std()
+    elif how == "max":
+        result = rolling.max()
+    elif how == "q90":
+        result = rolling.quantile(0.9)
     else:
         raise ValueError(f"Неизвестная rolling-статистика: {how}")
+    result.index = result.index.droplevel(list(range(len(keys))))
+    return result.reindex(frame.index)
+
+
+def _grouped_positive_count(
+    frame: pd.DataFrame, keys: list[str], column: str, window: int
+) -> pd.Series:
+    """Считает число прошлых ненулевых строк группы в окне."""
+    shifted = _grouped_shift(frame, keys, column, 1).gt(0).astype(float)
+    helper = frame[keys].copy()
+    helper["_value"] = shifted
+    rolling = helper.groupby(keys, sort=False, dropna=False)["_value"].rolling(
+        window, min_periods=max(2, window // 2)
+    )
+    result = rolling.sum()
     result.index = result.index.droplevel(list(range(len(keys))))
     return result.reindex(frame.index)
 
@@ -566,6 +585,64 @@ def build_features(
                 )
             )
 
+    entity_ids = [str(name) for name in config.get("entity_ids", [])]
+    unknown = sorted(set(entity_ids) - set(ENTITY_KEYS))
+    if unknown:
+        raise ValueError(
+            "features.entity_ids содержит неизвестные сущности: "
+            + ", ".join(unknown)
+        )
+    for name in entity_ids:
+        if name not in frame:
+            raise ValueError(f"features.entity_ids: в панели нет колонки {name}")
+        frame[name] = frame[name].astype("string").fillna("не указано")
+        registry.append(
+            _registry_entry(
+                name,
+                "entity",
+                0,
+                "low",
+                "known_in_advance",
+                scope="entity",
+            )
+        )
+
+    spike_config = config.get("spike", {})
+    if spike_config.get("enabled", False):
+        spike_windows = [int(value) for value in spike_config.get("windows", windows)]
+        spike_keys = entity_ids or keys
+        for window in spike_windows:
+            specs = (
+                (f"key_max_{window}", "max"),
+                (f"key_q90_{window}", "q90"),
+            )
+            for name, how in specs:
+                frame[name] = _grouped_rolling(frame, spike_keys, TARGET, window, how)
+                registry.append(
+                    _registry_entry(
+                        name,
+                        target_column,
+                        int(window),
+                        "medium",
+                        "before_prediction",
+                        scope="past_target",
+                        window_days=int(window),
+                    )
+                )
+            name = f"key_nz_count_{window}"
+            frame[name] = _grouped_positive_count(frame, spike_keys, TARGET, window)
+            registry.append(
+                _registry_entry(
+                    name,
+                    target_column,
+                    int(window),
+                    "medium",
+                    "before_prediction",
+                    scope="past_target",
+                    window_days=int(window),
+                )
+            )
+
     if config.get("calendar", True):
         _calendar_features(frame, date_column, str(config.get("holidays_country", "RU")))
         for name, source in (
@@ -683,7 +760,11 @@ def feature_columns(
 def categorical_columns(registry: list[dict[str, Any]]) -> list[str]:
     """Возвращает категориальные признаки."""
     allowed = {"promo_type", "promo_article"}
-    return [item["feature"] for item in registry if item["feature"] in allowed]
+    return [
+        item["feature"]
+        for item in registry
+        if item["feature"] in allowed or item.get("scope") == "entity"
+    ]
 
 
 def prepare_training_data(

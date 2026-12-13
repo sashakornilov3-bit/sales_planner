@@ -35,6 +35,7 @@
 | `report` | Реализовано | `src.report` → `src/templates/` | Markdown и self-contained HTML: паспорт, хеши, история, метрики фолдов и сегментов, аудит, покрытие, reconciliation, acceptance, исключения, ограничения и inline Plotly без CDN |
 | `prefect-flow` | Реализовано | `src.flow.ml_demo` | Локальный Prefect 3 flow: CLI/ручной запуск, опциональный cron, файловый кэш, audit-gate, реестр, отчёт и dashboard |
 | `ml-train` | Реализовано | `planner.handle_ml_train` → `workflow.run_ml_train` → `ml.train.train_run` | Зависит от `lightgbm`/`pyarrow`; читает исходный факт заново; `--as-of` переопределяет `data.as_of` до `run_id` |
+| `ml-hierarchical` (P3) | Эксперимент | `ml.train.train_run` с `configs/model_hierarchical.yaml` → `ml.hierarchical` | Недельная панель `Клиент × Номенклатура`; WAPE `0.456` на run `bc29a81e2205`, приёмка `FAIL` из-за порога `0.35`; не заменяет дневную модель |
 | `ml-ets` | Реализовано | `planner.handle_ml_ets` → `workflow.run_ml_ets` → `src.ets.run_ets` | Отдельный тяжёлый шаг; артефакт `_ets.json` включается в реестр/манифест |
 | `ml-evaluate` | Реализовано | `planner.handle_ml_evaluate` → `workflow.run_ml_evaluate` → `ml.evaluate.evaluate_run` | Метрики и срезы считаются, но `acceptance` не применяется как гейт |
 | `ml-predict` | Реализовано | `planner.handle_ml_predict` → `workflow.run_ml_predict` → `ml.predict.predict_run` | Прогноз — черновик; `--as-of` задаёт единый срез, расхождение с датой обучения попадает в warnings |
@@ -82,9 +83,10 @@
 | `ml-features` | `planner.py:177` | `handle_ml_features` | Тонкий слой CLI; расчёт делегирован в `workflow.run_ml_features` |
 | `ml-features` | `workflow.py:212` | `run_ml_features` | Переиспользовать как ML-оркестратор; источник и `metric` берутся из конфигурации при отсутствии флагов |
 | `ml-features` | `src/features.py:157` | `run_features` | Публичная обёртка: point-in-time признаки и `features_schema.json`; без сэмплирования |
-| `ml-features` | `ml/features.py:593` | `feature_dataset_run` | Standalone-диагностика; не использовать в CLI-пути из-за `limit_entities` и отсутствия схемы |
-| `ml-features` | `ml/features.py:45`, `ml/features.py:113`, `ml/features.py:358`, `ml/features.py:495`, `ml/features.py:521` | `read_ml_fact`, `prepare_panel`, `build_features`, `prepare_training_data`, `make_feature_matrix` | Переиспользовать в `ml-train`, `ml-predict` и `src.features` |
-| `ml-features` | `ml/features.py:560` | `extend_future_panel` | Переиспользовать для будущей панели прогноза; `limit_entities` оставить только в standalone-диагностике |
+| `ml-features` | `ml/features.py:960` | `feature_dataset_run` | Standalone-диагностика; не использовать в CLI-пути из-за `limit_entities` и отсутствия схемы |
+| `ml-features` | `ml/features.py:46`, `ml/features.py:148`, `ml/features.py:552`, `ml/features.py:770`, `ml/features.py:799` | `read_ml_fact`, `prepare_panel`, `build_features`, `prepare_training_data`, `make_feature_matrix` | Переиспользовать в `ml-train`, `ml-predict` и `src.features`; `build_features` регистрирует `features.entity_ids` и опциональные P3 spike-признаки |
+| `ml-features` | `ml/features.py:855` | `extend_future_panel` | Переиспользовать для будущей панели прогноза; `limit_entities` оставить только в standalone-диагностике |
+| `ml-hierarchical` | `ml/hierarchical.py:69`, `ml/hierarchical.py:220` | `aggregate_weekly_frame`, `disaggregate_forecast` | Только для `configs/model_hierarchical.yaml`: недельная агрегация `Клиент × Номенклатура`, доли адресов/дней и развёртка 42 дней |
 | `ets-benchmark` | `workflow.py`, `src/ets.py` | `run_ml_ets`, `run_ets` | Бенчмарк/fallback: недельная агрегация, ETSModel по сериям, метрики на фолдах LightGBM |
 | `lgbm-train-evaluate` | `src/lgbm.py` | `run_lgbm` | Единый прогон: grid из конфига, rolling-origin, метрики и bootstrap, `params.json` |
 | `leakage-audit` | `src/audit.py` | `run_audit`, `assert_downstream_allowed` | Файл подтверждений: `data/audits/<run_id>_post_hoc_confirmation.json`; отчёт: `data/audits/<run_id>_leakage.json` |
@@ -137,8 +139,9 @@
 | `apply_indices` | `seasonality.py:81` | `seasonality.build_forecast` |
 | `make_result`, `parameter` | `workflow.py:26`, `workflow.py:44` | все `workflow.run_*`, `workflow.run_full_cycle` |
 | `load_config`, `load_yaml_config` | `storage.py:81`, `storage.py:116` | CLI, GUI и все ML-модули |
-| `read_ml_fact`, `prepare_panel`, `build_features`, `prepare_training_data`, `make_feature_matrix` | `ml/features.py:45`, `ml/features.py:113`, `ml/features.py:358`, `ml/features.py:495`, `ml/features.py:521` | `feature_dataset_run`, `train_run`, `predict_run` |
-| `limit_entities`, `extend_future_panel`, `category_levels`, `parse_as_of` | `ml/features.py:263`, `ml/features.py:560`, `ml/features.py:545`, `ml/features.py:29` | `ml-features`, `ml-train`, `ml-predict` |
+| `read_ml_fact`, `prepare_panel`, `build_features`, `prepare_training_data`, `make_feature_matrix` | `ml/features.py:46`, `ml/features.py:148`, `ml/features.py:552`, `ml/features.py:770`, `ml/features.py:799` | `feature_dataset_run`, `train_run`, `predict_run` |
+| `limit_entities`, `extend_future_panel`, `category_levels`, `parse_as_of` | `ml/features.py:315`, `ml/features.py:855`, `ml/features.py:823`, `ml/features.py:30` | `ml-features`, `ml-train`, `ml-predict` |
+| `is_hierarchical`, `hierarchical_settings`, `aggregate_weekly_frame`, `disaggregate_forecast` | `ml/hierarchical.py:18`, `ml/hierarchical.py:13`, `ml/hierarchical.py:69`, `ml/hierarchical.py:220` | `ml.train`, `ml.predict` |
 | `rolling_origin_folds`, `inner_tuning_folds`, `select_fold` | `ml/splits.py:35`, `ml/splits.py:127`, `ml/splits.py:108` | `ml.train`, `ml.leakage_audit` |
 | `wape`, `mae` | `ml/evaluate.py:33`, `ml/evaluate.py:42` | `ml.train`, `ml.evaluate` |
 

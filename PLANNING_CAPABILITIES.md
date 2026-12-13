@@ -100,6 +100,12 @@ ML-модель — дополнительный статистический к
   отчёта и дашборда; ETS также доступен отдельной командой `ml-ets` в CLI и GUI;
 - point-in-time признаки: лаги, rolling-статистики, календарь РФ, промо,
   иерархические признаки; срез `as_of` задаётся в конфиге;
+- экспериментальный P3-контур (`configs/model_hierarchical.yaml`) строит
+  недельную панель `Клиент × Номенклатура`, использует ID клиента и SKU как
+  категориальные признаки и `regression_l1`, затем развёртывает недельный итог
+  по дням и адресам. Контрольный run `bc29a81e2205`: недельный WAPE `0.456`,
+  недельный агрегированный WAPE `0.335`, дневной агрегированный WAPE `0.393`;
+  приёмка `FAIL` из-за порога `0.35` на уровне `клиент × SKU × неделя`;
 - post-hoc признаки регистрируются как высокорисковые и при `require_audit: true`
   блокируют прогноз до письменного подтверждения;
 - схема валидации `rolling_origin`: 52 недели обучения, 1 неделя теста,
@@ -135,6 +141,10 @@ ML-модель — дополнительный статистический к
   целиком и результат помечается `[ИЛЛЮСТРАТИВНО]`; такой прогноз нельзя
   использовать как управленческий план.
 - Обучение требует истории не менее 52 недель после прогрева лагов.
+- P3 не заменяет дневную модель по умолчанию и работает только при
+  `forecast.promo_scenario: none`. На текущих данных ошибка концентрируется
+  в редких крупных всплесках; без промо-календаря на горизонте, истории
+  заказов/stockout и более длинной истории ожидаемое плато — около `0.45`.
 - Срез `as_of` задаётся в конфиге или полем GUI `ML-срез (as-of)`. GUI передаёт
   одну дату в признаки, обучение и прогноз; CLI поддерживает `--as-of` у
   `ml-features`, `ml-train` и `ml-predict`. Если дата прогноза отличается от
@@ -273,6 +283,16 @@ python3 planner.py ml-audit
 python3 planner.py ml-evaluate --segments client,category,region
 python3 planner.py ml-predict --input "<путь к выгрузке.csv>" --horizon 6w --level sku,client,delivery_point --as-of 2026-06-01
 python3 planner.py ml-export --horizon 6w
+```
+
+P3-эксперимент (недельная панель `Клиент × Номенклатура`):
+
+```bash
+python3 planner.py ml-train --config configs/model_hierarchical.yaml --seed 42 --as-of 2023-11-21
+python3 planner.py ml-predict --run-id <run_id> --horizon 6w \
+  --level sku,client,delivery_point --config configs/model_hierarchical.yaml --as-of 2023-11-21
+python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region \
+  --config configs/model_hierarchical.yaml
 ```
 
 Полный ML-flow и отчёт:

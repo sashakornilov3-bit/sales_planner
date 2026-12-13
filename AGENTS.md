@@ -71,10 +71,11 @@
   `src/dashboard.py` — локальная Streamlit-панель только для чтения;
   `ml/features.py` — point-in-time признаки; `ml/splits.py` — rolling-origin;
   `ml/train.py` — обучение и подбор; `ml/evaluate.py` — метрики и срезы;
-  `ml/predict.py` — инференс и иерархия; `ml/leakage_audit.py` — аудит утечек.
+  `ml/predict.py` — инференс и иерархия; `ml/hierarchical.py` — недельная
+  панель P3 и развёртка по дням/адресам; `ml/leakage_audit.py` — аудит утечек.
 - Все технические параметры (число недель, пороги, допуски, колонки,
-  иерархии, лаги, окна, модель) берутся из `configs/horizons.yaml` и
-  `configs/model.yaml`.
+  иерархии, лаги, окна, модель) берутся из `configs/horizons.yaml`,
+  `configs/model.yaml` и `configs/model_hierarchical.yaml`.
 - Пути относительные от корня проекта через `Path(__file__).resolve().parent`.
 
 Целевая метрика базовой линии — `Отгружено шт` либо `Сумма без НДС`
@@ -86,6 +87,15 @@
 При оценке панели свыше `data.max_rows_in_memory` сущности сэмплируются
 целиком (не строки) и результат помечается `[ИЛЛЮСТРАТИВНО]`; такой прогноз
 запрещено использовать как управленческий план.
+
+Экспериментальный P3-контур (`configs/model_hierarchical.yaml`, `ml/hierarchical.py`)
+строит недельную панель `Клиент × Номенклатура`, использует `features.entity_ids`
+как категориальные признаки, `regression_l1` и развёртку по дням/адресам.
+Он работает только при `forecast.promo_scenario: none` и не заменяет дневную
+модель по умолчанию. Контрольный run `bc29a81e2205`: недельный WAPE `0.456`,
+недельный агрегированный WAPE `0.335`, приёмка `FAIL` из-за порога `0.35` на
+уровне `клиент × SKU × неделя`; spike-признаки (`features.spike`) отключены,
+так как устойчивого выигрыша не дали.
 
 ## 4. Команды
 
@@ -106,6 +116,9 @@ python planner.py ml-predict --run-id <hash> --horizon 6w --level sku,client,del
 python planner.py ml-audit --run-id <hash> --check point-in-time,group-overlap,post-hoc --config configs/model.yaml
 python planner.py ml-export --run-id <hash> --horizon 6w
 python planner.py dashboard --run-id <hash> --open
+python planner.py ml-train --config configs/model_hierarchical.yaml --seed 42 --as-of 2023-11-21
+python planner.py ml-predict --run-id <hash> --horizon 6w --level sku,client,delivery_point --config configs/model_hierarchical.yaml --as-of 2023-11-21
+python planner.py ml-evaluate --run-id <hash> --segments client,category,region --config configs/model_hierarchical.yaml
 ```
 
 `gui` открывает окно с полями параметров, кнопкой «Полный цикл», отдельными

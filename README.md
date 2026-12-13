@@ -5,6 +5,8 @@
 командную строку и графический интерфейс, не использует сеть, платные API
 и телеметрию. ML-контур (LightGBM) читает Parquet, строит point-in-time
 признаки, rolling-origin валидацию, аудит утечек и прогноз на 6 недель.
+Экспериментальный P3-контур строит недельную панель `Клиент × Номенклатура`
+и развёртывает её по дням и адресам доставки.
 
 Входной факт — CSV (UTF-8, UTF-8 BOM, Windows-1251; разделители `,`, `;`,
 табуляция, `|`) или XLSX с выбором листа через `--sheet`. Все расчётные
@@ -38,6 +40,7 @@
 | Проверка качества | `validate` | таблица проверок и `validation_report.json` |
 | ML-признаки | `ml-features` | Parquet point-in-time признаков и реестр |
 | ML-обучение | `ml-train` | LightGBM-модель, fold-прогнозы, метаданные и запись реестра `trained` |
+| ML P3 (эксперимент) | `ml-train --config configs/model_hierarchical.yaml` | недельная панель `Клиент × Номенклатура`, затем развёртка по дням и адресам |
 | ML-ETS | `ml-ets` | полный ETS-бенчмарк на фолдах, `data/evaluations/<run_id>_ets.json` |
 | ML-оценка | `ml-evaluate` | WAPE/MASE/MAE/RMSE, bootstrap и сегменты |
 | ML-прогноз | `ml-predict` | `data/forecasts/<run_id>/forecast_6w.parquet` и запись реестра `completed` |
@@ -155,6 +158,24 @@ python3 planner.py ml-evaluate --segments client,category,region
 python3 planner.py ml-predict --horizon 6w --level sku,client,delivery_point --as-of 2026-06-01
 python3 planner.py ml-export --horizon 6w
 ```
+
+Экспериментальный P3-контур запускается тем же CLI с отдельным конфигом:
+
+```bash
+python3 planner.py ml-train --config configs/model_hierarchical.yaml --seed 42 --as-of 2023-11-21
+python3 planner.py ml-predict --run-id <run_id> --horizon 6w \
+  --level sku,client,delivery_point --config configs/model_hierarchical.yaml --as-of 2023-11-21
+python3 planner.py ml-evaluate --run-id <run_id> --segments client,category,region \
+  --config configs/model_hierarchical.yaml
+```
+
+P3 использует `features.entity_ids: ["Клиент", "Номенклатура"]`,
+`regression_l1` и недельные лаги. На контрольном прогоне `bc29a81e2205`
+недельный WAPE — `0.456`, недельный агрегированный WAPE — `0.335`,
+дневной агрегированный WAPE — `0.393`; приёмка `FAIL`, потому что порог
+`0.35` на уровне `клиент × SKU × неделя` не достигнут. P3 не заменяет
+дневную модель по умолчанию. Подробности — в
+[USER_GUIDE.md](USER_GUIDE.md#167-иерархический-недельный-прогноз-p3).
 
 Prefect-flow объединяет ML-цикл, аудит утечек, согласование, отчёт и dashboard:
 
@@ -558,8 +579,9 @@ data/
   плана. Лист `Прогноз fact` повторяет шапку `sales_fact.csv.csv` из 28 колонок;
   поля, которых нет в ML-модели, остаются пустыми.
 - `configs/horizons.yaml` — основной клинический/плановый конфиг;
-  `configs/model.yaml` — ML-параметры, признаки, фолды, пороги и пути.
-  Меняйте параметры в конфигах, а не в коде.
+  `configs/model.yaml` — ML-параметры, признаки, фолды, пороги и пути;
+  `configs/model_hierarchical.yaml` — экспериментальный P3-контур с недельной
+  панелью и развёрткой по дням/адресам. Меняйте параметры в конфигах, а не в коде.
 
 Демонстрационная фикстура намеренно содержит дубль и разрыв более 7 дней,
 поэтому `validate` на ней завершается со статусом `fail`. Это корректная работа
@@ -581,7 +603,7 @@ data/
 python3 -m unittest discover -s tests -v
 ```
 
-Ожидаемо: `Ran 144 tests ... OK` (E2E без `ML_E2E=1` пропускается). Все фикстуры
+Ожидаемо: `Ran 183 tests ... OK` (E2E без `ML_E2E=1` пропускается). Все фикстуры
 синтетические и находятся в `tests/fixtures/`; ML-тесты используют генератор
 `tests/ml_fixtures.py`.
 
