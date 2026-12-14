@@ -802,6 +802,8 @@ class App(tk.Tk):
         self.progress_text_var = tk.StringVar(value="ML-прогресс: ожидание")
         self._ml_queue: queue.Queue[tuple[str, Any]] | None = None
         self._ml_poll_id: str | None = None
+        self._progress_rings: dict[str, dict[str, Any]] = {}
+        self._active_progress_ring: str | None = None
         self.dashboard_status_var = tk.StringVar(value="Дашборд не загружен")
         self.dashboard_window: tk.Toplevel | None = None
         self.dashboard_notebook: ttk.Notebook | None = None
@@ -1089,6 +1091,110 @@ class App(tk.Tk):
         self._buttons.append(button)
         return button
 
+    def _create_progress_ring(self, parent: ttk.Frame, key: str) -> None:
+        """Создаёт компактный круговой индикатор прогресса справа от кнопок."""
+        frame = ttk.Frame(parent, style="Card.TFrame")
+        frame.pack(side=tk.RIGHT, padx=(12, 0))
+        canvas = tk.Canvas(
+            frame,
+            width=54,
+            height=54,
+            background=COLORS["card"],
+            highlightthickness=0,
+            borderwidth=0,
+        )
+        canvas.pack()
+        label = ttk.Label(
+            frame,
+            text="ожидание",
+            style="Hint.TLabel",
+            anchor=tk.CENTER,
+            justify=tk.CENTER,
+            wraplength=96,
+        )
+        label.pack()
+        self._progress_rings[key] = {
+            "canvas": canvas,
+            "label": label,
+            "value": 0.0,
+            "tone": COLORS["accent"],
+        }
+        self._draw_progress_ring(key)
+
+    def _draw_progress_ring(self, key: str) -> None:
+        """Рисует кольцо прогресса без перекрытия соседних виджетов."""
+        rings = self.__dict__.get("_progress_rings", {})
+        ring = rings.get(key)
+        if not isinstance(ring, dict):
+            return
+        canvas = ring.get("canvas")
+        if canvas is None:
+            return
+        try:
+            canvas.delete("all")
+        except tk.TclError:
+            return
+        size = 54
+        pad = 6
+        box = (pad, pad, size - pad, size - pad)
+        width = 6
+        canvas.create_oval(*box, outline=COLORS["line"], width=width)
+        try:
+            value = max(0.0, min(100.0, float(ring.get("value", 0.0))))
+        except (TypeError, ValueError):
+            value = 0.0
+        tone = str(ring.get("tone") or COLORS["accent"])
+        if value > 0:
+            extent = -359.9 if value >= 100 else -(value / 100.0) * 360.0
+            canvas.create_arc(
+                *box,
+                start=90,
+                extent=extent,
+                style=tk.ARC,
+                outline=tone,
+                width=width,
+            )
+        font = (getattr(self, "font_family", "Segoe UI"), 9, "bold")
+        canvas.create_text(
+            size / 2,
+            size / 2,
+            text=f"{int(round(value))}%",
+            fill=COLORS["ink"],
+            font=font,
+        )
+
+    def _set_ring_progress(
+        self,
+        key: str,
+        percent: Any,
+        message: str = "",
+        *,
+        tone: str | None = None,
+    ) -> None:
+        """Обновляет круговой индикатор этапа в главном потоке."""
+        rings = self.__dict__.get("_progress_rings", {})
+        ring = rings.get(key)
+        if not isinstance(ring, dict):
+            return
+        try:
+            value = max(0.0, min(100.0, float(percent)))
+        except (TypeError, ValueError):
+            value = 0.0
+        ring["value"] = value
+        if tone is None:
+            tone = COLORS["pass"] if value >= 100 else COLORS["accent"]
+        ring["tone"] = tone
+        label = ring.get("label")
+        if label is not None:
+            text = str(message or "").strip()
+            if len(text) > 24:
+                text = text[:21] + "..."
+            try:
+                label.configure(text=text or f"{int(round(value))}%")
+            except tk.TclError:
+                pass
+        self._draw_progress_ring(key)
+
     def _build_widgets(self) -> None:
         """Собирает этапы работы, журнал и строку статуса."""
         main = ttk.Frame(self, padding=(16, 14, 16, 12), style="App.TFrame")
@@ -1286,7 +1392,7 @@ class App(tk.Tk):
             4,
         )
         actions = ttk.Frame(card, style="Card.TFrame")
-        actions.grid(row=5, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
+        actions.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
         self._action_button(
             actions, "Ингест", lambda: self._run_command("ingest")
         )
@@ -1296,6 +1402,7 @@ class App(tk.Tk):
         self._action_button(
             actions, "Сезонность", lambda: self._run_command("season")
         )
+        self._create_progress_ring(actions, "data")
 
     def _build_forecast_tab(self) -> None:
         """Создаёт вкладку прогноза и проверки результата."""
@@ -1344,7 +1451,7 @@ class App(tk.Tk):
             2,
         )
         actions = ttk.Frame(card, style="Card.TFrame")
-        actions.grid(row=3, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
+        actions.grid(row=3, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
         self._action_button(
             actions,
             "Построить прогноз",
@@ -1354,6 +1461,7 @@ class App(tk.Tk):
         self._action_button(
             actions, "Валидация", lambda: self._run_command("validate")
         )
+        self._create_progress_ring(actions, "forecast")
 
     def _build_plan_tab(self) -> None:
         """Создаёт вкладку дезагрегации и экспорта плана."""
@@ -1431,11 +1539,12 @@ class App(tk.Tk):
             2,
         )
         actions = ttk.Frame(card, style="Card.TFrame")
-        actions.grid(row=3, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
+        actions.grid(row=3, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
         self._action_button(
             actions, "Дезагрегация", lambda: self._run_command("disaggregate")
         )
         self._action_button(actions, "Экспорт", lambda: self._run_command("export"))
+        self._create_progress_ring(actions, "plan")
 
     def _build_ml_tab(self) -> None:
         """Создаёт вкладку ML-параметров и действий."""
@@ -1922,30 +2031,167 @@ class App(tk.Tk):
         self._ml_poll_id = None
         self._set_busy(False)
 
-    def _run(self, action: Callable[[], Any]) -> None:
+    def _run(
+        self,
+        action: Callable[[], Any],
+        *,
+        ring_key: str | None = None,
+        title: str = "",
+    ) -> None:
         """Выполняет действие, показывая результат или понятную ошибку."""
+        label = title or "Выполнение"
         self.status_var.set("Выполняется...")
+        if ring_key == "__full_cycle__":
+            for key in ("data", "forecast", "plan"):
+                self._set_ring_progress(key, 1, f"{label}: запуск")
+        elif ring_key:
+            self._set_ring_progress(ring_key, 1, f"{label}: запуск")
         self._set_busy(True)
-        try:
+        events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        state = {"percent": 1, "real": False}
+
+        def emit_progress(percent: int, message: str) -> None:
+            """Передаёт прогресс из рабочего потока."""
+            events.put(("progress", (int(percent), str(message))))
+
+        def worker() -> None:
+            """Выполняет действие вне главного потока Tkinter."""
             try:
-                result = action()
-            except (ValueError, OSError, KeyError) as exc:
-                self._log_error(exc)
-                return
+                try:
+                    result = action(emit_progress)
+                except TypeError:
+                    result = action()
             except Exception as exc:
-                if type(exc).__module__.startswith(("lightgbm", "pyarrow")):
-                    self._log_error(exc)
-                    return
-                raise
-            items = result if isinstance(result, list) else [result]
-            for item in items:
-                self._append_log(format_result(item) + "\n")
-            self.status_var.set("Готово")
-        finally:
-            self._set_busy(False)
+                events.put(("error", exc))
+            else:
+                events.put(("done", result))
+
+        def apply_progress(percent: int, message: str) -> None:
+            """Обновляет один индикатор или все этапы полного цикла."""
+            state["percent"] = max(state["percent"], int(percent))
+            state["real"] = True
+            if ring_key == "__full_cycle__":
+                current = "data"
+                if percent >= 76:
+                    current = "plan"
+                elif percent >= 42:
+                    current = "forecast"
+                for key in ("data", "forecast", "plan"):
+                    if key == current:
+                        value = percent
+                    elif ("data", "forecast", "plan").index(key) < (
+                        "data", "forecast", "plan"
+                    ).index(current):
+                        value = 100
+                    else:
+                        value = 0
+                    tone = COLORS["pass"] if value >= 100 else COLORS["accent"]
+                    self._set_ring_progress(key, value, message, tone=tone)
+                return
+            if ring_key:
+                self._set_ring_progress(ring_key, state["percent"], message)
+
+        def tick() -> None:
+            """Плавно увеличивает процент, пока задача выполняется."""
+            if self.__dict__.get("_job_active") is not True:
+                return
+            if not state["real"] and state["percent"] < 90:
+                state["percent"] += 1
+                if ring_key and ring_key != "__full_cycle__":
+                    self._set_ring_progress(
+                        ring_key, state["percent"], f"{label}: выполняется"
+                    )
+            try:
+                self._job_after_id = self.after(180, tick)
+            except tk.TclError:
+                pass
+
+        def finish() -> None:
+            """Обрабатывает очередь завершения."""
+            try:
+                while True:
+                    kind, payload = events.get_nowait()
+                    if kind == "progress":
+                        percent, message = payload
+                        apply_progress(int(percent), str(message))
+                    elif kind == "done":
+                        self._job_active = False
+                        after_id = self.__dict__.get("_job_after_id")
+                        if after_id is not None:
+                            try:
+                                self.after_cancel(after_id)
+                            except tk.TclError:
+                                pass
+                        items = payload if isinstance(payload, list) else [payload]
+                        for item in items:
+                            self._append_log(format_result(item) + "\n")
+                        if ring_key == "__full_cycle__":
+                            for key in ("data", "forecast", "plan"):
+                                self._set_ring_progress(
+                                    key, 100, "Готово", tone=COLORS["pass"]
+                                )
+                        elif ring_key:
+                            self._set_ring_progress(
+                                ring_key, 100, "Готово", tone=COLORS["pass"]
+                            )
+                        self.status_var.set("Готово")
+                        self._set_busy(False)
+                        return
+                    elif kind == "error":
+                        self._job_active = False
+                        after_id = self.__dict__.get("_job_after_id")
+                        if after_id is not None:
+                            try:
+                                self.after_cancel(after_id)
+                            except tk.TclError:
+                                pass
+                        exc = payload
+                        if ring_key == "__full_cycle__":
+                            for key in ("data", "forecast", "plan"):
+                                value = 100 if key != "plan" else state["percent"]
+                                tone = COLORS["fail"] if key == "plan" else COLORS["pass"]
+                                msg = "Ошибка" if key == "plan" else "Готово"
+                                self._set_ring_progress(key, value, msg, tone=tone)
+                        elif ring_key:
+                            self._set_ring_progress(
+                                ring_key, state["percent"], "Ошибка", tone=COLORS["fail"]
+                            )
+                        self._log_error(exc)
+                        self._set_busy(False)
+                        return
+            except queue.Empty:
+                pass
+            try:
+                self.after(80, finish)
+            except tk.TclError:
+                pass
+
+        self._job_active = True
+        threading.Thread(target=worker, name="gui-action", daemon=True).start()
+        tick()
+        finish()
 
     def _run_command(self, name: str) -> None:
         """Запускает отдельную команду по её имени."""
+        titles = {
+            "ingest": "Ингест",
+            "baseline": "Базовая линия",
+            "season": "Сезонность",
+            "forecast": "Прогноз",
+            "validate": "Проверка",
+            "disaggregate": "Дезагрегация",
+            "export": "Экспорт",
+        }
+        rings = {
+            "ingest": "data",
+            "baseline": "data",
+            "season": "data",
+            "forecast": "forecast",
+            "validate": "forecast",
+            "disaggregate": "plan",
+            "export": "plan",
+        }
+
         def action() -> Any:
             """Собирает параметры и вызывает выбранную команду."""
             params = self._collect_params()
@@ -1968,7 +2214,7 @@ class App(tk.Tk):
             }
             return actions[name]()
 
-        self._run(action)
+        self._run(action, ring_key=rings[name], title=titles[name])
 
     def _run_ml_command(self, name: str) -> None:
         """Запускает ML-команду в фоне и обновляет run_id после обучения."""
@@ -2468,4 +2714,10 @@ class App(tk.Tk):
 
     def _run_full_cycle(self) -> None:
         """Запускает полный цикл: от ингеста до экспорта."""
-        self._run(lambda: run_full_cycle(self.settings, self._collect_params()))
+        self._run(
+            lambda progress=None: run_full_cycle(
+                self.settings, self._collect_params(), progress=progress
+            ),
+            ring_key="__full_cycle__",
+            title="Полный цикл",
+        )

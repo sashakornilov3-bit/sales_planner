@@ -690,39 +690,82 @@ def run_dashboard(
     )
 
 
-def run_full_cycle(config: dict[str, Any], params: dict[str, Any]) -> list[Result]:
-    """Выполняет полный цикл команд в фиксированном порядке."""
+def run_full_cycle(
+    config: dict[str, Any],
+    params: dict[str, Any],
+    progress: Callable[[int, str], None] | None = None,
+) -> list[Result]:
+    """Выполняет полный цикл от ингеста до экспорта.
+
+    Args:
+        config: конфигурация приложения.
+        params: параметры GUI/CLI.
+        progress: необязательный callback ``(percent, message)``.
+
+    Returns:
+        Результаты всех этапов в порядке выполнения.
+    """
+
+    def emit(percent: int, message: str) -> None:
+        """Сообщает прогресс, если callback передан."""
+        if progress is not None:
+            progress(percent, message)
+
+    emit(0, "Полный цикл: запуск")
     results = [
-        run_ingest(config, params.get("input"), params.get("sheet")),
+        run_ingest(
+            config,
+            parameter(params, "input", config),
+            params.get("sheet"),
+        )
+    ]
+    emit(14, "Полный цикл: данные загружены")
+    results.append(
         run_baseline(
             config,
             int(parameter(params, "weeks", config)),
             bool(parameter(params, "exclude_promo", config)),
             str(parameter(params, "metric", config)),
-        ),
+        )
+    )
+    emit(28, "Полный цикл: базовая линия")
+    results.append(
         run_season(
             config,
             str(parameter(params, "method", config)),
             str(parameter(params, "period", config)),
-        ),
+        )
+    )
+    emit(42, "Полный цикл: сезонность")
+    results.append(
         run_forecast(
             config,
             str(parameter(params, "horizon", config)),
             str(parameter(params, "level", config)),
             params.get("version_id"),
-        ),
+        )
+    )
+    emit(62, "Полный цикл: прогноз")
+    results.append(
         run_disaggregate(
             config,
             str(parameter(params, "from_horizon", config)),
             str(parameter(params, "to_horizon", config)),
             str(parameter(params, "disaggregate_method", config)),
-        ),
+        )
+    )
+    emit(76, "Полный цикл: дезагрегация")
+    results.append(
         run_validate(
             config,
             str(parameter(params, "checks", config)),
             str(parameter(params, "metric", config)),
-        ),
-    ]
+        )
+    )
+    emit(90, "Полный цикл: проверка")
     version_id = results[3]["version_id"]
-    results.append(run_export(config, version_id, str(parameter(params, "export_format", config))))
+    results.append(
+        run_export(config, version_id, str(parameter(params, "export_format", config)))
+    )
+    emit(100, "Полный цикл: готово")
     return results
