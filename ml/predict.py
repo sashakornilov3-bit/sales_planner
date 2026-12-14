@@ -9,6 +9,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from ml.ensemble import (
+    blend_forecast,
+    is_ensemble_enabled,
+    read_ets_forecast,
+    select_weight,
+)
 from ml.hierarchical import (
     aggregate_weekly_frame,
     disaggregate_forecast,
@@ -430,6 +436,29 @@ def predict_run(
         as_of + pd.Timedelta(days=step_days), periods=periods, freq=f"{step_days}D"
     )
     control_cfg = config.get("forecast", {}).get("sum_control", {})
+    ensemble_ctx: dict[str, Any] | None = None
+    if is_ensemble_enabled(config):
+        if scenario != "none":
+            raise ValueError(
+                "Ансамбль ETS и LightGBM поддерживает только forecast.promo_scenario=none"
+            )
+        if step_days <= 1:
+            raise ValueError(
+                "Ансамбль ETS и LightGBM требует недельного шага панели: "
+                "используйте иерархический конфиг"
+            )
+        weight, weight_mode, weight_warnings = select_weight(
+            config, selected_run, paths, metric, as_of, days
+        )
+        ets_frame = read_ets_forecast(
+            selected_run, paths, metric, as_of, days
+        )
+        ensemble_ctx = {
+            "weight": weight,
+            "weight_mode": weight_mode,
+            "ets_frame": ets_frame,
+            "warnings": weight_warnings,
+        }
     max_ratio = float(control_cfg.get("max_ratio", 2.5))
     control_mode = str(control_cfg.get("mode", "cap")).strip().lower()
     if control_mode not in {"cap", "reconcile"}:
@@ -508,6 +537,25 @@ def predict_run(
             f"ML-прогноз: шаг {day_index + 1}/{periods}",
         )
     future = pd.concat(future_parts, ignore_index=True)
+    ensemble_warnings: list[str] = []
+    if ensemble_ctx is not None:
+        raw_weekly = future.groupby(DATE)["_primary"].sum()
+        ets_weekly = ensemble_ctx["ets_frame"].groupby(DATE)["_ets_primary"].sum()
+        future, blend_warnings = blend_forecast(
+            future, ensemble_ctx["ets_frame"], float(ensemble_ctx["weight"])
+        )
+        blended_weekly = future.groupby(DATE)["_primary"].sum()
+        ensemble_ctx["weekly"] = [
+            {
+                "week_end": pd.Timestamp(date).strftime("%Y-%m-%d"),
+                "lgbm": float(raw_weekly.get(pd.Timestamp(date), 0.0)),
+                "ets": float(ets_weekly.get(pd.Timestamp(date), 0.0)),
+                "ensemble": float(blended_weekly.get(pd.Timestamp(date), 0.0)),
+            }
+            for date in future_dates
+        ]
+        ensemble_warnings.extend(ensemble_ctx["warnings"])
+        ensemble_warnings.extend(blend_warnings)
     controlled = future.get("_control_applied", pd.Series(False, index=future.index))
     controlled = controlled.fillna(False).astype(bool)
     dates_controlled = int(future.loc[controlled, DATE].nunique())
@@ -636,6 +684,15 @@ def predict_run(
         "total_before": total_before,
         "total_after": total_after,
     }
+    ensemble_meta: dict[str, Any] = {"enabled": False}
+    if ensemble_ctx is not None:
+        ensemble_meta = {
+            "enabled": True,
+            "weight": float(ensemble_ctx["weight"]),
+            "weight_mode": str(ensemble_ctx["weight_mode"]),
+            "source": f"{paths['evaluations']}/{selected_run}_ets.json",
+            "weekly": ensemble_ctx.get("weekly", []),
+        }
     write_json_atomic(
         f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w_metadata.json",
         {
@@ -649,6 +706,7 @@ def predict_run(
             "file": relative,
             "promo_scenario": scenario,
             "sum_control": sum_control_meta,
+            "ensemble": ensemble_meta,
             "hierarchical": bool(hierarchical),
             "warnings": [
                 "Прогноз является черновиком и требует валидации на отложенном периоде"
@@ -659,7 +717,8 @@ def predict_run(
                 else []
             )
             + slice_warnings
-            + control_warnings,
+            + control_warnings
+            + ensemble_warnings,
             "sampling": entity_sampling,
         },
     )
@@ -681,7 +740,8 @@ def predict_run(
             else []
         )
         + slice_warnings
-        + control_warnings,
+        + control_warnings
+        + ensemble_warnings,
         "forecast": output,
         "metadata": {
             "run_id": selected_run,
@@ -690,6 +750,7 @@ def predict_run(
             "levels": levels,
             "promo_scenario": scenario,
             "sum_control": sum_control_meta,
+            "ensemble": ensemble_meta,
             "hierarchical": bool(hierarchical),
         },
     }

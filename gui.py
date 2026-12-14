@@ -92,6 +92,7 @@ COLORS = {
     "pass": "#107c10",
     "fail": "#c42b1c",
     "pending": "#9d5d00",
+    "ets": "#c26b1b",
 }
 
 BODY_FONT_CANDIDATES = ("Segoe UI Variable Text", "Segoe UI", "Arial")
@@ -2511,7 +2512,8 @@ class App(tk.Tk):
         )
         block.grid(row=row, column=0, sticky=tk.EW, pady=(0, 10))
         block.columnconfigure(0, weight=1)
-        height = min(340, max(96, len(rows) * 28 + 28))
+        caption = str(chart.get("caption") or "")
+        height = min(360, max(96, len(rows) * 28 + 28 + (20 if caption else 0)))
         canvas = tk.Canvas(
             block,
             height=height,
@@ -2524,6 +2526,13 @@ class App(tk.Tk):
             lambda event: self._draw_dashboard_bars(canvas, chart, event.width),
         )
         self._draw_dashboard_bars(canvas, chart, canvas.winfo_width() or 720)
+        if caption:
+            ttk.Label(
+                block,
+                text=caption,
+                foreground=COLORS["muted"],
+                font=(self.font_family, 8),
+            ).grid(row=1, column=0, sticky=tk.W, pady=(4, 0))
 
     def _draw_dashboard_bars(
         self,
@@ -2536,7 +2545,8 @@ class App(tk.Tk):
         canvas.delete("all")
         total_width = max(320, int(width or 0))
         label_width = min(200, max(110, total_width // 4))
-        value_width = 86
+        has_secondary = any(item.get("secondary_width") is not None for item in rows)
+        value_width = 230 if has_secondary else 86
         bar_width = max(40, total_width - label_width - value_width - 24)
         row_height = 28
         tone_colors = {
@@ -2545,6 +2555,7 @@ class App(tk.Tk):
             "pending": COLORS["pending"],
             "neutral": COLORS["accent"],
             "unknown": COLORS["muted"],
+            "ets": COLORS["ets"],
         }
         for index, item in enumerate(rows):
             y = 16 + index * row_height
@@ -2559,16 +2570,49 @@ class App(tk.Tk):
             share = max(0.0, min(100.0, float(item.get("width") or 0)))
             x0 = 8 + label_width
             x1 = x0 + bar_width * share / 100
-            canvas.create_rectangle(
-                x0,
-                y - 8,
-                x0 + bar_width,
-                y + 8,
-                fill=COLORS["hover"],
-                outline="",
-            )
-            color = tone_colors.get(str(item.get("tone") or ""), COLORS["accent"])
-            canvas.create_rectangle(x0, y - 8, x1, y + 8, fill=color, outline="")
+            secondary_share = item.get("secondary_width")
+            if secondary_share is None:
+                canvas.create_rectangle(
+                    x0,
+                    y - 8,
+                    x0 + bar_width,
+                    y + 8,
+                    fill=COLORS["hover"],
+                    outline="",
+                )
+                color = tone_colors.get(
+                    str(item.get("tone") or ""), COLORS["accent"]
+                )
+                canvas.create_rectangle(x0, y - 8, x1, y + 8, fill=color, outline="")
+            else:
+                secondary_share = max(0.0, min(100.0, float(secondary_share)))
+                x2 = x0 + bar_width * secondary_share / 100
+                canvas.create_rectangle(
+                    x0,
+                    y - 8,
+                    x0 + bar_width,
+                    y - 1,
+                    fill=COLORS["hover"],
+                    outline="",
+                )
+                canvas.create_rectangle(
+                    x0,
+                    y + 1,
+                    x0 + bar_width,
+                    y + 8,
+                    fill=COLORS["hover"],
+                    outline="",
+                )
+                color = tone_colors.get(
+                    str(item.get("tone") or ""), COLORS["accent"]
+                )
+                secondary_color = tone_colors.get(
+                    str(item.get("secondary_tone") or ""), COLORS["ets"]
+                )
+                canvas.create_rectangle(x0, y - 8, x1, y - 1, fill=color, outline="")
+                canvas.create_rectangle(
+                    x0, y + 1, x2, y + 8, fill=secondary_color, outline=""
+                )
             canvas.create_text(
                 x0 + bar_width + 8,
                 y,

@@ -138,6 +138,12 @@ forecast:
     fallback_window_weeks: 26
     min_history_weeks: 52
     max_ratio: 2.5
+  ensemble:
+    enabled: true
+    weight_mode: validation
+    fixed_weight: 0.35
+    min_weight: 0.0
+    max_weight: 0.8
   status: draft
   hierarchical:
     enabled: true

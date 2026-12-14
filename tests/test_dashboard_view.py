@@ -136,6 +136,29 @@ class DashboardViewTests(unittest.TestCase):
         self.assertEqual(chart["rows"][1]["label"], "2024-01-15")
         self.assertEqual(chart["rows"][1]["width"], 100.0)
 
+    def test_forecast_ets_chart_shows_ensemble_and_ets(self) -> None:
+        """При ансамбле диаграмма показывает итог и ETS одновременно."""
+        chart = dashboard_view.forecast_ets_chart(
+            {
+                "ensemble_weight": "0.362",
+                "ets_weekly": [
+                    {
+                        "week": 1,
+                        "week_end": "2024-01-08",
+                        "ets": "40",
+                        "ensemble": "48",
+                    }
+                ],
+            }
+        )
+        self.assertEqual(chart["title"], "Прогноз по неделям: ансамбль и ETS")
+        self.assertIn("Вес ETS: 0.362", chart["caption"])
+        row = chart["rows"][0]
+        self.assertEqual(row["width"], 100.0)
+        self.assertEqual(row["secondary_width"], 83.3)
+        self.assertEqual(row["tone"], "neutral")
+        self.assertEqual(row["secondary_tone"], "ets")
+
     def test_filter_rows_matches_any_value(self) -> None:
         """Фильтр ищет подстроку в любом поле и пустой запрос не меняет строки."""
         rows = [

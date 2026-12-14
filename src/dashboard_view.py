@@ -298,6 +298,35 @@ def bar_width(value: Any, maximum: float = 1.0) -> float:
     return round(share * 100.0, 1)
 
 
+def interval_display_max(
+    values: list[Any], upper_values: list[Any] | None = None
+) -> float | None:
+    """Возвращает верхнюю границу шкалы, если интервал искажает масштаб."""
+    base_values = []
+    for value in values:
+        number = number_value(value)
+        if number is not None and number >= 0:
+            base_values.append(number)
+    if not base_values:
+        return None
+    base_max = max(base_values)
+    if base_max <= 0:
+        return None
+    if not upper_values:
+        return None
+    upper = []
+    for value in upper_values:
+        number = number_value(value)
+        if number is not None and number >= 0:
+            upper.append(number)
+    if not upper:
+        return None
+    upper_max = max(upper)
+    if upper_max <= base_max * 4:
+        return None
+    return base_max * 1.25
+
+
 def number_value(value: Any) -> float | None:
     """Извлекает число из значения с пробелами, запятой или знаком процента."""
     text = str(value if value is not None else "").strip()
@@ -431,51 +460,93 @@ def segments_wape_chart(segments: dict[str, Any], limit: int = 10) -> dict[str, 
 def forecast_volume_chart(forecast: dict[str, Any], limit: int = 12) -> dict[str, Any]:
     """Готовит диаграмму суммарного прогноза по датам."""
     source = (forecast.get("by_date") or [])[:limit]
-    values = [
+    values = [row.get("forecast") for row in source]
+    upper_values = [row.get("upper") for row in source]
+    scale_max = interval_display_max(values, upper_values)
+    scale_values = [
         number_value(row.get("forecast"))
         for row in source
         if number_value(row.get("forecast")) is not None
     ]
-    maximum = max(values) if values else 0.0
+    maximum = scale_max or (max(scale_values) if scale_values else 0.0)
     rows = []
     for row in source:
         raw = number_value(row.get("forecast"))
+        upper = number_value(row.get("upper"))
+        clipped = scale_max is not None and upper is not None and upper > scale_max
+        value = str(row.get("forecast") or "—")
+        if clipped:
+            value = f"{value} (верх {row.get('upper')})"
         rows.append(
             {
                 "label": str(row.get("date") or "—"),
-                "value": str(row.get("forecast") or "—"),
+                "value": value,
                 "width": bar_width(raw, maximum) if raw is not None else 0.0,
                 "tone": "neutral",
             }
         )
-    return {"title": "Прогноз по датам (сумма)", "rows": rows, "target": None, "overall": ""}
-
-
-def forecast_ets_chart(forecast: dict[str, Any], limit: int = 6) -> dict[str, Any]:
-    """Готовит диаграмму недельных итогов ETS."""
-    source = (forecast.get("ets_weekly") or [])[:limit]
-    values = [
-        number_value(row.get("ets"))
-        for row in source
-        if number_value(row.get("ets")) is not None
-    ]
-    maximum = max(values) if values else 0.0
-    rows = []
-    for row in source:
-        raw = number_value(row.get("ets"))
-        rows.append(
-            {
-                "label": str(row.get("week_end") or f"нед {row.get('week')}"),
-                "value": str(row.get("ets") or "—"),
-                "width": bar_width(raw, maximum) if raw is not None else 0.0,
-                "tone": "neutral",
-            }
-        )
+    caption = ""
+    if scale_max is not None:
+        caption = "Шкала подобрана по прогнозу; верх интервала показан числом."
     return {
-        "title": "ETS, недельные итоги",
+        "title": "Прогноз по датам (сумма)",
         "rows": rows,
         "target": None,
         "overall": "",
+        "caption": caption,
+    }
+
+
+def forecast_ets_chart(forecast: dict[str, Any], limit: int = 6) -> dict[str, Any]:
+    """Готовит диаграмму недельных итогов прогноза и ETS."""
+    source = (forecast.get("ets_weekly") or [])[:limit]
+    ensemble_on = any(
+        row.get("ensemble") not in (None, "", "—") for row in source
+    )
+    values = []
+    for row in source:
+        for key in ("ets", "ensemble"):
+            raw = number_value(row.get(key))
+            if raw is not None:
+                values.append(raw)
+    maximum = max(values) if values else 0.0
+    rows = []
+    for row in source:
+        ets_raw = number_value(row.get("ets"))
+        final_raw = (
+            number_value(row.get("ensemble")) if ensemble_on else ets_raw
+        )
+        final_text = (
+            str(row.get("ensemble") or "—") if ensemble_on else str(row.get("ets") or "—")
+        )
+        ets_text = str(row.get("ets") or "—")
+        rows.append(
+            {
+                "label": str(row.get("week_end") or f"нед {row.get('week')}"),
+                "value": (
+                    f"Итог {final_text} · ETS {ets_text}"
+                    if ensemble_on
+                    else ets_text
+                ),
+                "width": bar_width(final_raw, maximum) if final_raw is not None else 0.0,
+                "tone": "neutral",
+                "secondary_width": bar_width(ets_raw, maximum) if ets_raw is not None else 0.0,
+                "secondary_tone": "ets",
+            }
+        )
+    caption = ""
+    if ensemble_on:
+        caption = f"Вес ETS: {forecast.get('ensemble_weight') or '—'}"
+    return {
+        "title": (
+            "Прогноз по неделям: ансамбль и ETS"
+            if ensemble_on
+            else "ETS, недельные итоги"
+        ),
+        "rows": rows,
+        "target": None,
+        "overall": "",
+        "caption": caption,
     }
 
 

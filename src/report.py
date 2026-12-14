@@ -1076,7 +1076,20 @@ def _empty_ets_context(reason: str) -> dict[str, Any]:
         "ets_total": UNVERIFIED,
         "ets_total_value": None,
         "ets_reason": reason,
+        "ensemble_enabled": False,
+        "ensemble_weight": "—",
     }
+
+
+def _ensemble_weekly_rows(forecast_meta: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Возвращает недельные итоги LightGBM, ETS и ансамбля из метаданных."""
+    block = (forecast_meta or {}).get("ensemble")
+    if not isinstance(block, dict) or not bool(block.get("enabled", False)):
+        return []
+    rows = block.get("weekly")
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)]
 
 
 def _actual_forecast_data(
@@ -1170,6 +1183,10 @@ def _actual_forecast_data(
         "ets_weekly": ets_weekly,
         "ets_total_value": ets_total_value,
         "ets_reason": ets_reason,
+        "ensemble_weekly": _ensemble_weekly_rows(forecast_meta),
+        "ensemble_weight": _finite(
+            ((forecast_meta or {}).get("ensemble") or {}).get("weight")
+        ),
     }
 
 
@@ -1233,42 +1250,7 @@ def _actual_forecast_figure(
     actual_col = data["actual_col"]
     lower_col = data["lower_col"]
     upper_col = data["upper_col"]
-
-    figure = go.Figure()
-    if not history.empty:
-        figure.add_trace(
-            go.Scatter(
-                x=history.index,
-                y=history.values,
-                name=data["actual_label"],
-                mode="lines",
-                line={"color": "#52606d", "width": 2},
-                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
-            )
-        )
-    if not actual_future.empty:
-        figure.add_trace(
-            go.Scatter(
-                x=actual_future.index,
-                y=actual_future.values,
-                name=f"{data['actual_label']} после среза",
-                mode="lines+markers",
-                line={"color": "#52606d", "width": 2, "dash": "dash"},
-                marker={"size": 4},
-                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
-            )
-        )
-    figure.add_trace(
-        go.Scatter(
-            x=forecast_daily.index,
-            y=forecast_daily.values,
-            name="Прогноз",
-            mode="lines+markers",
-            line={"color": "#1f5f8b", "width": 3},
-            marker={"size": 4},
-            hovertemplate="Прогноз: %{y:,.0f}<extra></extra>",
-        )
-    )
+    band = pd.DataFrame()
     if {lower_col, upper_col}.issubset(forecast.columns):
         lower = pd.to_numeric(forecast[lower_col], errors="coerce").fillna(0.0)
         upper = pd.to_numeric(forecast[upper_col], errors="coerce").fillna(0.0)
@@ -1276,6 +1258,22 @@ def _actual_forecast_figure(
             {"Дата": forecast["Дата"], "low": lower, "high": upper}
         ).dropna()
         band = band.groupby("Дата")[["low", "high"]].sum()
+        band = band.reindex(forecast_daily.index).fillna(0.0)
+
+    visible: list[float] = []
+    for series in (history, actual_future, forecast_daily):
+        if not series.empty:
+            visible.extend(series.astype(float).tolist())
+    if not band.empty:
+        visible.extend(band["low"].astype(float).tolist())
+    y_max = max(visible) if visible else 0.0
+    upper_max = float(band["high"].max()) if not band.empty else y_max
+    clip_upper = upper_max > y_max * 4 if y_max > 0 else False
+    y_limit = y_max * 1.25 if clip_upper and y_max > 0 else None
+    display_high = band["high"].clip(upper=y_limit) if clip_upper and y_limit else None
+
+    figure = go.Figure()
+    if not band.empty:
         figure.add_trace(
             go.Scatter(
                 x=band.index,
@@ -1289,35 +1287,186 @@ def _actual_forecast_figure(
         figure.add_trace(
             go.Scatter(
                 x=band.index,
-                y=band["high"],
+                y=display_high if display_high is not None else band["high"],
                 mode="lines",
                 line={"width": 0},
                 fill="tonexty",
-                fillcolor="rgba(31,95,139,0.18)",
+                fillcolor="rgba(31,95,139,0.14)",
                 name="80% интервал",
                 hoverinfo="skip",
             )
         )
-    figure.add_vline(
-        x=forecast_daily.index.min(),
-        line_dash="dot",
-        line_color="#9a6700",
-        annotation_text="Начало прогноза",
-        annotation_position="top left",
+    if not history.empty:
+        figure.add_trace(
+            go.Scatter(
+                x=history.index,
+                y=history.values,
+                name=data["actual_label"],
+                mode="lines",
+                line={"color": "#6b7785", "width": 2},
+                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
+            )
+        )
+    if not actual_future.empty:
+        figure.add_trace(
+            go.Scatter(
+                x=actual_future.index,
+                y=actual_future.values,
+                name=f"{data['actual_label']} после среза",
+                mode="lines+markers",
+                line={"color": "#2f855a", "width": 2, "dash": "dash"},
+                marker={"size": 5},
+                hovertemplate=f"{data['actual_label']}: %{{y:,.0f}}<extra></extra>",
+            )
+        )
+    figure.add_trace(
+        go.Scatter(
+            x=forecast_daily.index,
+            y=forecast_daily.values,
+            name="Прогноз",
+            mode="lines+markers",
+            line={"color": "#1f5f8b", "width": 3, "shape": "spline"},
+            marker={"size": 6, "line": {"color": "white", "width": 1}},
+            hovertemplate="Прогноз: %{y:,.0f}<extra></extra>",
+        )
     )
-    title = f"{data['actual_label']} и прогноз"
+    as_of = data["as_of"]
+    figure.add_shape(
+        type="line",
+        xref="x",
+        yref="paper",
+        x0=as_of,
+        x1=as_of,
+        y0=0,
+        y1=1,
+        line={"color": "#9a6700", "width": 2, "dash": "dot"},
+    )
+    figure.add_annotation(
+        x=as_of,
+        y=1,
+        xref="x",
+        yref="paper",
+        text="Срез",
+        showarrow=False,
+        yanchor="bottom",
+        font={"color": "#9a6700", "size": 11},
+    )
+    title = f"{data['actual_label']} и прогноз на 6 недель"
+    if clip_upper:
+        title += " (верх интервала обрезан по шкале)"
     figure.update_layout(
         title=title,
         xaxis_title="Дата",
         yaxis_title=actual_col,
         template="plotly_white",
-        height=430,
-        margin={"l": 60, "r": 24, "t": 50, "b": 44},
+        height=450,
+        margin={"l": 72, "r": 28, "t": 60, "b": 48},
         hovermode="x unified",
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
-        yaxis={"tickformat": ",.0f", "rangemode": "tozero"},
+        hoverlabel={"bgcolor": "white", "font": {"size": 12}},
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.02,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        xaxis={"showgrid": False, "showline": True, "linecolor": "#d9e1e8"},
+        yaxis={
+            "tickformat": ",.0f",
+            "rangemode": "tozero",
+            "gridcolor": "#e8eef3",
+            "zeroline": False,
+        },
     )
+    if y_limit is not None:
+        figure.update_yaxes(range=[0, y_limit])
     return figure
+
+
+def _weekly_comparison_series(
+    data: dict[str, Any],
+) -> tuple[list[str], list[float], list[float], list[float], bool, str]:
+    """Готовит недельные ряды прогноза, ETS и ансамбля."""
+    weekly = data.get("ets_weekly") or []
+    ensemble_by_date = {
+        str(row.get("week_end")): row for row in data.get("ensemble_weekly") or []
+    }
+    dates = [row["week_end"].strftime("%Y-%m-%d") for row in weekly]
+    lgbm_values = [
+        _finite(ensemble_by_date.get(date, {}).get("lgbm")) or row["lgbm_value"]
+        for date, row in zip(dates, weekly, strict=True)
+    ]
+    ets_values = [
+        _finite(ensemble_by_date.get(date, {}).get("ets")) or row["ets_value"]
+        for date, row in zip(dates, weekly, strict=True)
+    ]
+    if ensemble_by_date:
+        final_values = [
+            _finite(ensemble_by_date.get(date, {}).get("ensemble")) or value
+            for date, value in zip(dates, lgbm_values, strict=True)
+        ]
+        title = "Недельный прогноз: LightGBM, ETS и ансамбль"
+    else:
+        final_values = lgbm_values
+        title = "Недельное сравнение прогноза и ETS"
+    return dates, lgbm_values, ets_values, final_values, bool(ensemble_by_date), title
+
+
+def _comparison_trace(
+    go: Any,
+    dates: list[str],
+    values: list[float],
+    name: str,
+    color: str,
+    width: int,
+    dash: str,
+    marker_size: int,
+    hover: str,
+    *,
+    fill: bool = False,
+) -> Any:
+    """Создаёт аккуратную линию сравнения с подписью при наведении."""
+    trace = go.Scatter(
+        x=dates,
+        y=values,
+        name=name,
+        mode="lines+markers",
+        line={"color": color, "width": width, "dash": dash, "shape": "spline"},
+        marker={"size": marker_size, "line": {"color": "white", "width": 1}},
+        hovertemplate=f"{hover}: %{{y:,.0f}}<extra></extra>",
+    )
+    if fill:
+        trace.fill = "tozeroy"
+        trace.fillcolor = "rgba(31, 95, 139, 0.10)"
+    return trace
+
+
+def _style_weekly_figure(figure: Any, title: str, y_title: str) -> None:
+    """Применяет единый визуальный стиль к недельному графику."""
+    figure.update_layout(
+        title=title,
+        xaxis_title="Конец недели",
+        yaxis_title=y_title,
+        template="plotly_white",
+        height=440,
+        margin={"l": 70, "r": 28, "t": 60, "b": 48},
+        hovermode="x unified",
+        hoverlabel={"bgcolor": "white", "font": {"size": 12}},
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.02,
+            "xanchor": "center",
+            "x": 0.5,
+        },
+        xaxis={"showgrid": False, "showline": True, "linecolor": "#d9e1e8"},
+        yaxis={
+            "tickformat": ",.0f",
+            "rangemode": "tozero",
+            "gridcolor": "#e8eef3",
+            "zeroline": False,
+        },
+    )
 
 
 def _weekly_comparison_figure(
@@ -1326,52 +1475,37 @@ def _weekly_comparison_figure(
     forecast_meta: dict[str, Any] | None,
     ets: dict[str, Any] | None,
 ) -> Any:
-    """Строит отдельное недельное сравнение сумм LightGBM и ETS."""
+    """Строит недельный график LightGBM, ETS и итогового ансамбля."""
     import plotly.graph_objects as go
 
     data = _actual_forecast_data(paths, metadata, forecast_meta, ets=ets)
     if data is None:
         return None
-    weekly = data.get("ets_weekly") or []
-    if not weekly:
+    dates, lgbm, ets_values, final, ensemble_on, title = _weekly_comparison_series(
+        data
+    )
+    if not dates:
         return None
-    dates = [row["week_end"] for row in weekly]
-    lgbm_values = [row["lgbm_value"] for row in weekly]
-    ets_values = [row["ets_value"] for row in weekly]
     figure = go.Figure()
+    final_name = "Итоговый прогноз (ансамбль)" if ensemble_on else "Прогноз"
+    final_hover = "Ансамбль" if ensemble_on else "Прогноз"
     figure.add_trace(
-        go.Scatter(
-            x=dates,
-            y=lgbm_values,
-            name="LightGBM, сумма за неделю",
-            mode="lines+markers",
-            line={"color": "#1f5f8b", "width": 3},
-            marker={"size": 6},
-            hovertemplate="LightGBM: %{y:,.0f}<extra></extra>",
+        _comparison_trace(
+            go, dates, final, final_name, "#1f5f8b", 4, "solid", 9, final_hover, fill=True
         )
     )
+    if ensemble_on:
+        figure.add_trace(
+            _comparison_trace(
+                go, dates, lgbm, "LightGBM до ансамбля", "#6f8495", 2, "dash", 6, "LightGBM"
+            )
+        )
     figure.add_trace(
-        go.Scatter(
-            x=dates,
-            y=ets_values,
-            name="ETS, сумма за неделю",
-            mode="lines+markers",
-            line={"color": "#c26b1b", "width": 3},
-            marker={"size": 6},
-            hovertemplate="ETS: %{y:,.0f}<extra></extra>",
+        _comparison_trace(
+            go, dates, ets_values, "ETS, бенчмарк", "#c26b1b", 2, "dashdot", 6, "ETS"
         )
     )
-    figure.update_layout(
-        title="Недельное сравнение LightGBM и ETS",
-        xaxis_title="Конец недели",
-        yaxis_title=data["forecast_col"],
-        template="plotly_white",
-        height=400,
-        margin={"l": 60, "r": 24, "t": 50, "b": 44},
-        hovermode="x unified",
-        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
-        yaxis={"tickformat": ",.0f", "rangemode": "tozero"},
-    )
+    _style_weekly_figure(figure, title, data["forecast_col"])
     return figure
 
 
@@ -1795,6 +1929,12 @@ def _build_context(
         "manifest_path": artifacts["manifest_path"],
         "limitations": [],
         "questions": [],
+        "forecast_ensemble": {
+            "enabled": bool(_ensemble_weekly_rows(forecast_meta)),
+            "weight": (
+                _fmt(((forecast_meta or {}).get("ensemble") or {}).get("weight"), 3)
+            ),
+        },
         "charts": {},
         "unverified": UNVERIFIED,
         "illustrative": ILLUSTRATIVE,
@@ -1962,13 +2102,26 @@ def _forecast_rows(
     expected_as_of = forecast_meta.get("as_of") or model_meta.get("as_of")
     ets_totals, ets_reason = _ets_forecast_totals(ets, metric, expected_as_of)
     weekly = _weekly_comparison_rows(work, target, ets_totals)
+    ensemble_rows = _ensemble_weekly_rows(forecast_meta)
+    ensemble_by_date = {str(row.get("week_end")): row for row in ensemble_rows}
     ets_weekly = [
         {
             "week": row["week"],
             "week_start": row["week_start"].strftime("%Y-%m-%d"),
             "week_end": row["week_end"].strftime("%Y-%m-%d"),
-            "lgbm": _fmt(row["lgbm_value"], 0),
+            "lgbm": _fmt(
+                ensemble_by_date.get(row["week_end"].strftime("%Y-%m-%d"), {}).get(
+                    "lgbm", row["lgbm_value"]
+                ),
+                0,
+            ),
             "ets": _fmt(row["ets_value"], 0),
+            "ensemble": _fmt(
+                ensemble_by_date.get(row["week_end"].strftime("%Y-%m-%d"), {}).get(
+                    "ensemble", row["lgbm_value"]
+                ),
+                0,
+            ),
             "lgbm_value": row["lgbm_value"],
             "ets_value": row["ets_value"],
         }
@@ -1989,6 +2142,10 @@ def _forecast_rows(
         "ets_total": _fmt(ets_total_value, 0),
         "ets_total_value": ets_total_value,
         "ets_reason": ets_reason,
+        "ensemble_enabled": bool(ensemble_rows),
+        "ensemble_weight": _fmt(
+            (forecast_meta.get("ensemble") or {}).get("weight"), 3
+        ) if isinstance(forecast_meta.get("ensemble"), dict) else "—",
     }
 
 

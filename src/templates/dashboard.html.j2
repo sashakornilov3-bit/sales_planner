@@ -214,10 +214,10 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <section id="forecast">
 <h2>3. Прогноз 6 недель с интервалами</h2>
 {% if charts.actual_vs_forecast %}
-<div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Факт показан до даты среза, факт после среза — пунктиром; прогноз — с 80% интервалом. Вертикальная линия отмечает начало прогноза.</p></div>
+<div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Серая линия — факт до среза, зелёный пунктир — факт после среза, синяя линия — прогноз. Полупрозрачная область — 80% интервал; если его верх слишком широкий, шкала подбирается по факту/прогнозу.</p></div>
 {% endif %}
 {% if charts.weekly_comparison %}
-<div class="chart-card">{{ charts.weekly_comparison | safe }}<p class="chart-note">Недельные суммы LightGBM и ETS за одни и те же дни; ETS — бенчмарк, а не управленческий план.</p></div>
+<div class="chart-card">{{ charts.weekly_comparison | safe }}<p class="chart-note">{% if forecast.ensemble_enabled %}Итоговая линия — ансамбль LightGBM и ETS, вес ETS {{ forecast.ensemble_weight }}; ETS — бенчмарк, а не управленческий план.{% else %}Недельные суммы прогноза и ETS за одни и те же дни; ETS — бенчмарк, а не управленческий план.{% endif %}</p></div>
 {% endif %}
 {% if charts.actual_vs_forecast %}
 {% if forecast.comparison and forecast.comparison.available %}
@@ -251,13 +251,13 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <h3>ETS, недельные итоги</h3>
 <div class="wrap">
 <table>
-<tr><th>Неделя</th><th>Начало</th><th>Конец</th><th>LightGBM, сумма</th><th>ETS, прогноз</th></tr>
+<tr><th>Неделя</th><th>Начало</th><th>Конец</th>{% if forecast.ensemble_enabled %}<th>LightGBM до ансамбля</th><th>ETS</th><th>Итог (ансамбль)</th>{% else %}<th>Прогноз, сумма</th><th>ETS, прогноз</th>{% endif %}</tr>
 {% for row in forecast.ets_weekly %}
-<tr><td>{{ row.week }}</td><td>{{ row.week_start }}</td><td>{{ row.week_end }}</td><td>{{ row.lgbm }}</td><td>{{ row.ets }}</td></tr>
+<tr><td>{{ row.week }}</td><td>{{ row.week_start }}</td><td>{{ row.week_end }}</td><td>{{ row.lgbm }}</td><td>{{ row.ets }}</td>{% if forecast.ensemble_enabled %}<td>{{ row.ensemble }}</td>{% endif %}</tr>
 {% endfor %}
 </table>
 </div>
-<p class="muted">Сумма ETS за 6 недель: {{ forecast.ets_total }}.</p>
+<p class="muted">Сумма ETS за 6 недель: {{ forecast.ets_total }}.{% if forecast.ensemble_enabled %} Вес ETS в ансамбле: {{ forecast.ensemble_weight }}.{% endif %}</p>
 {% elif forecast.ets_reason %}
 <p class="muted">ETS: {{ forecast.ets_reason }}.</p>
 {% endif %}

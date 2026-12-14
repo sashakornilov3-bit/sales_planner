@@ -370,11 +370,16 @@ def _page_forecast(payload: dict[str, Any], frame: pd.DataFrame | None) -> None:
     )
     total = float(work[target].sum())
     st.metric("Суммарный прогноз", f"{total:,.0f}".replace(",", " "))
+    y_max = float(by_date[target].max()) if not by_date.empty else 0.0
+    upper_max = float(by_date[upper].max()) if not by_date.empty else 0.0
+    clip_upper = upper_max > y_max * 4 and y_max > 0
+    y_limit = y_max * 1.25 if clip_upper else None
+    display_upper = by_date[upper].clip(upper=y_limit) if y_limit else by_date[upper]
     figure = go.Figure()
     figure.add_trace(
         go.Scatter(
             x=by_date["_date"],
-            y=by_date[upper],
+            y=by_date[lower],
             line={"width": 0},
             showlegend=False,
             hoverinfo="skip",
@@ -383,11 +388,12 @@ def _page_forecast(payload: dict[str, Any], frame: pd.DataFrame | None) -> None:
     figure.add_trace(
         go.Scatter(
             x=by_date["_date"],
-            y=by_date[lower],
+            y=display_upper,
             fill="tonexty",
-            fillcolor="rgba(31, 95, 139, 0.18)",
+            fillcolor="rgba(31, 95, 139, 0.14)",
             line={"width": 0},
-            name="Интервал 80%",
+            name="80% интервал",
+            hoverinfo="skip",
         )
     )
     figure.add_trace(
@@ -396,16 +402,29 @@ def _page_forecast(payload: dict[str, Any], frame: pd.DataFrame | None) -> None:
             y=by_date[target],
             mode="lines+markers",
             name="Прогноз",
-            line={"color": "#1f5f8b"},
+            line={"color": "#1f5f8b", "width": 3, "shape": "spline"},
+            marker={"size": 6, "line": {"color": "white", "width": 1}},
+            hovertemplate="Прогноз: %{y:,.0f}<extra></extra>",
         )
     )
+    title = f"{columns[1]} на 6 недель"
+    if clip_upper:
+        title += " (верх интервала обрезан по шкале)"
     figure.update_layout(
-        title=columns[1],
+        title=title,
         template="plotly_white",
-        height=420,
-        margin={"l": 40, "r": 20, "t": 50, "b": 40},
+        height=440,
+        margin={"l": 54, "r": 24, "t": 60, "b": 44},
+        hovermode="x unified",
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0.5, "xanchor": "center"},
+        xaxis={"showgrid": False, "showline": True, "linecolor": "#d9e1e8"},
+        yaxis={"tickformat": ",.0f", "rangemode": "tozero", "gridcolor": "#e8eef3", "zeroline": False},
     )
+    if y_limit is not None:
+        figure.update_yaxes(range=[0, y_limit])
     st.plotly_chart(figure, width="stretch")
+    if clip_upper:
+        st.caption("Шкала подобрана по прогнозу; верхний край 80% интервала обрезан для читаемости.")
     context = payload.get("context") or {}
     forecast_context = context.get("forecast") or {}
     context_metric = str(context.get("metric") or "units")
@@ -419,56 +438,93 @@ def _page_forecast(payload: dict[str, Any], frame: pd.DataFrame | None) -> None:
         weekly["ets_value"] = pd.to_numeric(
             weekly.get("ets_value"), errors="coerce"
         )
+        weekly["ensemble_value"] = pd.to_numeric(
+            weekly.get("ensemble"), errors="coerce"
+        ).fillna(weekly["lgbm_value"])
         weekly = weekly.dropna(subset=["_week_end"])
         if not weekly.empty:
+            ensemble_on = bool(forecast_context.get("ensemble_enabled"))
             weekly_figure = go.Figure()
+            final_values = (
+                weekly["ensemble_value"] if ensemble_on else weekly["lgbm_value"]
+            )
             weekly_figure.add_trace(
                 go.Scatter(
                     x=weekly["_week_end"],
-                    y=weekly["lgbm_value"],
+                    y=final_values,
                     mode="lines+markers",
-                    name="LightGBM, сумма за неделю",
-                    line={"color": "#1f5f8b", "width": 3},
-                    marker={"size": 6},
+                    name="Итоговый прогноз (ансамбль)" if ensemble_on else "Прогноз",
+                    line={"color": "#1f5f8b", "width": 4, "shape": "spline"},
+                    marker={"size": 9},
+                    fill="tozeroy",
+                    fillcolor="rgba(31, 95, 139, 0.10)",
                 )
             )
+            if ensemble_on:
+                weekly_figure.add_trace(
+                    go.Scatter(
+                        x=weekly["_week_end"],
+                        y=weekly["lgbm_value"],
+                        mode="lines+markers",
+                        name="LightGBM до ансамбля",
+                        line={"color": "#6f8495", "width": 2, "dash": "dash"},
+                        marker={"size": 6},
+                    )
+                )
             weekly_figure.add_trace(
                 go.Scatter(
                     x=weekly["_week_end"],
                     y=weekly["ets_value"],
                     mode="lines+markers",
-                    name="ETS, сумма за неделю",
-                    line={"color": "#c26b1b", "width": 3},
+                    name="ETS, бенчмарк",
+                    line={"color": "#c26b1b", "width": 2, "dash": "dashdot"},
                     marker={"size": 6},
                 )
             )
             weekly_figure.update_layout(
-                title="Недельное сравнение LightGBM и ETS",
+                title=(
+                    "Недельный прогноз: LightGBM, ETS и ансамбль"
+                    if ensemble_on
+                    else "Недельное сравнение прогноза и ETS"
+                ),
                 xaxis_title="Конец недели",
                 yaxis_title=target,
                 template="plotly_white",
-                height=400,
-                margin={"l": 40, "r": 20, "t": 50, "b": 40},
+                height=440,
+                margin={"l": 50, "r": 24, "t": 60, "b": 44},
+                hovermode="x unified",
+                yaxis={"gridcolor": "#e8eef3", "zeroline": False},
             )
-            st.subheader("Недельное сравнение LightGBM и ETS")
+            st.subheader(
+                "Недельный прогноз: LightGBM, ETS и ансамбль"
+                if ensemble_on
+                else "Недельное сравнение прогноза и ETS"
+            )
             st.plotly_chart(weekly_figure, width="stretch")
+        columns = ["week", "week_start", "week_end", "lgbm", "ets"]
+        renames = {
+            "week": "Неделя",
+            "week_start": "Начало",
+            "week_end": "Конец",
+            "lgbm": "LightGBM, сумма",
+            "ets": "ETS, прогноз",
+        }
+        if forecast_context.get("ensemble_enabled"):
+            columns.append("ensemble")
+            renames.update(
+                {"lgbm": "LightGBM до ансамбля", "ensemble": "Итог (ансамбль)"}
+            )
         st.subheader("ETS, недельные итоги")
         st.dataframe(
-            weekly[
-                ["week", "week_start", "week_end", "lgbm", "ets"]
-            ].rename(
-                columns={
-                    "week": "Неделя",
-                    "week_start": "Начало",
-                    "week_end": "Конец",
-                    "lgbm": "LightGBM, сумма",
-                    "ets": "ETS, прогноз",
-                }
-            ),
+            weekly[columns].rename(columns=renames),
             width="stretch",
             hide_index=True,
         )
         st.caption(f"Сумма ETS за 6 недель: {forecast_context.get('ets_total')}.")
+        if forecast_context.get("ensemble_enabled"):
+            st.caption(
+                f"Вес ETS в ансамбле: {forecast_context.get('ensemble_weight')}."
+            )
     elif ets_weekly:
         st.caption(
             "ETS рассчитан для метрики "

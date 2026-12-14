@@ -189,7 +189,7 @@ li { margin:4px 0; }
 <h2>10. Интерактивные графики</h2>
 {% if charts.has_charts %}
 <div class="chart">{{ charts.actual_vs_forecast | safe }}</div>
-{% if charts.weekly_comparison %}<div class="chart">{{ charts.weekly_comparison | safe }}</div>{% endif %}
+{% if charts.weekly_comparison %}<div class="chart">{{ charts.weekly_comparison | safe }}<p class="note">{% if forecast_ensemble.enabled %}Итоговая линия — ансамбль LightGBM и ETS, вес ETS {{ forecast_ensemble.weight }}.{% else %}Недельные суммы прогноза и ETS за одни и те же дни.{% endif %}</p></div>{% endif %}
 <div class="chart">{{ charts.segments | safe }}</div>
 <div class="chart">{{ charts.coverage | safe }}</div>
 {% else %}

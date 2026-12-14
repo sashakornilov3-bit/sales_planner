@@ -974,7 +974,10 @@ bootstrap-интервалы и разрезы по `ML-segments`. Пишет
 promo-компонент не добавляется, а дневной итог сверяется с reference из
 `forecast.sum_control` согласно `mode` (`reconcile` — в обе стороны,
 `cap` — только сверху); факт и метрики в этом сценарии считаются по non-promo
-строкам. ETS, аудит, оценку и экспорт команда не запускает.
+строкам. Если в конфиге включён `forecast.ensemble`, после контроля суммы
+недельный прогноз LightGBM дополнительно смешивается с ETS-прогнозом из
+`data/evaluations/<run_id>_ets.json`; вес ETS берётся из конфига или 평가
+rolling-origin. ETS, аудит, оценку и экспорт команда не запускает.
 
 ##### ML-экспорт
 
@@ -2586,6 +2589,9 @@ seed: 42
   дням и адресам после расчёта;
 - `forecast.sum_control.mode: reconcile` — недельный итог сверяется с ETS
   reference; при недостатке истории выбирается доступная сезонность (52/26/13/4);
+- `forecast.ensemble.enabled: true` и `weight_mode: validation` — после контроля
+  суммы недельный прогноз LightGBM смешивается с ETS по строкам; вес ETS
+  вычисляется из среднего WAPE фолдов без использования горизонта;
 - `forecast.hierarchical.address_share_window_days` — окно истории для долей
   адресов и дней недели;
 - `forecast.hierarchical.day_share_alpha` — сглаживание долей дней недели.

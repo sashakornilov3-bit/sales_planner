@@ -109,6 +109,7 @@
 | `ml-predict` | `planner.py` | `handle_ml_predict` | Делегирует в `workflow.run_ml_predict`; `--as-of` |
 | `ml-predict` | `workflow.py` | `run_ml_predict` | Переиспользовать как ML-оркестратор |
 | `ml-predict` | `ml/predict.py:184` | `predict_run` | Публичная точка входа; предупреждает о расхождении с датой обучения |
+| `ml-predict` | `ml/ensemble.py` | `select_weight`, `read_ets_forecast`, `blend_forecast` | Ансамбль ETS и LightGBM по недельным строкам после контроля суммы |
 | `ml-predict` | `ml/predict.py:47`, `ml/predict.py:149`, `ml/predict.py:126` | `parse_horizon_days`, `_future_one_day`, `_convert_primary` | Переиспользовать внутри `predict_run`; обернуть вместе с `ml.export._horizon_token` |
 | `ml-audit` | `planner.py` | `handle_ml_audit` | Делегирует в `workflow.run_ml_audit` |
 | `ml-audit` | `workflow.py` | `run_ml_audit` | Переиспользовать как ML-оркестратор |

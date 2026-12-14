@@ -132,6 +132,12 @@ forecast:
     fallback_window_days: 56
     min_history_days: 56
     max_ratio: 2.5
+  ensemble:
+    enabled: false
+    weight_mode: fixed
+    fixed_weight: 0.35
+    min_weight: 0.0
+    max_weight: 0.8
   status: draft
 
 paths:

@@ -587,6 +587,64 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(row["lgbm"], "48")
         self.assertEqual(row["ets"], "40")
 
+    def test_forecast_context_uses_ensemble_weekly_totals(self) -> None:
+        """Контекст прогноза показывает итог ансамбля и LightGBM до бленда."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            data = root / "data"
+            _write_json(
+                data / f"evaluations/{RUN_ID}_ets.json",
+                {
+                    "metric": "units",
+                    "as_of": "2024-01-05",
+                    "totals": [
+                        {
+                            "неделя": 1,
+                            "week_start": "2024-01-06",
+                            "week_end": "2024-01-08",
+                            "forecast": 40.0,
+                            "series": 1,
+                        }
+                    ],
+                },
+            )
+            _write_json(
+                data / f"forecasts/{RUN_ID}/forecast_6w_metadata.json",
+                {
+                    "run_id": RUN_ID,
+                    "status": "draft",
+                    "file": f"data/forecasts/{RUN_ID}/forecast_6w.parquet",
+                    "history_window_days": 120,
+                    "warnings": [],
+                    "ensemble": {
+                        "enabled": True,
+                        "weight": 0.362,
+                        "weight_mode": "validation",
+                        "weekly": [
+                            {
+                                "week_end": "2024-01-08",
+                                "lgbm": 52.0,
+                                "ets": 40.0,
+                                "ensemble": 50.0,
+                            }
+                        ],
+                    },
+                },
+            )
+            with patch("storage.data_root", return_value=root):
+                context = report.build_dashboard_context(
+                    "configs/model.yaml", run_id=RUN_ID
+                )
+        forecast = context["forecast"]
+        self.assertTrue(forecast["ensemble_enabled"])
+        self.assertEqual(forecast["ensemble_weight"], "0.362")
+        row = forecast["ets_weekly"][0]
+        self.assertEqual(row["lgbm"], "52")
+        self.assertEqual(row["ets"], "40")
+        self.assertEqual(row["ensemble"], "50")
+
     def test_forecast_context_skips_mismatched_ets_metric(self) -> None:
         """ETS с другой метрикой не попадает в сравнение прогноза."""
         with tempfile.TemporaryDirectory() as folder:
