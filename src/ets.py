@@ -13,7 +13,15 @@ import numpy as np
 import pandas as pd
 
 from ml.evaluate import mae, mase, wape
-from ml.features import DATE, ENTITY_KEYS, TARGET, parse_as_of, read_ml_fact
+from ml.features import (
+    DATE,
+    ENTITY_KEYS,
+    TARGET,
+    parse_as_of,
+    read_ml_fact,
+    resolve_metric_column,
+)
+from ml.hierarchical import aggregate_weekly_frame, is_hierarchical
 from ml.progress import ProgressCallback, report_progress
 from ml.splits import select_fold
 from storage import (
@@ -266,6 +274,63 @@ def _fold_report(
     return report, warnings_list
 
 
+def _prepare_source(
+    source_frame: pd.DataFrame,
+    snapshot: pd.DataFrame,
+    keys: list[str],
+    config: dict[str, Any],
+    horizons: dict[str, Any],
+    metric: str,
+    target_column: str,
+    anchor: pd.Timestamp,
+    run_hierarchical: bool,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Готовит источник ETS и проверяет совместимость режима run и конфига."""
+    config_hierarchical = is_hierarchical(config)
+    if run_hierarchical != config_hierarchical:
+        hint = (
+            "укажите --config configs/model_hierarchical.yaml или конфиг обучения"
+            if run_hierarchical
+            else "используйте конфиг, на котором обучался запуск"
+        )
+        raise ValueError(
+            "Режим запуска не совпадает с конфигурацией ETS: "
+            f"hierarchical в run={run_hierarchical}, "
+            f"в конфиге={config_hierarchical}. {hint}"
+        )
+    entity_keys = snapshot[keys].drop_duplicates()
+    if run_hierarchical:
+        weekly = aggregate_weekly_frame(source_frame, horizons, config, metric, anchor)
+        date_column = str(horizons["columns"]["date"])
+        value_column = resolve_metric_column(metric, config)
+        missing = [
+            name
+            for name in (*keys, date_column, value_column)
+            if name not in weekly.columns
+        ]
+        if missing:
+            raise ValueError(
+                "В недельной панели ETS отсутствуют колонки: " + ", ".join(missing)
+            )
+        source = weekly[[*keys, date_column, value_column]].rename(
+            columns={date_column: DATE, value_column: metric}
+        )
+    else:
+        if target_column not in source_frame.columns:
+            raise ValueError(f"В источнике нет целевой колонки: {target_column}")
+        source = source_frame[[*keys, DATE, target_column]].rename(
+            columns={target_column: metric}
+        )
+    merged = source.merge(entity_keys, on=keys, how="inner")
+    if merged.empty:
+        raise ValueError(
+            "Нет пересечения сущностей факта и features.parquet: "
+            f"строк факта {len(source)}, сущностей {len(entity_keys)}, "
+            f"ключи {', '.join(keys)}. Проверьте конфиг ETS и режим запуска."
+        )
+    return source, entity_keys
+
+
 def _final_forecast(
     source_daily: pd.DataFrame,
     entity_keys: pd.DataFrame,
@@ -278,7 +343,11 @@ def _final_forecast(
     daily = source_daily.merge(entity_keys, on=keys, how="inner")
     matrix = _weekly_matrix(daily, keys, anchor, metric)
     if matrix.empty:
-        raise ValueError("Не удалось построить недельные ряды для ETS-прогноза")
+        raise ValueError(
+            "Не удалось построить недельные ряды для ETS-прогноза: "
+            f"строк источника {len(source_daily)}, сущностей {len(entity_keys)}, "
+            f"совпало {len(daily)}"
+        )
     rows: list[dict[str, Any]] = []
     forecast_by_week: dict[int, float] = {week: 0.0 for week in range(1, horizon_weeks + 1)}
     short_series = 0
@@ -301,11 +370,9 @@ def _final_forecast(
             week_start = week_end - pd.Timedelta(days=WEEK_DAYS - 1)
             value = float(forecast[week - 1])
             forecast_by_week[week] += value
-            rows.append(
+            row = {name: item for name, item in zip(keys, key, strict=True)}
+            row.update(
                 {
-                    "Клиент": key[0],
-                    "Номенклатура": key[1],
-                    "Адрес доставки": key[2],
                     "неделя": week,
                     "week_start": week_start.strftime("%Y-%m-%d"),
                     "week_end": week_end.strftime("%Y-%m-%d"),
@@ -316,6 +383,7 @@ def _final_forecast(
                     "fallback": fallback,
                 }
             )
+            rows.append(row)
     totals = []
     for week in range(1, horizon_weeks + 1):
         week_end = anchor + pd.Timedelta(days=week * WEEK_DAYS)
@@ -409,12 +477,17 @@ def run_ets(
         )
         anchor = max_date
     source_frame = source_frame[source_frame[DATE] <= anchor].copy()
-    if target_column not in source_frame.columns:
-        raise ValueError(f"В источнике нет целевой колонки: {target_column}")
-    source_daily = source_frame[[*keys, DATE, target_column]].rename(
-        columns={target_column: metric}
+    source_daily, entity_keys = _prepare_source(
+        source_frame,
+        snapshot,
+        keys,
+        config,
+        horizons,
+        metric,
+        target_column,
+        anchor,
+        bool(metadata.get("hierarchical")),
     )
-    entity_keys = snapshot[keys].drop_duplicates()
     fold_reports: list[dict[str, Any]] = []
     fold_count = max(1, len(folds))
     for index, fold in enumerate(folds, start=1):

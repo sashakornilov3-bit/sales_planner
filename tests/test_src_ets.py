@@ -16,7 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ml_fixtures import make_sales_frame
+from ml.features import DATE
+from ml.hierarchical import aggregate_weekly_frame
 from src.ets import run_ets
+from storage import load_config, load_yaml_config
 
 
 class EtsBenchmarkTests(unittest.TestCase):
@@ -89,6 +92,84 @@ class EtsBenchmarkTests(unittest.TestCase):
         self.assertTrue(all(row["seasonal_index"] == 1.0 for row in payload["forecast"]))
         self.assertTrue(any("<52" in item for item in payload["warnings"]))
         self.assertEqual(len(payload["totals"]), 6)
+
+    def test_hierarchical_run_builds_weekly_series_from_fact(self) -> None:
+        """Иерархический run агрегирует факт до адреса «Все» и даёт прогноз."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_id, _ = self._prepare_hierarchical_run(root)
+            with patch("storage.data_root", return_value=root):
+                result = run_ets(run_id, config_path="configs/model_hierarchical.yaml")
+            output = root / f"data/evaluations/{run_id}_ets.json"
+            payload = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(result["output"], f"data/evaluations/{run_id}_ets.json")
+        self.assertEqual(len(payload["folds"]), 1)
+        self.assertIn("wape", payload["folds"][0]["metrics"])
+        self.assertEqual(len(payload["forecast"]), 24)
+        self.assertEqual(len(payload["totals"]), 6)
+        self.assertTrue(
+            all(row["Адрес доставки"] == "Все" for row in payload["forecast"])
+        )
+        self.assertTrue(all(row["forecast"] >= 0 for row in payload["forecast"]))
+
+    def test_hierarchical_run_rejects_non_hierarchical_config(self) -> None:
+        """Несовпадение режима run и конфига даёт подсказку до расчёта фолдов."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            run_id, _ = self._prepare_hierarchical_run(root)
+            with patch("storage.data_root", return_value=root):
+                with self.assertRaisesRegex(ValueError, "model_hierarchical"):
+                    run_ets(run_id, config_path="configs/model.yaml")
+
+    def _prepare_hierarchical_run(self, root: Path) -> tuple[str, dict]:
+        frame = make_sales_frame(days=210, clients=2, skus=2, nonpromo_marker="")
+        source = root / "input.parquet"
+        frame.to_parquet(source, index=False)
+        config = load_yaml_config(
+            "configs/model_hierarchical.yaml",
+            required=("data", "horizon", "paths", "target", "validation"),
+        )
+        horizons = load_config()
+        as_of = frame[DATE].max().normalize()
+        weekly = aggregate_weekly_frame(frame, horizons, config, "units", as_of)
+        dates = sorted(weekly[DATE].unique())
+        train_end = pd.Timestamp(dates[20])
+        test_start = train_end + pd.Timedelta(days=7)
+        run_id = "hierets"
+        snapshot = (
+            weekly[
+                ["Клиент", "Номенклатура", "Адрес доставки", DATE, "Отгружено шт"]
+            ]
+            .rename(columns={"Отгружено шт": "y"})
+            .copy()
+        )
+        run_dir = root / f"data/models/{run_id}"
+        run_dir.mkdir(parents=True)
+        snapshot.to_parquet(run_dir / "features.parquet", index=False)
+        metadata = {
+            "run_id": run_id,
+            "as_of": pd.Timestamp(as_of).strftime("%Y-%m-%d"),
+            "metric": "units",
+            "target_column": "Отгружено шт",
+            "data_input": str(source),
+            "hierarchical": True,
+            "sampling": {"illustrative": False},
+            "folds": [
+                {
+                    "fold": 1,
+                    "train_start": pd.Timestamp(dates[0]).strftime("%Y-%m-%d"),
+                    "train_end": train_end.strftime("%Y-%m-%d"),
+                    "test_start": test_start.strftime("%Y-%m-%d"),
+                    "test_end": test_start.strftime("%Y-%m-%d"),
+                    "embargo_days": 7,
+                }
+            ],
+        }
+        (run_dir / "metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False), encoding="utf-8"
+        )
+        return run_id, metadata
 
     def test_progress_callback_reports_ets_stages(self) -> None:
         """Callback получает начало, фолды и завершение ETS."""
