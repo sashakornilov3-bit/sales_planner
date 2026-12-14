@@ -327,7 +327,10 @@ class ReportTests(unittest.TestCase):
             markdown = (root / result["markdown"]).read_text(encoding="utf-8")
             html = (root / result["html"]).read_text(encoding="utf-8")
         self.assertEqual(result["acceptance_status"], "PASS")
-        self.assertTrue(all(result["charts"].values()))
+        self.assertTrue(result["charts"]["actual_vs_forecast"])
+        self.assertTrue(result["charts"]["segments"])
+        self.assertTrue(result["charts"]["coverage"])
+        self.assertFalse(result["charts"]["weekly_comparison"])
         self.assertIn("Приёмка", markdown)
         self.assertIn("**PASS**", markdown)
         self.assertIn("Пройдено (PASS)", markdown)
@@ -381,6 +384,23 @@ class ReportTests(unittest.TestCase):
             root = Path(folder)
             _prepare_run(root)
             _prepare_registry(root)
+            data = root / "data"
+            _write_json(
+                data / f"evaluations/{RUN_ID}_ets.json",
+                {
+                    "metric": "units",
+                    "as_of": "2024-01-05",
+                    "totals": [
+                        {
+                            "неделя": 1,
+                            "week_start": "2024-01-06",
+                            "week_end": "2024-01-08",
+                            "forecast": 40.0,
+                            "series": 1,
+                        }
+                    ],
+                },
+            )
             with (
                 patch("storage.data_root", return_value=root),
                 patch("src.report._plotly_js", return_value=PLOTLY_STUB),
@@ -418,12 +438,14 @@ class ReportTests(unittest.TestCase):
         self.assertIn("flow12345678", html)
         for chart in (
             "chart-actual-forecast",
+            "chart-weekly-comparison",
             "chart-folds",
             "chart-segments",
             "chart-importance",
             "chart-coverage",
         ):
             self.assertIn(chart, html)
+        self.assertIn("ETS, недельные итоги", html)
         self.assertIn(PLOTLY_STUB, html)
         self.assertNotIn("<script src", html)
         self.assertNotIn("http://", html)
@@ -471,11 +493,28 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(context["coverage"]["overall"], "80.0%")
 
     def test_dashboard_context_includes_charts_on_request(self) -> None:
-        """Контекст HTML-дашборда отдаёт все пять inline-графиков."""
+        """Контекст HTML-дашборда отдаёт все шесть inline-графиков."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             _prepare_run(root)
             _prepare_registry(root)
+            data = root / "data"
+            _write_json(
+                data / f"evaluations/{RUN_ID}_ets.json",
+                {
+                    "metric": "units",
+                    "as_of": "2024-01-05",
+                    "totals": [
+                        {
+                            "неделя": 1,
+                            "week_start": "2024-01-06",
+                            "week_end": "2024-01-08",
+                            "forecast": 40.0,
+                            "series": 1,
+                        }
+                    ],
+                },
+            )
             with (
                 patch("storage.data_root", return_value=root),
                 patch("src.report._plotly_js", return_value=PLOTLY_STUB),
@@ -489,6 +528,7 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(charts["has_charts"])
         for key in (
             "actual_vs_forecast",
+            "weekly_comparison",
             "folds",
             "segments",
             "importance",
@@ -512,6 +552,58 @@ class ReportTests(unittest.TestCase):
                 )
         self.assertEqual(context["selected"], RUN_ID)
         self.assertEqual(context["acceptance"]["status"], "PASS")
+
+    def test_forecast_context_contains_ets_weekly_rows(self) -> None:
+        """Контекст прогноза включает ETS-суммы по тем же неделям."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            data = root / "data"
+            _write_json(
+                data / f"evaluations/{RUN_ID}_ets.json",
+                {
+                    "metric": "units",
+                    "as_of": "2024-01-05",
+                    "totals": [
+                        {
+                            "неделя": 1,
+                            "week_start": "2024-01-06",
+                            "week_end": "2024-01-08",
+                            "forecast": 40.0,
+                            "series": 1,
+                        }
+                    ],
+                },
+            )
+            with patch("storage.data_root", return_value=root):
+                context = report.build_dashboard_context(
+                    "configs/model.yaml", run_id=RUN_ID
+                )
+        forecast = context["forecast"]
+        self.assertEqual(forecast["ets_total"], "40")
+        self.assertEqual(len(forecast["ets_weekly"]), 1)
+        row = forecast["ets_weekly"][0]
+        self.assertEqual(row["lgbm"], "48")
+        self.assertEqual(row["ets"], "40")
+
+    def test_forecast_context_skips_mismatched_ets_metric(self) -> None:
+        """ETS с другой метрикой не попадает в сравнение прогноза."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _prepare_run(root)
+            _prepare_registry(root)
+            data = root / "data"
+            _write_json(
+                data / f"evaluations/{RUN_ID}_ets.json",
+                {"metric": "kg", "as_of": "2024-01-05", "totals": []},
+            )
+            with patch("storage.data_root", return_value=root):
+                context = report.build_dashboard_context(
+                    "configs/model.yaml", run_id=RUN_ID
+                )
+        self.assertEqual(context["forecast"]["ets_weekly"], [])
+        self.assertIn("метрики", context["forecast"]["ets_reason"])
 
     def test_render_without_jinja2_reports_install_hint(self) -> None:
         """Рендер без jinja2 даёт понятную подсказку вместо ImportError."""

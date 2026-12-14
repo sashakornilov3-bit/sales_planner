@@ -406,6 +406,76 @@ def _page_forecast(payload: dict[str, Any], frame: pd.DataFrame | None) -> None:
         margin={"l": 40, "r": 20, "t": 50, "b": 40},
     )
     st.plotly_chart(figure, width="stretch")
+    context = payload.get("context") or {}
+    forecast_context = context.get("forecast") or {}
+    context_metric = str(context.get("metric") or "units")
+    ets_weekly = forecast_context.get("ets_weekly") or []
+    if ets_weekly and metric == context_metric:
+        weekly = pd.DataFrame(ets_weekly)
+        weekly["_week_end"] = pd.to_datetime(weekly["week_end"], errors="coerce")
+        weekly["lgbm_value"] = pd.to_numeric(
+            weekly.get("lgbm_value"), errors="coerce"
+        )
+        weekly["ets_value"] = pd.to_numeric(
+            weekly.get("ets_value"), errors="coerce"
+        )
+        weekly = weekly.dropna(subset=["_week_end"])
+        if not weekly.empty:
+            weekly_figure = go.Figure()
+            weekly_figure.add_trace(
+                go.Scatter(
+                    x=weekly["_week_end"],
+                    y=weekly["lgbm_value"],
+                    mode="lines+markers",
+                    name="LightGBM, сумма за неделю",
+                    line={"color": "#1f5f8b", "width": 3},
+                    marker={"size": 6},
+                )
+            )
+            weekly_figure.add_trace(
+                go.Scatter(
+                    x=weekly["_week_end"],
+                    y=weekly["ets_value"],
+                    mode="lines+markers",
+                    name="ETS, сумма за неделю",
+                    line={"color": "#c26b1b", "width": 3},
+                    marker={"size": 6},
+                )
+            )
+            weekly_figure.update_layout(
+                title="Недельное сравнение LightGBM и ETS",
+                xaxis_title="Конец недели",
+                yaxis_title=target,
+                template="plotly_white",
+                height=400,
+                margin={"l": 40, "r": 20, "t": 50, "b": 40},
+            )
+            st.subheader("Недельное сравнение LightGBM и ETS")
+            st.plotly_chart(weekly_figure, width="stretch")
+        st.subheader("ETS, недельные итоги")
+        st.dataframe(
+            weekly[
+                ["week", "week_start", "week_end", "lgbm", "ets"]
+            ].rename(
+                columns={
+                    "week": "Неделя",
+                    "week_start": "Начало",
+                    "week_end": "Конец",
+                    "lgbm": "LightGBM, сумма",
+                    "ets": "ETS, прогноз",
+                }
+            ),
+            width="stretch",
+            hide_index=True,
+        )
+        st.caption(f"Сумма ETS за 6 недель: {forecast_context.get('ets_total')}.")
+    elif ets_weekly:
+        st.caption(
+            "ETS рассчитан для метрики "
+            f"{context_metric}; выбранная метрика — {metric}."
+        )
+    elif forecast_context.get("ets_reason"):
+        st.caption(f"ETS: {forecast_context.get('ets_reason')}.")
     st.subheader("Сумма по датам")
     st.dataframe(by_date, width="stretch", hide_index=True)
     with st.expander("Отфильтрованные строки прогноза", expanded=False):

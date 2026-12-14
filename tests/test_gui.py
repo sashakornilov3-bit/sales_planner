@@ -182,6 +182,19 @@ class GuiTests(unittest.TestCase):
                 "by_date": [{"date": "2026-01-05", "forecast": "1"}],
                 "by_client": [{"client": "Клиент", "forecast": "1"}],
                 "reason": "",
+                "ets_weekly": [
+                    {
+                        "week": 1,
+                        "week_start": "2026-01-05",
+                        "week_end": "2026-01-11",
+                        "lgbm": "100",
+                        "ets": "120",
+                        "lgbm_value": 100.0,
+                        "ets_value": 120.0,
+                    }
+                ],
+                "ets_total": "120",
+                "ets_reason": "",
             },
             "audit": {"status": "PASS", "checks": [{"name": "target", "status": "ok"}]},
             "post_hoc": {"status": "PASS", "rows": [], "errors": []},
@@ -217,6 +230,7 @@ class GuiTests(unittest.TestCase):
             "Покрытие интервалов",
             "Метрики реестра",
             "Сумма по датам",
+            "ETS, недельные итоги",
             "Аудит утечек",
             "Post-hoc детали",
             "Согласование иерархии",

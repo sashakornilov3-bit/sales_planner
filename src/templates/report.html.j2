@@ -189,6 +189,7 @@ li { margin:4px 0; }
 <h2>10. Интерактивные графики</h2>
 {% if charts.has_charts %}
 <div class="chart">{{ charts.actual_vs_forecast | safe }}</div>
+{% if charts.weekly_comparison %}<div class="chart">{{ charts.weekly_comparison | safe }}</div>{% endif %}
 <div class="chart">{{ charts.segments | safe }}</div>
 <div class="chart">{{ charts.coverage | safe }}</div>
 {% else %}

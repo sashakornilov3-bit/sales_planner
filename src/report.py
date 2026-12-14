@@ -985,10 +985,105 @@ def _forecast_entity_keys(forecast: pd.DataFrame) -> pd.DataFrame | None:
     return unique
 
 
+def _ets_forecast_totals(
+    ets: dict[str, Any] | None,
+    metric: str,
+    expected_as_of: Any = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Возвращает недельные итоги ETS, если они сопоставимы с прогнозом."""
+    if not isinstance(ets, dict) or not ets:
+        return [], "ETS не рассчитан"
+    ets_metric = str(ets.get("metric") or "").strip()
+    if ets_metric and ets_metric != metric:
+        return [], (
+            "ETS рассчитан для метрики "
+            f"{dashboard_view.metric_label(ets_metric)}, а не "
+            f"{dashboard_view.metric_label(metric)}"
+        )
+    ets_as_of = pd.to_datetime(ets.get("as_of"), errors="coerce")
+    expected = pd.to_datetime(expected_as_of, errors="coerce")
+    if not pd.isna(ets_as_of) and not pd.isna(expected):
+        ets_as_of = pd.Timestamp(ets_as_of).normalize()
+        expected = pd.Timestamp(expected).normalize()
+        if ets_as_of != expected:
+            return [], (
+                "ETS рассчитан на другую дату среза: "
+                f"{ets_as_of.date()} вместо {expected.date()}"
+            )
+    totals = ets.get("totals")
+    if not isinstance(totals, list) or not totals:
+        return [], "В ETS нет недельных итогов"
+    rows: list[dict[str, Any]] = []
+    for item in totals:
+        if not isinstance(item, dict):
+            continue
+        week_end = pd.to_datetime(item.get("week_end"), errors="coerce")
+        week_start = pd.to_datetime(item.get("week_start"), errors="coerce")
+        value = _finite(item.get("forecast"))
+        if pd.isna(week_end) or value is None:
+            continue
+        if pd.isna(week_start):
+            week_start = week_end - pd.Timedelta(days=6)
+        week = item.get("неделя") or item.get("week")
+        try:
+            week_number = int(week)
+        except (TypeError, ValueError):
+            week_number = len(rows) + 1
+        rows.append(
+            {
+                "week": week_number,
+                "week_start": pd.Timestamp(week_start).normalize(),
+                "week_end": pd.Timestamp(week_end).normalize(),
+                "value": float(value),
+            }
+        )
+    if not rows:
+        return [], "В ETS нет корректных недельных итогов"
+    rows.sort(key=lambda row: (row["week_end"], row["week"]))
+    return rows, ""
+
+
+def _weekly_comparison_rows(
+    forecast_frame: pd.DataFrame,
+    forecast_col: str,
+    ets_totals: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Сопоставляет недельные итоги ETS с суммами LightGBM за те же дни."""
+    if not ets_totals:
+        return []
+    dates = pd.to_datetime(forecast_frame["Дата"], errors="coerce")
+    values = pd.to_numeric(forecast_frame[forecast_col], errors="coerce").fillna(0.0)
+    rows: list[dict[str, Any]] = []
+    for item in ets_totals:
+        mask = (dates >= item["week_start"]) & (dates <= item["week_end"])
+        lgbm_value = float(values[mask].sum()) if bool(mask.any()) else None
+        rows.append(
+            {
+                "week": item["week"],
+                "week_start": item["week_start"],
+                "week_end": item["week_end"],
+                "ets_value": item["value"],
+                "lgbm_value": lgbm_value,
+            }
+        )
+    return rows
+
+
+def _empty_ets_context(reason: str) -> dict[str, Any]:
+    """Возвращает единый пустой ETS-блок для таблиц дашборда."""
+    return {
+        "ets_weekly": [],
+        "ets_total": UNVERIFIED,
+        "ets_total_value": None,
+        "ets_reason": reason,
+    }
+
+
 def _actual_forecast_data(
     paths: dict[str, Any],
     metadata: dict[str, Any],
     forecast_meta: dict[str, Any] | None,
+    ets: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Готовит aligned-ряды факта, факта после среза и прогноза."""
     metric = str(metadata.get("metric") or "units")
@@ -1019,6 +1114,11 @@ def _actual_forecast_data(
     if pd.isna(as_of):
         as_of = forecast_daily.index.min() - pd.Timedelta(days=1)
     as_of = pd.Timestamp(as_of).normalize()
+    ets_totals, ets_reason = _ets_forecast_totals(ets, metric, as_of)
+    ets_weekly = _weekly_comparison_rows(future, forecast_col, ets_totals)
+    ets_total_value = (
+        sum(row["ets_value"] for row in ets_weekly) if ets_weekly else None
+    )
 
     daily = pd.Series(dtype="float64")
     promo_filtered = scenario != "none"
@@ -1067,6 +1167,9 @@ def _actual_forecast_data(
         "scenario": scenario,
         "actual_label": actual_label,
         "promo_filtered": promo_filtered,
+        "ets_weekly": ets_weekly,
+        "ets_total_value": ets_total_value,
+        "ets_reason": ets_reason,
     }
 
 
@@ -1209,6 +1312,61 @@ def _actual_forecast_figure(
         yaxis_title=actual_col,
         template="plotly_white",
         height=430,
+        margin={"l": 60, "r": 24, "t": 50, "b": 44},
+        hovermode="x unified",
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
+        yaxis={"tickformat": ",.0f", "rangemode": "tozero"},
+    )
+    return figure
+
+
+def _weekly_comparison_figure(
+    paths: dict[str, Any],
+    metadata: dict[str, Any],
+    forecast_meta: dict[str, Any] | None,
+    ets: dict[str, Any] | None,
+) -> Any:
+    """Строит отдельное недельное сравнение сумм LightGBM и ETS."""
+    import plotly.graph_objects as go
+
+    data = _actual_forecast_data(paths, metadata, forecast_meta, ets=ets)
+    if data is None:
+        return None
+    weekly = data.get("ets_weekly") or []
+    if not weekly:
+        return None
+    dates = [row["week_end"] for row in weekly]
+    lgbm_values = [row["lgbm_value"] for row in weekly]
+    ets_values = [row["ets_value"] for row in weekly]
+    figure = go.Figure()
+    figure.add_trace(
+        go.Scatter(
+            x=dates,
+            y=lgbm_values,
+            name="LightGBM, сумма за неделю",
+            mode="lines+markers",
+            line={"color": "#1f5f8b", "width": 3},
+            marker={"size": 6},
+            hovertemplate="LightGBM: %{y:,.0f}<extra></extra>",
+        )
+    )
+    figure.add_trace(
+        go.Scatter(
+            x=dates,
+            y=ets_values,
+            name="ETS, сумма за неделю",
+            mode="lines+markers",
+            line={"color": "#c26b1b", "width": 3},
+            marker={"size": 6},
+            hovertemplate="ETS: %{y:,.0f}<extra></extra>",
+        )
+    )
+    figure.update_layout(
+        title="Недельное сравнение LightGBM и ETS",
+        xaxis_title="Конец недели",
+        yaxis_title=data["forecast_col"],
+        template="plotly_white",
+        height=400,
         margin={"l": 60, "r": 24, "t": 50, "b": 44},
         hovermode="x unified",
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.02},
@@ -1420,10 +1578,12 @@ def _charts(
     coverage: dict[str, Any],
     folds: list[dict[str, Any]] | None = None,
     feature_importance: dict[str, Any] | None = None,
+    ets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Готовит inline-графики Plotly или честные пометки об их отсутствии."""
     payload = {
         "actual_vs_forecast": "",
+        "weekly_comparison": "",
         "folds": "",
         "segments": "",
         "importance": "",
@@ -1432,6 +1592,7 @@ def _charts(
     }
     try:
         actual = _actual_forecast_figure(paths, metadata, forecast_meta)
+        weekly = _weekly_comparison_figure(paths, metadata, forecast_meta, ets)
         fold = _fold_figure(folds or [])
         segment = _segment_figure(segments)
         importance = _importance_figure(feature_importance or {})
@@ -1440,6 +1601,11 @@ def _charts(
             {
                 "actual_vs_forecast": (
                     _figure_html(actual, "chart-actual-forecast") if actual else ""
+                ),
+                "weekly_comparison": (
+                    _figure_html(weekly, "chart-weekly-comparison")
+                    if weekly
+                    else ""
                 ),
                 "folds": _figure_html(fold, "chart-folds") if fold else "",
                 "segments": (
@@ -1465,6 +1631,7 @@ def _charts(
         payload[key]
         for key in (
             "actual_vs_forecast",
+            "weekly_comparison",
             "folds",
             "segments",
             "importance",
@@ -1667,6 +1834,7 @@ def generate_report(
         artifacts["forecast"],
         context["segments"],
         context["coverage"],
+        ets=artifacts["ets"],
     )
     markdown, html = _render(context)
     reports = output_dir or str(paths.get("reports", DEFAULT_REPORTS))
@@ -1683,7 +1851,12 @@ def generate_report(
         "manifest": artifacts["manifest_path"],
         "charts": {
             key: bool(context["charts"].get(key))
-            for key in ("actual_vs_forecast", "segments", "coverage")
+            for key in (
+                "actual_vs_forecast",
+                "weekly_comparison",
+                "segments",
+                "coverage",
+            )
         },
     }
 
@@ -1717,6 +1890,7 @@ def _forecast_rows(
     paths: dict[str, Any],
     selected: str | None,
     metric: str = "units",
+    ets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Суммирует прогноз по датам и клиентам для статического dashboard."""
     if not selected:
@@ -1725,6 +1899,7 @@ def _forecast_rows(
             "by_client": [],
             "reason": "Запуск не выбран",
             "comparison": {"available": False, "reason": "Запуск не выбран"},
+            **_empty_ets_context("Запуск не выбран"),
         }
     forecasts = str(paths.get("forecasts", "data/forecasts"))
     frame = _read_parquet(f"{forecasts}/{selected}/forecast_6w.parquet")
@@ -1734,13 +1909,19 @@ def _forecast_rows(
             "by_client": [],
             "reason": "Файл прогноза отсутствует",
             "comparison": {"available": False, "reason": "Файл прогноза отсутствует"},
+            **_empty_ets_context("Файл прогноза отсутствует"),
         }
     columns = METRIC_COLUMNS.get(metric, METRIC_COLUMNS["units"])
     date_column, target = "Дата", columns[1]
     lower, upper = columns[2], columns[3]
     required = [date_column, target, lower, upper]
     if any(name not in frame.columns for name in required):
-        return {"by_date": [], "by_client": [], "reason": "Нет колонок прогноза"}
+        return {
+            "by_date": [],
+            "by_client": [],
+            "reason": "Нет колонок прогноза",
+            **_empty_ets_context("Нет колонок прогноза"),
+        }
     work = frame.loc[:, required + (["Клиент"] if "Клиент" in frame else [])].copy()
     work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
     work = work.dropna(subset=[date_column])
@@ -1778,14 +1959,36 @@ def _forecast_rows(
     model_meta = _read_json(
         f"{paths.get('models', 'data/models')}/{selected}/metadata.json"
     ) or {}
+    expected_as_of = forecast_meta.get("as_of") or model_meta.get("as_of")
+    ets_totals, ets_reason = _ets_forecast_totals(ets, metric, expected_as_of)
+    weekly = _weekly_comparison_rows(work, target, ets_totals)
+    ets_weekly = [
+        {
+            "week": row["week"],
+            "week_start": row["week_start"].strftime("%Y-%m-%d"),
+            "week_end": row["week_end"].strftime("%Y-%m-%d"),
+            "lgbm": _fmt(row["lgbm_value"], 0),
+            "ets": _fmt(row["ets_value"], 0),
+            "lgbm_value": row["lgbm_value"],
+            "ets_value": row["ets_value"],
+        }
+        for row in weekly
+    ]
+    ets_total_value = (
+        sum(row["ets_value"] for row in weekly) if weekly else None
+    )
     comparison = _actual_forecast_comparison(
-        _actual_forecast_data(paths, model_meta, forecast_meta)
+        _actual_forecast_data(paths, model_meta, forecast_meta, ets=ets)
     )
     return {
         "by_date": dates,
         "by_client": clients,
         "reason": "",
         "comparison": comparison,
+        "ets_weekly": ets_weekly,
+        "ets_total": _fmt(ets_total_value, 0),
+        "ets_total_value": ets_total_value,
+        "ets_reason": ets_reason,
     }
 
 
@@ -1835,6 +2038,7 @@ def build_dashboard_context(
             "by_client": [],
             "reason": "Запуск не выбран",
             "comparison": {"available": False, "reason": "Запуск не выбран"},
+            **_empty_ets_context("Запуск не выбран"),
         },
         "run": {},
         "folds": [],
@@ -1906,7 +2110,9 @@ def build_dashboard_context(
                 "decisions": children["decisions"],
                 "metrics": children["metrics"],
                 "report_link": f"{selected}.html",
-                "forecast": _forecast_rows(paths, selected, metric),
+                "forecast": _forecast_rows(
+                    paths, selected, metric, ets=artifacts["ets"]
+                ),
             }
         )
         if include_charts:
@@ -1918,6 +2124,7 @@ def build_dashboard_context(
                 built["coverage"],
                 built["folds"],
                 built["feature_importance"],
+                artifacts["ets"],
             )
     context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
     return context
@@ -1949,6 +2156,7 @@ def generate_static_dashboard(
             key: bool(context["charts"].get(key))
             for key in (
                 "actual_vs_forecast",
+                "weekly_comparison",
                 "folds",
                 "segments",
                 "importance",

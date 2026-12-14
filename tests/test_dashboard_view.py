@@ -122,6 +122,20 @@ class DashboardViewTests(unittest.TestCase):
         self.assertIsNone(dashboard_view.number_value("н/д"))
         self.assertIsNone(dashboard_view.number_value(None))
 
+    def test_forecast_ets_chart_builds_weekly_rows(self) -> None:
+        """Диаграмма ETS строится по недельным итогам."""
+        chart = dashboard_view.forecast_ets_chart(
+            {
+                "ets_weekly": [
+                    {"week": 1, "week_end": "2024-01-08", "ets": "40"},
+                    {"week": 2, "week_end": "2024-01-15", "ets": "50"},
+                ]
+            }
+        )
+        self.assertEqual(chart["title"], "ETS, недельные итоги")
+        self.assertEqual(chart["rows"][1]["label"], "2024-01-15")
+        self.assertEqual(chart["rows"][1]["width"], 100.0)
+
     def test_filter_rows_matches_any_value(self) -> None:
         """Фильтр ищет подстроку в любом поле и пустой запрос не меняет строки."""
         rows = [

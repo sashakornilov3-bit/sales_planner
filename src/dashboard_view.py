@@ -451,6 +451,34 @@ def forecast_volume_chart(forecast: dict[str, Any], limit: int = 12) -> dict[str
     return {"title": "Прогноз по датам (сумма)", "rows": rows, "target": None, "overall": ""}
 
 
+def forecast_ets_chart(forecast: dict[str, Any], limit: int = 6) -> dict[str, Any]:
+    """Готовит диаграмму недельных итогов ETS."""
+    source = (forecast.get("ets_weekly") or [])[:limit]
+    values = [
+        number_value(row.get("ets"))
+        for row in source
+        if number_value(row.get("ets")) is not None
+    ]
+    maximum = max(values) if values else 0.0
+    rows = []
+    for row in source:
+        raw = number_value(row.get("ets"))
+        rows.append(
+            {
+                "label": str(row.get("week_end") or f"нед {row.get('week')}"),
+                "value": str(row.get("ets") or "—"),
+                "width": bar_width(raw, maximum) if raw is not None else 0.0,
+                "tone": "neutral",
+            }
+        )
+    return {
+        "title": "ETS, недельные итоги",
+        "rows": rows,
+        "target": None,
+        "overall": "",
+    }
+
+
 def forecast_clients_chart(forecast: dict[str, Any], limit: int = 10) -> dict[str, Any]:
     """Готовит диаграмму топ-клиентов по объёму прогноза."""
     source = (forecast.get("by_client") or [])[:limit]

@@ -215,6 +215,11 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <h2>3. Прогноз 6 недель с интервалами</h2>
 {% if charts.actual_vs_forecast %}
 <div class="chart-card">{{ charts.actual_vs_forecast | safe }}<p class="chart-note">Факт показан до даты среза, факт после среза — пунктиром; прогноз — с 80% интервалом. Вертикальная линия отмечает начало прогноза.</p></div>
+{% endif %}
+{% if charts.weekly_comparison %}
+<div class="chart-card">{{ charts.weekly_comparison | safe }}<p class="chart-note">Недельные суммы LightGBM и ETS за одни и те же дни; ETS — бенчмарк, а не управленческий план.</p></div>
+{% endif %}
+{% if charts.actual_vs_forecast %}
 {% if forecast.comparison and forecast.comparison.available %}
 <h3>Сравнение с фактом после среза</h3>
 <div class="grid">
@@ -242,6 +247,20 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 {% endfor %}
 </table>
 </div>
+{% if forecast.ets_weekly %}
+<h3>ETS, недельные итоги</h3>
+<div class="wrap">
+<table>
+<tr><th>Неделя</th><th>Начало</th><th>Конец</th><th>LightGBM, сумма</th><th>ETS, прогноз</th></tr>
+{% for row in forecast.ets_weekly %}
+<tr><td>{{ row.week }}</td><td>{{ row.week_start }}</td><td>{{ row.week_end }}</td><td>{{ row.lgbm }}</td><td>{{ row.ets }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<p class="muted">Сумма ETS за 6 недель: {{ forecast.ets_total }}.</p>
+{% elif forecast.ets_reason %}
+<p class="muted">ETS: {{ forecast.ets_reason }}.</p>
+{% endif %}
 <h3>Топ-10 клиентов по прогнозу</h3>
 <div class="wrap">
 <table>

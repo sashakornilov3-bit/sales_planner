@@ -553,6 +553,35 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
                 "chart": dashboard_view.forecast_clients_chart(forecast),
             },
         ]
+        ets_weekly = forecast.get("ets_weekly") or []
+        if ets_weekly:
+            forecast_sections.append(
+                {
+                    "title": "ETS, недельные итоги",
+                    "caption": (
+                        "ETS показан недельными суммами; LightGBM — сумма "
+                        "за те же дни."
+                    ),
+                    "rows": _table(
+                        ets_weekly,
+                        [
+                            ("week", "Неделя"),
+                            ("week_start", "Начало"),
+                            ("week_end", "Конец"),
+                            ("lgbm", "LightGBM, сумма"),
+                            ("ets", "ETS, прогноз"),
+                        ],
+                    ),
+                    "chart": dashboard_view.forecast_ets_chart(forecast),
+                }
+            )
+        elif forecast.get("ets_reason"):
+            forecast_sections.append(
+                {
+                    "title": "ETS, недельные итоги",
+                    "rows": [values_row("Сообщение", forecast.get("ets_reason"))],
+                }
+            )
 
     audit_sections: list[dict[str, Any]] = [
         {
