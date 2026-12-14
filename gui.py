@@ -776,6 +776,7 @@ class App(tk.Tk):
         self.dashboard_status_var = tk.StringVar(value="Дашборд не загружен")
         self.dashboard_window: tk.Toplevel | None = None
         self.dashboard_notebook: ttk.Notebook | None = None
+        self.dashboard_run_selector: ttk.Combobox | None = None
         self.dashboard_context: dict[str, Any] = {}
         self.dashboard_html = ""
         self._buttons: list[ttk.Button] = []
@@ -2058,6 +2059,18 @@ class App(tk.Tk):
             style="Toolbar.TButton",
             command=self._open_dashboard_html,
         ).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Label(toolbar, text="Запуск:", style="Muted.TLabel").pack(
+            side=tk.LEFT, padx=(12, 4)
+        )
+        self.dashboard_run_selector = ttk.Combobox(
+            toolbar,
+            textvariable=self.ml_run_id_var,
+            state="readonly",
+            width=32,
+            values=[],
+        )
+        self.dashboard_run_selector.pack(side=tk.LEFT)
+        self.dashboard_run_selector.bind("<<ComboboxSelected>>", self._on_dashboard_run_selected)
         ttk.Label(
             toolbar,
             textvariable=self.dashboard_status_var,
@@ -2080,6 +2093,7 @@ class App(tk.Tk):
             self.dashboard_window.destroy()
         self.dashboard_window = None
         self.dashboard_notebook = None
+        self.dashboard_run_selector = None
 
     def _refresh_dashboard(self) -> None:
         """Перечитывает данные дашборда и перерисовывает вкладки."""
@@ -2111,11 +2125,33 @@ class App(tk.Tk):
                 "Ошибка дашборда", f"Не удалось отобразить дашборд: {exc}"
             )
             return
+        self._sync_dashboard_run_selector(context)
         if self.dashboard_window is not None and self.dashboard_window.winfo_exists():
             self.dashboard_window.update_idletasks()
         if self.dashboard_notebook is not None and self.dashboard_notebook.tabs():
             self.dashboard_notebook.select(0)
         self.dashboard_status_var.set(dashboard_summary(context))
+
+    def _sync_dashboard_run_selector(self, context: dict[str, Any]) -> None:
+        """Обновляет список run_id в селекторе дашборда."""
+        selector = self.__dict__.get("dashboard_run_selector")
+        if selector is None:
+            return
+        values = [
+            str(run.get("run_id"))
+            for run in (context.get("runs") or [])
+            if run.get("run_id")
+        ]
+        selector["values"] = values
+        selected = str(context.get("selected") or "")
+        if selected and selected in values:
+            self.ml_run_id_var.set(selected)
+        elif values:
+            self.ml_run_id_var.set(values[0])
+
+    def _on_dashboard_run_selected(self, _event: object = None) -> None:
+        """Переключает дашборд на выбранный run_id."""
+        self._refresh_dashboard()
 
     def _render_dashboard(self, context: dict[str, Any]) -> None:
         """Заменяет содержимое вкладок данными выбранного запуска."""

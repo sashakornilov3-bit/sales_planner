@@ -140,7 +140,10 @@ python planner.py ml-evaluate --run-id <hash> --segments client,category,region 
 а не traceback.
 `dashboard` без `--run-id` выбирает зарегистрированную latest-модель с
 прогнозом, затем свежий запуск реестра; реестр только читается, `--open`
-открывает готовый HTML в браузере.
+открывает готовый HTML в браузере. В Streamlit и Tkinter-дашборде запуск
+переключается списком `Запуск`: Streamlit показывает подпись
+`run_id · дата · приёмка`, Tkinter — `run_id` из реестра; выбор перечитывает
+контекст, реестр не меняется.
 
 Каждая версия плана содержит `version_id`, `created_at` (ISO 8601),
 `horizon`, `level`, `status` (`draft`/`approved`) и хранится в

@@ -50,8 +50,8 @@
 | Prefect flow | `python -m src.flow` | локальный `ml_demo`: полный ML-цикл, реестр, отчёт и dashboard |
 | Экспорт | `export` | XLSX выбранной версии плана |
 | GUI | `gui` | окно с теми же операциями |
-| Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок, поиск/сортировка и Canvas-графики |
-| Streamlit | `streamlit run src/dashboard.py` | локальная интерактивная панель |
+| Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок, переключение `run_id` списком `Запуск`, поиск/сортировка и Canvas-графики |
+| Streamlit | `streamlit run src/dashboard.py` | локальная интерактивная панель с выбором `run_id` в сайдбаре |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | `data/reports/dashboard.html` с inline Plotly, без сети |
 
 Реализованы только горизонты `3w` и `6w`. Горизонты `15w`, `18m`, `5y`
@@ -119,7 +119,8 @@ sequenceDiagram
 - `src/report.py` собирает единый контекст для Markdown/HTML/Streamlit/Tkinter,
   чтобы все представления показывали одинаковые цифры.
 - `src/dashboard_view.py` хранит чистые хелперы представления: статусы, фильтры,
-  сортировку, полосы покрытия/важности и реестровые метрики.
+  сортировку, подписи запусков (`run_option_label`), полосы покрытия/важности и
+  реестровые метрики.
 - Runtime не обращается к сети, Prefect Cloud и телеметрии.
 
 ## Быстрый старт из исходников
@@ -326,8 +327,8 @@ python3 planner.py gui
 
 | Режим | Запуск | Что показывает | Запись |
 |---|---|---|---|
-| Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
-| Streamlit | `streamlit run src/dashboard.py` | интерактивные страницы и фильтры | нет |
+| Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок, переключение `run_id`, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
+| Streamlit | `streamlit run src/dashboard.py` | интерактивные страницы, фильтры и выбор `run_id` | нет |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | self-contained снимок с inline Plotly, без сети | `data/reports/dashboard.html` |
 | CLI-дашборд | `python3 planner.py dashboard [--open]` | авто-выбор зарегистрированного `run_id` | `data/reports/dashboard.html` |
 | Markdown/HTML отчёт запуска | `python3 -m src.report --run-id <run_id>` | паспорт запуска, метрики, прогноз, аудит | `data/reports/<run_id>.md/.html` |

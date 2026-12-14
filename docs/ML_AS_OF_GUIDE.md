@@ -525,6 +525,7 @@ estimated_panel_rows = число_сущностей × дней_в_полном
 5. Проверить прогноз: даты `2024-01-03 .. 2024-02-13`.
 6. Проверить `data/forecasts/latest.json` и `data/models/latest.json`.
 7. Проверить дашборд: `data/dashboard.json` и `data/reports/dashboard.html`.
+   В Tkinter- и Streamlit-дашборде нужный запуск выбирается списком `Запуск`.
 8. При необходимости выполнить `ml-ets`, `ml-audit`, `ml-evaluate`,
    `ml-predict`, `ml-export` вручную.
 9. После изменений кода или конфигов запустить:

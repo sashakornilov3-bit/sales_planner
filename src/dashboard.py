@@ -613,7 +613,22 @@ def main() -> None:
             st.stop()
     st.sidebar.title("ML dashboard")
     if available:
-        selected = st.sidebar.selectbox("Запуск", available)
+        labels = {}
+        for row in runs:
+            run_id = str(row.get("run_id") or "")
+            if not run_id:
+                continue
+            labels[dashboard_view.run_option_label(row)] = run_id
+        options = list(labels.keys())
+        default_id = str(available[0])
+        default_index = 0
+        for index, option in enumerate(options):
+            if labels[option] == default_id:
+                default_index = index
+                break
+        choice = st.sidebar.selectbox("Запуск (run_id)", options, index=default_index)
+        selected = labels.get(choice, default_id)
+        st.sidebar.caption(f"run_id: {selected}")
     else:
         selected = fallback
         st.sidebar.warning(f"registry.sqlite пуст; выбран latest_model {selected}")
