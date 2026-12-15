@@ -1,9 +1,8 @@
 data:
-  input: data/cleaned_fact.parquet
-  as_of: null
+  input: Данные для теста_4.xlsx
+  as_of: '2023-11-21'
   metric: units
-  frequency: W
-  max_rows_in_memory: 2000000
+  max_rows_in_memory: 4000000
 target:
   column: Отгружено шт
   source_column: Отгружено, шт
@@ -40,7 +39,7 @@ metric_columns:
   amount: Сумма без НДС
 horizon:
   weeks: 6
-  step: week
+  step: day
 validation:
   scheme: rolling_origin
   min_train_weeks: 52
@@ -55,16 +54,15 @@ validation:
 model:
   candidate: lightgbm
   params:
-    objective: regression_l1
-    n_estimators: 600
-    learning_rate: 0.02
-    max_depth: -1
+    n_estimators: 250
+    learning_rate: 0.05
+    max_depth: 6
     num_leaves: 31
-    min_child_samples: 10
+    min_child_samples: 20
     subsample: 0.8
     colsample_bytree: 0.8
   tuning:
-    enabled: false
+    enabled: true
     max_candidates: 4
     inner_splits: 2
     grid:
@@ -101,28 +99,17 @@ model:
     stratify_by: Категория
 features:
   lags:
-  - 1
-  - 2
-  - 3
-  - 4
-  - 6
-  - 8
-  - 12
+  - 7
+  - 14
+  - 21
+  - 28
+  - 35
+  - 42
   rolling_windows:
-  - 4
-  - 8
-  - 12
-  - 26
-  entity_ids:
-  - Клиент
-  - Номенклатура
-  spike:
-    enabled: false
-    windows:
-    - 4
-    - 8
-    - 12
-    - 26
+  - 7
+  - 14
+  - 28
+  - 56
   calendar: true
   holidays_country: RU
   hierarchy_levels:
@@ -132,12 +119,9 @@ features:
   promo:
     enabled: true
     known_at_planning: true
-    future_source: none
     future_fill: 0
-    future_type: ''
-    future_article: ''
   post_hoc:
-    enabled: false
+    enabled: true
     require_audit: true
     shelf_life: Остаточный срок годности %
     return_amount: Доля согласованного возврата, руб. с НДС
@@ -171,23 +155,7 @@ forecast:
   - 0.1
   - 0.9
   history_window_days: 120
-  promo_scenario: none
-  sum_control:
-    enabled: true
-    mode: reconcile
-    method: ets
-    history_weeks: 104
-    fallback_window_weeks: 26
-    min_history_weeks: 52
-    max_ratio: 2.5
   status: draft
-  hierarchical:
-    enabled: true
-    frequency: W
-    week_anchor: W-TUE
-    smooth_nonpromo_demand: false
-    address_share_window_days: 84
-    min_address_share: 0.0
 paths:
   data: data
   input: data/cleaned_fact.parquet
