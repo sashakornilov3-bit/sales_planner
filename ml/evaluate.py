@@ -3,6 +3,7 @@ from __future__ import annotations
 """Метрики, сегментные срезы и bootstrap-интервалы ML-модели."""
 
 import math
+from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
@@ -50,6 +51,31 @@ def rmse(actual: np.ndarray, predicted: np.ndarray) -> float:
     """Корень среднеквадратичной ошибки."""
     y_true, y_pred = _clean(actual, predicted)
     return float(np.sqrt(np.mean((y_true - y_pred) ** 2))) if len(y_true) else math.nan
+
+
+def bias(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """Систематическое смещение: Σ(pred-actual)/Σactual."""
+    y_true, y_pred = _clean(actual, predicted)
+    denominator = y_true.sum()
+    if denominator == 0:
+        return math.nan
+    return float((y_pred.sum() - y_true.sum()) / denominator)
+
+
+def over_forecast_share(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """Доля строк с перепрогнозом (pred > actual)."""
+    y_true, y_pred = _clean(actual, predicted)
+    if not len(y_true):
+        return math.nan
+    return float((y_pred > y_true).mean())
+
+
+def under_forecast_share(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """Доля строк с недопрогнозом (pred < actual)."""
+    y_true, y_pred = _clean(actual, predicted)
+    if not len(y_true):
+        return math.nan
+    return float((y_pred < y_true).mean())
 
 
 def mase(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray) -> float:
@@ -201,6 +227,159 @@ def _add_zero_share(predictions: pd.DataFrame, features: pd.DataFrame, keys: lis
     return result
 
 
+def _stage_prediction_columns(predictions: pd.DataFrame, metadata: dict[str, Any]) -> list[tuple[str, str]]:
+    """Возвращает доступные стадии прогноза для диагностики bias."""
+    nonpromo = str(metadata.get("promo_scenario", "historical")).strip().lower() == "none"
+    pred_col = "y_pred_nonpromo" if nonpromo and "y_pred_nonpromo" in predictions else "y_pred"
+    raw_col = "y_pred_nonpromo_raw" if nonpromo and "y_pred_nonpromo_raw" in predictions else "y_pred_raw"
+    stages: list[tuple[str, str]] = []
+    if raw_col in predictions:
+        stages.append(("raw_model", raw_col))
+    if pred_col in predictions:
+        stages.append(("after_reconcile", pred_col))
+    if not stages and pred_col in predictions:
+        stages.append(("after_reconcile", pred_col))
+    # dedupe while preserving order
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for name, col in stages:
+        key = f"{name}:{col}"
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((name, col))
+    return out
+
+
+def _aggregate_level(frame: pd.DataFrame, level: str, actual_col: str, pred_col: str, keys: list[str]) -> pd.DataFrame:
+    """Агрегирует фактические/прогнозные значения до уровня диагностики."""
+    work = frame.copy()
+    work[actual_col] = pd.to_numeric(work[actual_col], errors="coerce")
+    work[pred_col] = pd.to_numeric(work[pred_col], errors="coerce")
+    if level == "entity_week":
+        group = [*keys, "Дата", "fold"] if "fold" in work else [*keys, "Дата"]
+    elif level == "client_week":
+        group = ["Клиент", "Дата", "fold"] if "fold" in work else ["Клиент", "Дата"]
+    elif level == "portfolio_week":
+        group = ["Дата", "fold"] if "fold" in work else ["Дата"]
+    elif level == "portfolio_month":
+        work["_month"] = pd.to_datetime(work["Дата"], errors="coerce").dt.to_period("M").astype(str)
+        group = ["_month", "fold"] if "fold" in work else ["_month"]
+    else:
+        raise ValueError(f"Неизвестный уровень диагностики: {level}")
+    grouped = work.groupby(group, dropna=False, sort=False)[[actual_col, pred_col]].sum().reset_index()
+    return grouped
+
+
+def _forecast_stage_diagnostics(run_id: str, paths: dict[str, Any]) -> dict[str, Any] | None:
+    """Читает production-стадии raw/reconcile/ensemble из метаданных прогноза."""
+    candidates = sorted(Path(str(paths.get("forecasts", "data/forecasts"))).glob(f"{run_id}/forecast_*w_metadata.json"))
+    if not candidates:
+        return None
+    meta = read_json(str(candidates[-1]))
+    control = meta.get("sum_control", {}) if isinstance(meta.get("sum_control"), dict) else {}
+    ensemble = meta.get("ensemble", {}) if isinstance(meta.get("ensemble"), dict) else {}
+    raw = float(control.get("total_before", math.nan))
+    after_reconcile = float(control.get("total_after", math.nan))
+    weekly = ensemble.get("weekly", []) if isinstance(ensemble.get("weekly"), list) else []
+    ets = float(np.nansum([_as_float(item.get("ets")) for item in weekly if isinstance(item, dict)])) if weekly else math.nan
+    ens = float(np.nansum([_as_float(item.get("ensemble")) for item in weekly if isinstance(item, dict)])) if weekly else math.nan
+    lgbm_weekly = float(np.nansum([_as_float(item.get("lgbm")) for item in weekly if isinstance(item, dict)])) if weekly else math.nan
+    weight = _as_float(ensemble.get("weight"))
+    lgbm_reconciled = math.nan
+    if weekly and math.isfinite(weight) and abs(1.0 - weight) > 1e-9 and math.isfinite(ens) and math.isfinite(ets):
+        lgbm_reconciled = (ens - weight * ets) / (1.0 - weight)
+    return {
+        "file": str(candidates[-1]),
+        "portfolio_totals": {
+            "raw_model": raw,
+            "after_reconcile": after_reconcile,
+            "after_ensemble": ens,
+            "lgbm_weekly_before_ensemble": lgbm_weekly,
+            "ets_weekly": ets,
+            "implied_lgbm_after_reconcile_before_ensemble": lgbm_reconciled,
+        },
+        "ensemble_weight": weight,
+        "note": "Production forecast totals; fold-level after_ensemble недоступен без пофолдовного ETS.",
+    }
+
+
+def _as_float(value: Any) -> float:
+    """Преобразует значение в float или nan."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return math.nan
+    return number if math.isfinite(number) else math.nan
+
+
+def _bias_diagnostics(predictions: pd.DataFrame, metadata: dict[str, Any], keys: list[str]) -> dict[str, Any]:
+    """Считает bias/WAPE/доли пере-недопрогноза по стадиям и уровням."""
+    nonpromo = str(metadata.get("promo_scenario", "historical")).strip().lower() == "none"
+    actual_col = "y_true_nonpromo" if nonpromo and "y_true_nonpromo" in predictions else "y_true"
+    if actual_col not in predictions:
+        return {"stages": [], "rows": [], "warnings": ["Нет факта для диагностики bias"]}
+    stages = _stage_prediction_columns(predictions, metadata)
+    if not stages:
+        return {"stages": [], "rows": [], "warnings": ["Нет прогнозных колонок для диагностики bias"]}
+    levels = ["entity_week", "client_week", "portfolio_week", "portfolio_month"]
+    rows: list[dict[str, Any]] = []
+    for stage, pred_col in stages:
+        if pred_col not in predictions:
+            continue
+        for level in levels:
+            grouped = _aggregate_level(predictions, level, actual_col, pred_col, keys)
+            if grouped.empty:
+                continue
+            by_fold: list[dict[str, Any]] = []
+            if "fold" in grouped:
+                for fold, part in grouped.groupby("fold", sort=True):
+                    actual = part[actual_col].to_numpy(dtype=float)
+                    pred = part[pred_col].to_numpy(dtype=float)
+                    by_fold.append(
+                        {
+                            "fold": int(fold),
+                            "bias": bias(actual, pred),
+                            "wape": wape(actual, pred),
+                            "over_share": over_forecast_share(actual, pred),
+                            "under_share": under_forecast_share(actual, pred),
+                            "actual_sum": float(np.nansum(actual)),
+                            "pred_sum": float(np.nansum(pred)),
+                        }
+                    )
+            actual_all = grouped[actual_col].to_numpy(dtype=float)
+            pred_all = grouped[pred_col].to_numpy(dtype=float)
+            rows.append(
+                {
+                    "stage": stage,
+                    "level": level,
+                    "bias_mean": float(np.nanmean([item["bias"] for item in by_fold])) if by_fold else bias(actual_all, pred_all),
+                    "wape_mean": float(np.nanmean([item["wape"] for item in by_fold])) if by_fold else wape(actual_all, pred_all),
+                    "over_share_mean": float(np.nanmean([item["over_share"] for item in by_fold])) if by_fold else over_forecast_share(actual_all, pred_all),
+                    "under_share_mean": float(np.nanmean([item["under_share"] for item in by_fold])) if by_fold else under_forecast_share(actual_all, pred_all),
+                    "actual_sum": float(np.nansum(actual_all)),
+                    "pred_sum": float(np.nansum(pred_all)),
+                    "folds": by_fold,
+                }
+            )
+    warnings: list[str] = []
+    if len(stages) == 1 and stages[0][0] == "after_reconcile":
+        warnings.append(
+            "Стадия raw_model недоступна в сохранённых fold_predictions; " 
+            "для полного сравнения до/после reconcile нужен новый ml-train"
+        )
+    if bool(metadata.get("hierarchical")):
+        warnings.append(
+            "Для иерархического запуска reconcile в train пропускается; " 
+            "raw_model и after_reconcile совпадают на fold-уровне"
+        )
+    warnings.append(
+        "Стадия after_ensemble на fold-уровне недоступна: ETS не сохраняет пофолдовую матрицу прогнозов; " 
+        "смотрите production forecast metadata для raw/reconcile/ensemble"
+    )
+    return {"stages": [name for name, _ in stages], "rows": rows, "warnings": warnings}
+
+
 def _metric_set(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray) -> dict[str, float]:
     """Считает набор метрик."""
     return {
@@ -208,6 +387,9 @@ def _metric_set(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray)
         "mase": mase(actual, predicted, baseline),
         "mae": mae(actual, predicted),
         "rmse": rmse(actual, predicted),
+        "bias": bias(actual, predicted),
+        "over_share": over_forecast_share(actual, predicted),
+        "under_share": under_forecast_share(actual, predicted),
     }
 
 
@@ -375,6 +557,10 @@ def evaluate_run(
             f"ML-оценка: fold {fold_index}/{fold_count} завершён",
         )
     report["rows"] = rows
+    report["bias_diagnostics"] = _bias_diagnostics(predictions, metadata, keys)
+    forecast_stage = _forecast_stage_diagnostics(selected, paths)
+    if forecast_stage:
+        report["bias_diagnostics"]["forecast_stages"] = forecast_stage
     report_progress(progress, 90, "ML-оценка: запись отчёта")
     handle = _load_experiments(paths["experiments"])
     record = handle.setdefault("runs", {}).setdefault(selected, {})

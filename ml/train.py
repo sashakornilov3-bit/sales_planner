@@ -37,6 +37,7 @@ from ml.features import (
     promo_scenario,
     resolve_metric_column,
 )
+from ml.objectives import resolve_objective
 from ml.splits import inner_tuning_folds, rolling_origin_folds, select_fold
 from storage import (
     load_config,
@@ -101,7 +102,7 @@ def _candidate_params(config: dict[str, Any], seed: int) -> list[dict[str, Any]]
     return candidates[:max_candidates]
 
 
-def _native_params(params: dict[str, Any], seed: int) -> tuple[dict[str, Any], int]:
+def _native_params(config: dict[str, Any], params: dict[str, Any], seed: int) -> tuple[dict[str, Any], int]:
     """Переводит sklearn-подобные имена в нативные параметры LightGBM."""
     source = dict(params)
     rounds = int(source.pop("n_estimators", 100))
@@ -112,16 +113,19 @@ def _native_params(params: dict[str, Any], seed: int) -> tuple[dict[str, Any], i
         "verbose": "verbosity",
         "random_state": "seed",
     }
+    objective_patch, _ = resolve_objective(config)
     result = {
-        "objective": "regression",
-        "metric": "l1",
         "verbosity": -1,
         "seed": seed,
         "bagging_seed": seed,
         "feature_fraction_seed": seed,
     }
+    result.update(objective_patch)
     for key, value in source.items():
-        result[mapping.get(key, key)] = value
+        mapped = mapping.get(key, key)
+        if mapped in {"objective", "metric", "alpha", "tweedie_variance_power"}:
+            continue
+        result[mapped] = value
     if "bagging_fraction" in result and "bagging_freq" not in result:
         result["bagging_freq"] = 1
     return result, rounds
@@ -134,12 +138,13 @@ def _fit_model(
     params: dict[str, Any],
     seed: int,
     target_name: str = TARGET,
+    config: dict[str, Any] | None = None,
 ) -> Any:
     """Обучает нативный LightGBM Booster на готовой матрице признаков."""
     import lightgbm as lgb
 
     matrix = make_feature_matrix(train, columns, categorical)
-    native, rounds = _native_params(params, seed)
+    native, rounds = _native_params(config or {}, params, seed)
     dataset = lgb.Dataset(
         matrix,
         label=pd.to_numeric(train[target_name], errors="coerce").fillna(0).to_numpy(),
@@ -182,7 +187,15 @@ def _tune(
         for fold_index, fold in enumerate(inner, 1):
             inner_train, inner_test = select_fold(train, fold)
             if not inner_train.empty and not inner_test.empty:
-                model = _fit_model(inner_train, columns, categorical, candidate, seed, target_name=target_name)
+                model = _fit_model(
+                    inner_train,
+                    columns,
+                    categorical,
+                    candidate,
+                    seed,
+                    target_name=target_name,
+                    config=config,
+                )
                 predicted = _predict_model(model, inner_test, columns, categorical)
                 actual = (
                     pd.to_numeric(inner_test[target_name], errors="coerce")
@@ -490,20 +503,22 @@ def train_run(
         best_params = params
         tuning_details.append({"fold": fold["fold"], "candidates": details})
         if mode == "separate_models":
-            model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo")
+            model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
             pred_nonpromo = _predict_model(model_nonpromo, test_part, columns, categorical)
             if scenario == "none":
                 pred_promo = None
                 predicted = np.clip(pred_nonpromo, 0.0, None)
             else:
-                model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo")
+                model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo", config=config)
                 pred_promo = _predict_model(model_promo, test_part, columns, categorical)
                 predicted = np.clip(pred_nonpromo + pred_promo, 0.0, None)
         else:
-            model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET)
+            model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET, config=config)
             predicted = _predict_model(model, test_part, columns, categorical)
             pred_nonpromo = None
             pred_promo = None
+        raw_predicted = np.asarray(predicted, dtype=float)
+        reconciled = False
         if scenario == "none":
             predicted, reconciled = _reconcile_predictions(
                 predicted, train_part, test_part, config
@@ -531,9 +546,11 @@ def train_run(
         for name in dimensions:
             if name in test_part:
                 output[name] = test_part[name].to_numpy()
+        output["y_pred_raw"] = raw_predicted
         output["y_pred"] = predicted
         if pred_nonpromo is not None:
             output["y_pred_nonpromo"] = pred_nonpromo
+            output["y_pred_nonpromo_raw"] = raw_predicted
             output["y_lower_nonpromo"] = np.clip(pred_nonpromo + residual_low, 0, None)
             output["y_upper_nonpromo"] = np.clip(pred_nonpromo + residual_high, 0, None)
         if pred_promo is not None:
@@ -542,6 +559,7 @@ def train_run(
         output["y_lower"] = np.clip(predicted + residual_low, 0, None)
         output["y_upper"] = np.clip(predicted + residual_high, 0, None)
         output["fold"] = int(fold["fold"])
+        output["_reconciled"] = bool(reconciled)
         fold_predictions.append(output)
         score = wape(actual, predicted)
         fold_metrics.append(
@@ -571,12 +589,12 @@ def train_run(
     report_progress(progress, 76, "ML-обучение: финальная модель")
     promo_model_path = None
     if mode == "separate_models":
-        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_nonpromo")
+        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_nonpromo", config=config)
         final_promo_model = None
         if scenario != "none":
-            final_promo_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_promo")
+            final_promo_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_promo", config=config)
     else:
-        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name=TARGET)
+        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name=TARGET, config=config)
         final_promo_model = None
     report_progress(progress, 86, "ML-обучение: сохранение артефактов")
     level_values = category_levels(training, categorical)
