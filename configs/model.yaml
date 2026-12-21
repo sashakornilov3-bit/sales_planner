@@ -13,13 +13,15 @@ target:
   exclude_promo: true  # baseline only; the ML model keeps promo rows
   censoring_days: 7
   note_column: "Примечание"
+  # Политика возвратов: exclude_gross | net | separate
+  return_policy: "exclude_gross"
   exclusions:
     service_markers: ["итого", "итог", "сумма", "всего", "всего по компании", "подытог", "общий итог", "—", "-", ""]
     row_pattern: "test|тест|пример|шаблон"
   assumptions:
     - "Целевая переменная = валовая отгрузка"
     - "Возвраты и недогрузы не вычитаются"
-    - "Промо-строки входят в ML как бинарный признак"
+    - "Промо-строки входят в ML с категориальными признаками акции"
     - "Последние 7 дней перед срезом исключаются из обучения"
 
 metric_columns:
@@ -50,6 +52,11 @@ model:
     min_child_samples: 20
     subsample: 0.8
     colsample_bytree: 0.8
+  sample_weight:
+    enabled: false
+    mode: time_decay
+    half_life_weeks: 52
+    min_weight: 0.1
   tuning:
     enabled: true
     max_candidates: 4
@@ -85,6 +92,7 @@ features:
   promo:
     enabled: true
     known_at_planning: true
+    action_hash_buckets: 1024
     future_source: none  # none | historical; plan требует отдельного календаря
     future_fill: 0
     future_type: ""
@@ -145,6 +153,8 @@ paths:
   input: data/cleaned_fact.parquet
   cleaned_fact: data/cleaned_fact.parquet
   excluded_rows: data/excluded_rows.parquet
+  lost_sales: data/lost_sales.parquet
+  censored_report: data/censored_report.json
   ingest_log: data/ingest_log.json
   features: data/features
   features_schema: data/features/features_schema.json

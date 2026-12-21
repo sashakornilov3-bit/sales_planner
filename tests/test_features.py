@@ -2,10 +2,12 @@ from __future__ import annotations
 
 """Тесты point-in-time признаков и rolling-origin."""
 
+import copy
 import sys
 import unittest
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 
@@ -15,12 +17,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ml.features import (
     DATE,
     ENTITY_KEYS,
+    PROMO_CATEGORICAL_COLUMNS,
+    PROMO_TIMING_COLUMNS,
     TARGET,
     add_nonpromo_demand,
     build_features,
     categorical_columns,
     extend_future_panel,
     feature_columns,
+    promo_artifact_columns,
     limit_entities,
     prepare_panel,
     prepare_training_data,
@@ -169,6 +174,45 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(one.iloc[10]["key_nz_count_4"], (past > 0).sum())
         self.assertIn("key_max_4", {item["feature"] for item in registry})
 
+    def test_intermittency_features_use_only_past_rows(self) -> None:
+        """Croston и доля ненулевых недель не видят текущий факт."""
+        config = self.config
+        features = {
+            **config["features"],
+            "intermittency": {"enabled": True, "windows": [4], "alpha": 0.2},
+        }
+        tuned = {**config, "features": features}
+        as_of = self.frame[DATE].max()
+        panel = prepare_panel(self.frame, self.horizons, tuned, "units", as_of)
+        featured, registry = build_features(panel, self.horizons, tuned, "units")
+        one = featured[
+            (featured["Клиент"] == "C0")
+            & (featured["Номенклатура"] == "SKU0")
+        ].sort_values(DATE)
+        past = one.iloc[6:10][TARGET]
+        self.assertEqual(one.iloc[10]["intermittent_nz_share_4"], (past > 0).sum() / 4)
+        leaked = panel.copy()
+        mask = (
+            (leaked["Клиент"] == "C0")
+            & (leaked["Номенклатура"] == "SKU0")
+            & (leaked[DATE] == one.iloc[10][DATE])
+        )
+        leaked.loc[mask, TARGET] = 999999.0
+        changed, _ = build_features(leaked, self.horizons, tuned, "units")
+        changed_one = changed[
+            (changed["Клиент"] == "C0")
+            & (changed["Номенклатура"] == "SKU0")
+        ].sort_values(DATE)
+        self.assertEqual(
+            one.iloc[10]["intermittent_croston"],
+            changed_one.iloc[10]["intermittent_croston"],
+        )
+        self.assertNotEqual(
+            one.iloc[11]["intermittent_croston"],
+            changed_one.iloc[11]["intermittent_croston"],
+        )
+        self.assertIn("intermittent_croston", {item["feature"] for item in registry})
+
     def test_entity_ids_are_registered_as_categorical(self) -> None:
         """Настроенные ID клиента и SKU попадают в категориальные признаки."""
         config = {
@@ -229,6 +273,164 @@ class FeatureTests(unittest.TestCase):
         }
         self.assertEqual(posthoc["posthoc_return_amount"]["risk"], "high")
         self.assertEqual(posthoc["posthoc_shortfall"]["risk"], "high")
+
+    def test_promo_features_are_categorical_and_timed(self) -> None:
+        """Промо кодируется категориями, хешем акции и длительностью окна."""
+        frame = make_sales_frame(
+            days=90, clients=1, skus=1, nonpromo_marker=""
+        )
+        promo = frame["Вид операции (промо)"].astype(str).str.strip().ne("")
+        frame.loc[promo, "Тип промо"] = "Каталог"
+        frame.loc[~promo, "Тип промо"] = "none"
+        frame.loc[promo, "Подстатья промо"] = "Скидка"
+        frame.loc[~promo, "Подстатья промо"] = "none"
+        frame.loc[promo, "Статья промо"] = np.where(
+            frame.loc[promo, DATE].dt.day.mod(2).eq(0), "акция-A", "акция-B"
+        )
+        frame.loc[~promo, "Статья промо"] = "none"
+
+        panel = prepare_panel(
+            frame, self.horizons, self.config, "units", frame[DATE].max()
+        )
+        featured, registry = build_features(
+            panel, self.horizons, self.config, "units"
+        )
+        columns = feature_columns(featured, registry)
+        categorical = categorical_columns(registry)
+        for name in PROMO_CATEGORICAL_COLUMNS:
+            self.assertIn(name, columns)
+            self.assertIn(name, categorical)
+        for name in PROMO_TIMING_COLUMNS:
+            self.assertIn(name, columns)
+        self.assertNotIn("is_promo", columns)
+        self.assertIn("is_promo", promo_artifact_columns(featured))
+        active = featured.loc[featured["is_promo"].eq(1)]
+        self.assertFalse(active.empty)
+        self.assertTrue((active["promo_action_hash"] != "none").all())
+        self.assertTrue((active["promo_duration_days"] > 0).all())
+        self.assertEqual(int(active["promo_is_active"].sum()), len(active))
+        self.assertTrue((active["promo_article"] == active["promo_action_hash"]).all())
+        self.assertNotIn(
+            "Сумма с НДС",
+            {str(item.get("source", "")) for item in registry},
+        )
+
+    def test_unknown_promo_plan_is_filled_with_zero(self) -> None:
+        """Без плана на дату планирования промо обнуляется и получит метку."""
+        frame = make_sales_frame(
+            days=90, clients=1, skus=1, nonpromo_marker=""
+        )
+        config = copy.deepcopy(self.config)
+        config["features"]["promo"]["known_at_planning"] = False
+        as_of = frame[DATE].max()
+        panel = prepare_panel(frame, self.horizons, config, "units", as_of)
+        censored = panel["censored"].astype(bool)
+        self.assertTrue(censored.any())
+        self.assertTrue((panel.loc[censored, "promo_plan_known"] == 0).all())
+        self.assertTrue(
+            (panel.loc[censored, "promo_plan_label"] == "прогноз без промо-плана").all()
+        )
+        self.assertTrue((panel.loc[censored, "is_promo"] == 0).all())
+
+        future = extend_future_panel(panel, as_of, 3, self.horizons, config)
+        future_rows = future[future[DATE] > as_of]
+        self.assertFalse(future_rows.empty)
+        self.assertTrue((future_rows["promo_plan_known"] == 0).all())
+        self.assertTrue((future_rows["is_promo"] == 0).all())
+        self.assertTrue(
+            (future_rows["promo_plan_label"] == "прогноз без промо-плана").all()
+        )
+        for name in PROMO_CATEGORICAL_COLUMNS:
+            if name == "promo_plan_label":
+                continue
+            self.assertTrue((future_rows[name] == "none").all())
+
+    def test_unknown_promo_plan_rejects_nonzero_future_fill(self) -> None:
+        """Неизвестный план не маскируется ненулевым future_fill."""
+        config = copy.deepcopy(self.config)
+        config["features"]["promo"].update(
+            {"known_at_planning": False, "future_fill": 1}
+        )
+        with self.assertRaises(ValueError):
+            prepare_panel(
+                self.frame,
+                self.horizons,
+                config,
+                "units",
+                self.frame[DATE].max(),
+            )
+
+
+    def test_context_categories_and_delivery_point_are_categorical(self) -> None:
+        """Формат/канал/гео/адрес попадают в категориальные признаки."""
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            self.config,
+            "units",
+            self.frame[DATE].max(),
+        )
+        featured, registry = build_features(panel, self.horizons, self.config, "units")
+        columns = feature_columns(featured, registry)
+        categorical = set(categorical_columns(registry))
+        for name in (
+            "delivery_point",
+            "store_format",
+            "store_format_group",
+            "channel",
+            "region",
+            "city",
+        ):
+            self.assertIn(name, columns)
+            self.assertIn(name, categorical)
+        self.assertEqual(featured["delivery_point"].dtype.kind, "O")
+        self.assertTrue((featured["delivery_point"] == featured["Адрес доставки"]).all())
+        self.assertTrue((featured["store_format_group"] == "Розница").all())
+        numeric_suffix_features = [
+            name
+            for name in columns
+            if any(hint in name.lower() for hint in ("suffix", "addr_num", "address_num"))
+        ]
+        self.assertEqual(numeric_suffix_features, [])
+
+    def test_legal_entity_duplicate_of_client_is_excluded(self) -> None:
+        """Юрлицо с взаимно-однозначным клиентом не попадает в модель."""
+        panel = prepare_panel(
+            self.frame,
+            self.horizons,
+            self.config,
+            "units",
+            self.frame[DATE].max(),
+        )
+        featured, registry = build_features(panel, self.horizons, self.config, "units")
+        entries = {item["feature"]: item for item in registry}
+        self.assertEqual(entries["legal_entity"]["scope"], "excluded_duplicate")
+        self.assertEqual(entries["legal_entity"]["available_at"], "excluded")
+        self.assertNotIn("legal_entity", feature_columns(featured, registry))
+        self.assertNotIn("legal_entity", categorical_columns(registry))
+
+    def test_legal_entity_kept_when_mapping_is_not_one_to_one(self) -> None:
+        """Юрлицо остаётся признаком, если одному клиенту соответствует несколько юрлиц."""
+        frame = self.frame.copy()
+        frame.loc[frame.index % 2 == 0, "Юр.лицо"] = frame["Клиент"] + "-A"
+        frame.loc[frame.index % 2 == 1, "Юр.лицо"] = frame["Клиент"] + "-B"
+        panel = prepare_panel(frame, self.horizons, self.config, "units", frame[DATE].max())
+        featured, registry = build_features(panel, self.horizons, self.config, "units")
+        self.assertIn("legal_entity", feature_columns(featured, registry))
+        self.assertIn("legal_entity", categorical_columns(registry))
+
+    def test_grain_is_checked_explicitly(self) -> None:
+        """Конфиг с другим grain отвергается до построения признаков."""
+        config = copy.deepcopy(self.config)
+        config["target"]["grain"] = ["Клиент", "Номенклатура", "Дата"]
+        with self.assertRaises(ValueError):
+            prepare_panel(
+                self.frame,
+                self.horizons,
+                config,
+                "units",
+                self.frame[DATE].max(),
+            )
 
 
 class SplitTests(unittest.TestCase):

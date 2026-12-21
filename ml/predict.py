@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -34,8 +35,10 @@ from ml.features import (
     panel_step_days,
     parse_as_of,
     prepare_panel,
+    primary_target_name,
     promo_scenario,
     read_ml_fact,
+    return_policy as config_return_policy,
 )
 from storage import (
     load_config,
@@ -146,12 +149,15 @@ def _predict_component(
     columns: list[str],
     categorical: list[str],
     levels: dict[str, list[str]],
+    *,
+    clip_negative: bool = True,
 ) -> np.ndarray:
-    """Предсказывает компонент прогноза и обрезает отрицательные значения."""
+    """Предсказывает компонент прогноза."""
     if booster is None or frame.empty:
         return np.zeros(len(frame), dtype=float)
     matrix = make_feature_matrix(frame, columns, categorical, categories=levels)
-    return np.clip(np.asarray(booster.predict(matrix), dtype=float), 0, None)
+    values = np.asarray(booster.predict(matrix), dtype=float)
+    return np.clip(values, 0, None) if clip_negative else values
 
 
 def _convert_primary(primary: np.ndarray, metric: str, ratios: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -301,6 +307,100 @@ def _apply_sum_control(
     return result
 
 
+def _bias_correction_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Возвращает нормализованные настройки bias-коррекции прогноза."""
+    raw = (config.get("forecast") or {}).get("bias_correction") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "mode": str(raw.get("mode", "global_multiplicative")),
+        "source": str(raw.get("source", "validation_folds")),
+        "folds": max(0, int(raw.get("folds", 2))),
+        "clip_min": float(raw.get("clip_min", 0.7)),
+        "clip_max": float(raw.get("clip_max", 1.3)),
+        "min_actual": float(raw.get("min_actual", 1.0)),
+    }
+
+
+def _load_bias_correction(
+    selected_run: str,
+    paths: dict[str, Any],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    """Считает коэффициент смещения по validation-fold predictions."""
+    settings = _bias_correction_config(config)
+    result = {
+        "enabled": settings["enabled"],
+        "applied": False,
+        "factor": 1.0,
+        "mode": settings["mode"],
+        "source": settings["source"],
+        "folds_used": 0,
+        "reason": "",
+    }
+    if not settings["enabled"]:
+        result["reason"] = "disabled"
+        return result
+    if settings["mode"] != "global_multiplicative":
+        result["reason"] = f"unsupported_mode:{settings['mode']}"
+        return result
+    pred_path = resolve_writable(f"{paths['models']}/{selected_run}/fold_predictions.parquet")
+    if not pred_path.is_file():
+        result["reason"] = "fold_predictions_missing"
+        return result
+    frame = pd.read_parquet(pred_path)
+    if frame.empty or "y_true" not in frame.columns or "y_pred" not in frame.columns:
+        result["reason"] = "fold_predictions_invalid"
+        return result
+    work = frame.copy()
+    if "fold" in work.columns and settings["folds"] > 0:
+        fold_ids = sorted(pd.to_numeric(work["fold"], errors="coerce").dropna().unique().tolist())
+        selected_folds = set(fold_ids[-settings["folds"] :])
+        work = work[pd.to_numeric(work["fold"], errors="coerce").isin(selected_folds)]
+    actual = float(pd.to_numeric(work["y_true"], errors="coerce").fillna(0.0).sum())
+    pred = float(pd.to_numeric(work["y_pred"], errors="coerce").fillna(0.0).sum())
+    result["folds_used"] = int(pd.to_numeric(work.get("fold"), errors="coerce").dropna().nunique()) if "fold" in work.columns else 0
+    result["actual_sum"] = actual
+    result["pred_sum"] = pred
+    if actual < settings["min_actual"] or pred <= 0:
+        result["reason"] = "insufficient_totals"
+        return result
+    raw_factor = actual / pred
+    factor = min(settings["clip_max"], max(settings["clip_min"], raw_factor))
+    result["factor_raw"] = float(raw_factor)
+    result["factor"] = float(factor)
+    result["applied"] = True
+    result["reason"] = "ok"
+    return result
+
+
+def _apply_bias_correction(output: pd.DataFrame, correction: dict[str, Any]) -> pd.DataFrame:
+    """Применяет мультипликативную коррекцию смещения к прогнозным колонкам."""
+    if not correction.get("applied"):
+        return output
+    factor = float(correction.get("factor", 1.0))
+    if not np.isfinite(factor) or factor <= 0 or abs(factor - 1.0) <= 1e-9:
+        return output
+    result = output.copy()
+    for name in (
+        "Прогноз шт",
+        "Прогноз кг",
+        "Прогноз сумма без НДС",
+        "Прогноз promo шт",
+        "Прогноз promo кг",
+        "Прогноз promo сумма без НДС",
+        "Прогноз non-promo шт",
+        "Прогноз non-promo кг",
+        "Прогноз non-promo сумма без НДС",
+        "Нижняя граница 80%",
+        "Верхняя граница 80%",
+    ):
+        if name in result.columns:
+            result[name] = pd.to_numeric(result[name], errors="coerce").fillna(0.0) * factor
+    return result
+
+
 def _future_one_day(
     working: pd.DataFrame,
     horizons: dict[str, Any],
@@ -318,20 +418,42 @@ def _future_one_day(
     reference_total: float | None,
     max_ratio: float,
     control_mode: str = "cap",
+    *,
+    clip_negative: bool = True,
+    return_booster: Any | None = None,
+    return_policy: str = "exclude_gross",
+    hurdle_booster: Any | None = None,
+    hurdle_tau: float = 0.35,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Добавляет один будущий день и возвращает обновлённую панель и прогноз."""
     working = extend_future_panel(working, working[DATE].max(), 1, horizons, config)
     future_date = working[DATE].max()
     features, _ = build_features(working, horizons, config, metric)
     current = features[features[DATE] == future_date].copy().reset_index(drop=True)
-    if scenario == "none" or promo_booster is None:
-        primary = _predict_component(booster, current, columns, categorical, levels)
+    pred_gross = pred_return = None
+    if return_policy == "separate":
+        pred_gross = _predict_component(booster, current, columns, categorical, levels, clip_negative=True)
+        pred_return = _predict_component(return_booster, current, columns, categorical, levels, clip_negative=True)
+        primary = pred_gross - pred_return
+        primary_nonpromo = primary
+        promo_component = np.zeros(len(current), dtype=float)
+    elif scenario == "none" or promo_booster is None:
+        primary = _predict_component(booster, current, columns, categorical, levels, clip_negative=clip_negative)
         primary_nonpromo = primary
         promo_component = np.zeros(len(current), dtype=float)
     else:
-        primary_nonpromo = _predict_component(booster, current, columns, categorical, levels)
-        promo_component = _predict_component(promo_booster, current, columns, categorical, levels)
-        primary = np.clip(primary_nonpromo + promo_component, 0, None)
+        primary_nonpromo = _predict_component(booster, current, columns, categorical, levels, clip_negative=clip_negative)
+        promo_component = _predict_component(promo_booster, current, columns, categorical, levels, clip_negative=True)
+        primary = primary_nonpromo + promo_component
+        if clip_negative:
+            primary = np.clip(primary, 0, None)
+    if hurdle_booster is not None and return_policy != "separate":
+        matrix = make_feature_matrix(current, columns, categorical, categories=levels)
+        prob = np.clip(np.asarray(hurdle_booster.predict(matrix), dtype=float), 0.0, 1.0)
+        active = prob >= float(hurdle_tau)
+        primary = np.where(active, primary, 0.0)
+        primary_nonpromo = np.where(active, primary_nonpromo, 0.0)
+        promo_component = np.where(active, promo_component, 0.0)
     promo_rate = pd.to_numeric(current.get("promo_rate_hist", 0.0), errors="coerce").fillna(0.0).to_numpy()
     promo_share = pd.to_numeric(current.get("promo_share_hist", 0.0), errors="coerce").fillna(0.0).to_numpy()
     promo_factor = np.clip(np.maximum(promo_rate, promo_share), 0.0, 1.0)
@@ -340,10 +462,16 @@ def _future_one_day(
     prediction["_primary_raw"] = primary
     prediction["_nonpromo"] = primary_nonpromo
     prediction["_promo"] = np.clip(promo_component, 0, None)
+    if pred_gross is not None:
+        prediction["_gross"] = pred_gross
+    if pred_return is not None:
+        prediction["_return"] = pred_return
     prediction["_promo_rate"] = 0.0 if scenario == "none" else promo_factor
-    prediction["_lower"] = np.clip(primary + residual_low, 0, None)
-    prediction["_upper"] = np.clip(primary + residual_high, 0, None)
-    if scenario == "none":
+    lower = primary + residual_low
+    upper = primary + residual_high
+    prediction["_lower"] = np.clip(lower, 0, None) if clip_negative else lower
+    prediction["_upper"] = np.clip(upper, 0, None) if clip_negative else upper
+    if scenario == "none" and return_policy != "separate":
         prediction = _apply_sum_control(
             prediction, reference_total, max_ratio, mode=control_mode
         )
@@ -359,7 +487,9 @@ def _future_one_day(
     working.loc[mask, "y_promo"] = working.loc[mask, "_promo"].fillna(0)
     working.loc[mask, "y_nonpromo"] = (
         working.loc[mask, "_primary"].fillna(0) - working.loc[mask, "_promo"].fillna(0)
-    ).clip(lower=0)
+    )
+    if clip_negative:
+        working.loc[mask, "y_nonpromo"] = working.loc[mask, "y_nonpromo"].clip(lower=0)
     working = working.drop(columns=["_primary", "_promo"])
     return working, prediction
 
@@ -394,8 +524,16 @@ def predict_run(
     metric = str(metadata.get("metric", config["data"].get("metric", "units")))
     source = input_path or str(metadata.get("data_input") or config["data"]["input"])
     report_progress(progress, 8, "ML-прогноз: чтение факта")
-    frame = read_ml_fact(source, horizons, config, metric)
     requested_as_of = config["data"].get("as_of")
+    ingest_summary = None
+    source_path = Path(str(source))
+    cleaned_name = Path(str(config["paths"].get("cleaned_fact", "data/cleaned_fact.parquet"))).name
+    if source_path.suffix.lower() in {".xlsx", ".xls"} and source_path.name != cleaned_name:
+        from src.ingest import prepare_fact
+
+        ingest_summary = prepare_fact(source, requested_as_of or "auto")
+        source = str(resolve_writable(str(config["paths"].get("cleaned_fact", "data/cleaned_fact.parquet"))))
+    frame = read_ml_fact(source, horizons, config, metric)
     as_of = (
         parse_as_of(requested_as_of)
         if requested_as_of
@@ -415,6 +553,13 @@ def predict_run(
     )
     report_progress(progress, 18, "ML-прогноз: подготовка панели")
     slice_warnings: list[str] = []
+    if ingest_summary and ingest_summary.get("rows_excluded") is not None:
+        exclusions = ingest_summary.get("exclusions", {})
+        slice_warnings.append(
+            "Перед прогнозом выполнен ingest: "
+            f"kept={ingest_summary.get('rows_kept')}, excluded={ingest_summary.get('rows_excluded')}, "
+            f"returns={exclusions.get('returns_rows', 0)}"
+        )
     if hierarchical:
         slice_warnings.append(
             "Иерархический режим: недельный прогноз развёрнут по дням и адресам"
@@ -489,6 +634,10 @@ def predict_run(
     ]
     import lightgbm as lgb
 
+    policy = str(metadata.get("return_policy") or config_return_policy(config)).strip().lower()
+    clip_negative = policy != "net"
+    if policy == "net":
+        slice_warnings.append("return_policy=net: прогноз может быть отрицательным; clipping отключён")
     model_path = resolve_writable(f"{paths['models']}/{selected_run}/model.txt")
     if not model_path.is_file():
         raise ValueError(f"Файл модели не найден: {model_path}")
@@ -498,6 +647,32 @@ def predict_run(
     promo_model_path = resolve_writable(f"{paths['models']}/{selected_run}/model_promo.txt")
     if scenario != "none" and promo_model_path.is_file():
         promo_booster = lgb.Booster(model_file=str(promo_model_path))
+    hurdle_booster = None
+    hurdle_cfg = dict(metadata.get("hurdle") or {})
+    cfg_hurdle = (config.get("model") or {}).get("hurdle") or {}
+    hurdle_enabled = bool(hurdle_cfg.get("enabled", False)) or bool(cfg_hurdle.get("enabled", False))
+    hurdle_tau = float(cfg_hurdle.get("tau", hurdle_cfg.get("tau", 0.35)))
+    if not math.isfinite(hurdle_tau) or hurdle_tau < 0.0 or hurdle_tau > 1.0:
+        raise ValueError("model.hurdle.tau должен быть в [0, 1]")
+    hurdle_model_name = str(hurdle_cfg.get("model_file") or "model_hurdle.txt")
+    hurdle_model_path = resolve_writable(f"{paths['models']}/{selected_run}/{hurdle_model_name}")
+    if hurdle_enabled and hurdle_model_path.is_file():
+        hurdle_booster = lgb.Booster(model_file=str(hurdle_model_path))
+        slice_warnings.append(f"Hurdle-фильтр включён: tau={hurdle_tau:.2f}")
+    elif hurdle_enabled:
+        slice_warnings.append("Hurdle-фильтр включён, но model_hurdle.txt не найден; фильтр пропущен")
+    return_booster = None
+    if policy == "separate":
+        return_model_path = resolve_writable(f"{paths['models']}/{selected_run}/model_return.txt")
+        gross_path = resolve_writable(f"{paths['models']}/{selected_run}/gross/model.txt")
+        return_dir_path = resolve_writable(f"{paths['models']}/{selected_run}/return/model.txt")
+        if gross_path.is_file():
+            booster = lgb.Booster(model_file=str(gross_path))
+        if return_dir_path.is_file():
+            return_model_path = return_dir_path
+        if not return_model_path.is_file():
+            raise ValueError(f"Файл модели возвратов не найден: {return_model_path}")
+        return_booster = lgb.Booster(model_file=str(return_model_path))
     columns = list(metadata["feature_columns"])
     categorical = list(metadata.get("categorical_features", []))
     levels_map = dict(metadata.get("category_levels", {}))
@@ -529,6 +704,11 @@ def predict_run(
             reference_total,
             max_ratio,
             control_mode,
+            clip_negative=clip_negative,
+            return_booster=return_booster,
+            return_policy=policy,
+            hurdle_booster=hurdle_booster,
+            hurdle_tau=hurdle_tau,
         )
         future_parts.append(prediction)
         report_progress(
@@ -660,6 +840,25 @@ def predict_run(
             output = output[columns_out]
     output = output.sort_values([*ENTITY_KEYS, DATE]).reset_index(drop=True)
     output[DATE] = pd.to_datetime(output[DATE]).dt.normalize()
+    bias_correction = _load_bias_correction(selected_run, paths, config)
+    output = _apply_bias_correction(output, bias_correction)
+    bias_warnings: list[str] = []
+    if bias_correction.get("applied"):
+        bias_warnings.append(
+            "Применена bias-коррекция по validation: "
+            f"factor={float(bias_correction['factor']):.4f} "
+            f"(raw={float(bias_correction.get('factor_raw', 1.0)):.4f}, "
+            f"folds={int(bias_correction.get('folds_used', 0))})"
+        )
+    elif bias_correction.get("enabled"):
+        bias_warnings.append(
+            f"Bias-коррекция включена, но не применена: {bias_correction.get('reason')}"
+        )
+    hurdle_meta = {
+        "enabled": bool(hurdle_booster is not None),
+        "tau": float(hurdle_tau),
+        "model_file": hurdle_model_name,
+    }
     weeks = max(1, math.ceil(days / 7))
     relative = f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w.parquet"
     report_progress(progress, 93, "ML-прогноз: запись Parquet")
@@ -707,6 +906,8 @@ def predict_run(
             "promo_scenario": scenario,
             "sum_control": sum_control_meta,
             "ensemble": ensemble_meta,
+            "bias_correction": bias_correction,
+            "hurdle": hurdle_meta,
             "hierarchical": bool(hierarchical),
             "warnings": [
                 "Прогноз является черновиком и требует валидации на отложенном периоде"
@@ -718,7 +919,8 @@ def predict_run(
             )
             + slice_warnings
             + control_warnings
-            + ensemble_warnings,
+            + ensemble_warnings
+            + bias_warnings,
             "sampling": entity_sampling,
         },
     )
@@ -741,7 +943,8 @@ def predict_run(
         )
         + slice_warnings
         + control_warnings
-        + ensemble_warnings,
+        + ensemble_warnings
+        + bias_warnings,
         "forecast": output,
         "metadata": {
             "run_id": selected_run,
@@ -751,6 +954,8 @@ def predict_run(
             "promo_scenario": scenario,
             "sum_control": sum_control_meta,
             "ensemble": ensemble_meta,
+            "bias_correction": bias_correction,
+            "hurdle": hurdle_meta,
             "hierarchical": bool(hierarchical),
         },
     }

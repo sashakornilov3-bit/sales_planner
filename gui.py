@@ -28,11 +28,14 @@ from workflow import (
     run_full_cycle,
     run_ingest,
     run_ml_audit,
+    run_ml_bias_report,
     run_ml_ets,
     run_ml_evaluate,
     run_ml_export,
     run_ml_features,
+    run_ml_monthly_backtest,
     run_ml_predict,
+    run_ml_quick_forecast,
     run_ml_train,
     run_season,
     run_validate,
@@ -49,18 +52,21 @@ COMMANDS = (
 )
 
 ML_COMMANDS = (
-    ("ml-features", "ML-признаки"),
-    ("ml-train", "ML-обучение"),
-    ("ml-ets", "ML-ETS"),
-    ("ml-evaluate", "ML-оценка"),
-    ("ml-predict", "ML-прогноз"),
-    ("ml-audit", "ML-аудит"),
-    ("ml-export", "ML-экспорт"),
+    ("ml-features", "1. Подготовить данные"),
+    ("ml-train", "2. Обучить модель"),
+    ("ml-ets", "3. Сравнить с ETS"),
+    ("ml-evaluate", "4. Проверить качество"),
+    ("ml-monthly-backtest", "5. KPI портфель×месяц"),
+    ("ml-predict", "6. Сделать прогноз"),
+    ("ml-audit", "7. Проверить утечки"),
+    ("ml-export", "8. Выгрузить в Excel"),
 )
 
 DASHBOARD_TABS = (
+    "Обзор",
     "Реестр",
     "Метрики",
+    "Вклад в ошибку",
     "Прогноз",
     "Аудит",
     "Данные и качество",
@@ -71,7 +77,7 @@ MAIN_TABS = (
     "Данные",
     "Прогноз",
     "План",
-    "ML",
+    "Автопрогноз",
 )
 
 COLORS = {
@@ -93,6 +99,27 @@ COLORS = {
     "fail": "#c42b1c",
     "pending": "#9d5d00",
     "ets": "#c26b1b",
+}
+
+DASHBOARD_COLORS = {
+    "bg": "#f4f7fb",
+    "bg2": "#e8eef6",
+    "panel": "#ffffff",
+    "card": "#ffffff",
+    "card_alt": "#f7f9fc",
+    "ink": "#1b1b1b",
+    "muted": "#605e5c",
+    "line": "#d5dde8",
+    "accent": "#0f6cbd",
+    "accent2": "#6d4aff",
+    "accent_soft": "#e8f1fb",
+    "good": "#107c10",
+    "warn": "#9d5d00",
+    "bad": "#c42b1c",
+    "ets": "#c26b1b",
+    "grid": "#e4eaf2",
+    "track": "#edf1f6",
+    "select": "#cfe4fa",
 }
 
 BODY_FONT_CANDIDATES = ("Segoe UI Variable Text", "Segoe UI", "Arial")
@@ -119,33 +146,54 @@ FIELD_HINTS = {
     "В горизонт": "Целевой горизонт дезагрегации, обычно 3w.",
     "Метод дезагрегации": "Как распределить план: proportional — по истории, uniform — равномерно.",
     "Формат экспорта": "Формат файла экспорта. Сейчас поддерживается xlsx.",
-    "ML-файл": "Входной CSV/XLSX/Parquet для ML. Пусто — data.input из ML-конфига.",
-    "ML-метрика": "Целевая метрика ML: штуки, килограммы или сумма без НДС.",
-    "ML-горизонт": "Длина ML-прогноза и горизонт экспорта: 1w, 3w или 6w.",
-    "ML-уровень": "Уровень агрегации ML-прогноза, например sku,client,delivery_point.",
-    "ML-run ID": "ID запуска для оценки, прогноза, аудита, экспорта и дашборда. Пусто — latest-запуск.",
-    "ML-output": "Путь XLSX для ML-экспорта. Пусто — data/exports/ml_<run_id>.xlsx.",
-    "ML-срез (as-of)": "Единая дата среза для признаков, обучения и прогноза: ГГГГ-ММ-ДД или ДД.ММ.ГГГГ. Пусто — конфиг или последняя дата.",
-    "ML-seed": "Целое зерно воспроизводимости обучения, обычно 42.",
-    "ML-сегменты": "Сегменты для ML-оценки через запятую, например client,category,region.",
-    "ML-проверки": "Проверки утечек для ML-аудита через запятую, например point-in-time,group-overlap,post-hoc.",
-    "ML-конфиг": "YAML-конфиг модели: target, признаки, метрики и пути. По умолчанию configs/model.yaml.",
-    "Режим промо": "Как учитывать промо в прогнозе: legacy = будущее без промо (0); separate_models = non-promo + promo по историческому профилю (D1).",
-    "Источник промо-профиля": "Откуда брать будущий промо-профиль для D1: historical = по истории; none = не применять профиль.",
-    "Окно профиля, дней": "Сколько прошлых дней использовать для исторического промо-профиля (D1).",
+    "Файл данных": "Файл с данными (CSV/XLSX/Parquet). Обычно достаточно выбрать исходный Excel — программа сама подготовит его.",
+    "Что считать": "Что считать: штуки, килограммы или сумма без НДС. Для обычной работы оставьте «штуки».",
+    "Горизонт прогноза": "На сколько недель вперёд делать прогноз.",
+    "Уровень прогноза": "Техническая настройка уровня прогноза. Для обычной работы оставьте значение по умолчанию.",
+    "Номер запуска (run ID)": "Технический номер запуска. Обычному пользователю обычно не нужен: программа использует последний запуск.",
+    "Куда сохранить Excel": "Куда сохранить Excel с прогнозом. Пусто — файл сохранится автоматически в папку data/exports.",
+    "Дата среза (as-of)": "На какую дату смотреть при прогнозе. Пусто — программа возьмёт последнюю дату в данных.",
+    "Seed (повторяемость)": "Техническое число для повторяемости результата. Обычно не меняйте (42).",
+    "Сегменты качества": "По каким группам показывать точность. Для обычной работы можно не менять.",
+    "Проверки утечек": "Технические проверки качества данных. Для обычной работы можно не менять.",
+    "Режим работы": "Готовый режим работы. Для обычного файла оставьте рекомендованный. «Проверка плана по месяцам» нужна для месячной KPI-проверки.",
+    "Файл настроек (конфиг)": "Служебный файл настроек. Обычно выбирается автоматически профилем; вручную менять не нужно.",
+    "Режим промо": "Как учитывать промо-акции в прогнозе. Для обычной работы выберите понятный вариант кнопками выше.",
+    "Источник промо-профиля": "Техническая настройка: откуда брать будущие промо. Обычному пользователю обычно не нужна.",
+    "Окно профиля, дней": "Техническая настройка периода промо-профиля. Обычно 56 дней.",
+    "Коррекция смещения": "Автоматически уменьшать систематическое смещение прогноза по validation-фолдам. По умолчанию выключено.",
+    "Окно коррекции, фолдов": "Сколько последних validation-фолдов использовать для расчёта коэффициента коррекции. Обычно 2.",
+    "Макс. коррекция": "Ограничение коэффициента коррекции (например 1.3 = не повышать прогноз больше чем на 30%).",
+    "Ансамбль ETS": "Смешивать прогноз LightGBM с ETS. Для A/B можно выключить или оставить включённым.",
+    "Вес ETS (фикс.)": "Фиксированный вес ETS в ансамбле от 0 до 1 (используется при выключенном авто-подборе).",
 }
 
 ML_BUTTON_HINTS = {
-    "Обзор ML": "Выбрать CSV/XLSX/Parquet для ML-команд и заполнить поле «ML-файл».",
-    "ML-признаки": "Построить point-in-time признаки и сохранить Parquet для диагностики.",
-    "ML-обучение": "Обучить LightGBM и зарегистрировать запуск; поле «ML-run ID» заполнится.",
-    "ML-ETS": "Рассчитать полный ETS-бенчмарк на фолдах; может идти несколько часов.",
-    "ML-оценка": "Посчитать WAPE/MASE, покрытие и сегменты для выбранного «ML-run ID».",
-    "ML-прогноз": "Построить прогноз на 1, 3 или 6 недель и зарегистрировать completed.",
-    "ML-аудит": "Проверить утечки: point-in-time, пересечения групп и post-hoc признаки.",
-    "ML-экспорт": "Выгрузить обучение и прогноз выбранного запуска в XLSX.",
-    "Без промо": "Переключить режим на legacy и отключить промо-профиль; обучение не запускается.",
-    "С промо D1": "Переключить режим на separate_models и исторический профиль; обучение не запускается.",
+    "Обзор…": "Выбрать файл с данными для прогноза.",
+    "Получить прогноз": "Главная кнопка: обучить модель и построить прогноз одним действием. Подходит для обычного сценария.",
+    "Сохранить в Excel": "Сохранить прогноз последнего запуска в Excel.",
+    "Проверить план на месяц (<5%)": "Проверить главную цель: ошибка по всему портфелю за месяц меньше 5%.",
+    "Показать расширенные настройки": "Показать технические поля и отдельные шаги для аналитика.",
+    "Обзор ML": "Выбрать файл с данными для ML.",
+    "1. Подготовить данные": "Проверить файл и подготовить признаки для модели. Обычно это необязательный шаг — обучение сделает подготовку само.",
+    "2. Обучить модель": "Главная кнопка: модель обучается на истории и сохраняет запуск. После этого заполнится «Номер запуска».",
+    "3. Сравнить с ETS": "Дополнительная проверка: сравнить модель с простым ETS-бенчмарком. Может занять долго, запускать не обязательно.",
+    "4. Проверить качество": "Показать качество модели (ошибка WAPE/MASE). Нужен номер запуска.",
+    "5. KPI портфель×месяц": "Проверить главную цель: ошибка по всему портфелю за месяц < 5% (среднее по фолдам и pooled). Номер запуска не нужен — проверка считается по факту.",
+    "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Нужен номер запуска (или берётся последний).",
+    "7. Проверить утечки": "Техническая проверка: не подсматривала ли модель в будущее. Обычно нужна перед доверием к результату.",
+    "8. Выгрузить в Excel": "Сохранить прогноз и данные запуска в Excel-файл.",
+    "Смещение после среза": "Сравнить прогноз с фактом после среза и показать bias/WAPE. Нужен run_id и прогноз.",
+    "Не учитывать промо": "Быстро переключить: будущие промо не учитываются. Обучение не запускается.",
+    "Учитывать промо по истории": "Быстро переключить: будущие промо учитываются по прошлым периодам. Обучение не запускается.",
+}
+
+ML_CONFIG_PRESETS = {
+    "Обычный режим (рекомендуется)": "configs/model_hierarchical.yaml",
+    "Экспериментальный режим (для редких продаж)": "configs/model_hierarchical_exp_r3.yaml",
+    "Проверка плана по месяцам (<5%)": "configs/model_monthly.yaml",
+    "Старый дневной режим": "configs/model.yaml",
+    "Другой файл настроек...": "",
 }
 
 
@@ -168,8 +216,12 @@ def choose_font(families: Any, candidates: tuple[str, ...]) -> str:
     return candidates[-1]
 
 
-def _bind_tooltip(widget: tk.Widget, text: str) -> None:
+def _bind_tooltip(widget: tk.Widget, text: str, dashboard: bool = False) -> None:
     """Показывает краткую подсказку при наведении на виджет."""
+    palette = DASHBOARD_COLORS if dashboard else COLORS
+    border_key = "line" if dashboard else "tooltip_border"
+    face_key = "card" if dashboard else "tooltip"
+    ink_key = "ink"
     state: dict[str, Any] = {"after": None, "window": None}
 
     def close() -> None:
@@ -205,15 +257,15 @@ def _bind_tooltip(widget: tk.Widget, text: str) -> None:
             window = tk.Toplevel(widget)
             window.wm_overrideredirect(True)
             window.wm_attributes("-topmost", True)
-            window.configure(background=COLORS["tooltip_border"])
-            holder = tk.Frame(window, background=COLORS["tooltip_border"])
+            window.configure(background=palette[border_key])
+            holder = tk.Frame(window, background=palette[border_key])
             holder.pack(fill=tk.BOTH, expand=True, padx=1, pady=1)
             tk.Label(
                 holder,
                 text=text,
                 justify=tk.LEFT,
-                background=COLORS["tooltip"],
-                foreground=COLORS["ink"],
+                background=palette[face_key],
+                foreground=palette[ink_key],
                 wraplength=width - 20,
                 padx=8,
                 pady=6,
@@ -252,7 +304,7 @@ def parse_slice_text(text: Any) -> date | None:
             return datetime.strptime(value, fmt).date()
         except ValueError:
             continue
-    raise ValueError("ML-as-of должен быть датой в формате ГГГГ-ММ-ДД или ДД.ММ.ГГГГ")
+    raise ValueError("Дата среза должна быть в формате ГГГГ-ММ-ДД или ДД.ММ.ГГГГ")
 
 
 def normalize_slice_text(text: Any) -> str | None:
@@ -344,6 +396,91 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
     def summary_rows(items: list[tuple[str, Any]]) -> list[dict[str, str]]:
         """Создаёт таблицу показателей из пар."""
         return [values_row(name, value) for name, value in items]
+
+    overview_sections: list[dict[str, Any]] = [
+        {
+            "title": "Сводка запуска",
+            "rows": [
+                {
+                    "Показатель": item["label"],
+                    "Значение": item["value"],
+                    "Комментарий": item["hint"],
+                }
+                for item in dashboard_view.summary_kpis(context)
+            ],
+        },
+    ]
+    causes = context.get("wape_causes") or dashboard_view.wape_cause_rows(context)
+    overview_sections.append(
+        {
+            "title": "Почему WAPE высокий",
+            "caption": (
+                "Диагностика по артефактам запуска: нули, смещение, разброс "
+                "фолдов и сегменты. Выводы не меняют прогноз."
+            ),
+            "rows": causes,
+        }
+    )
+    if forecast.get("reason"):
+        overview_sections.append(
+            {
+                "title": "Прогноз",
+                "rows": [values_row("Сообщение", forecast.get("reason"))],
+            }
+        )
+    else:
+        volume_chart = dashboard_view.forecast_volume_chart(forecast)
+        if volume_chart.get("rows"):
+            overview_sections.append(
+                {
+                    "title": "Прогноз по датам",
+                    "caption": volume_chart.get("caption") or "",
+                    "rows": _table(
+                        forecast.get("by_date"),
+                        [
+                            ("date", "Дата"),
+                            ("forecast", "Прогноз"),
+                            ("lower", "Нижняя граница 80%"),
+                            ("upper", "Верхняя граница 80%"),
+                        ],
+                    ),
+                    "chart": volume_chart,
+                }
+            )
+        ets_chart = dashboard_view.forecast_ets_chart(forecast)
+        if ets_chart.get("rows"):
+            overview_sections.append(
+                {
+                    "title": "Недельные итоги и ETS",
+                    "caption": ets_chart.get("caption") or "",
+                    "rows": _table(
+                        forecast.get("ets_weekly"),
+                        [
+                            ("week_end", "Конец недели"),
+                            ("lgbm", "LightGBM"),
+                            ("ets", "ETS"),
+                        ],
+                    ),
+                    "chart": ets_chart,
+                }
+            )
+    folds_chart = dashboard_view.folds_wape_chart(context.get("folds") or [])
+    if folds_chart.get("rows"):
+        overview_sections.append(
+            {
+                "title": "Качество по фолдам",
+                "caption": "WAPE LightGBM по фолдам; ниже — лучше.",
+                "rows": _table(
+                    context.get("folds"),
+                    [
+                        ("fold", "Фолд"),
+                        ("lgbm_wape", "WAPE LGBM"),
+                        ("ets_wape", "WAPE ETS"),
+                    ],
+                ),
+                "chart": folds_chart,
+            }
+        )
 
     registry_sections: list[dict[str, Any]] = [
         {
@@ -757,12 +894,13 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
     return [
-        {"title": DASHBOARD_TABS[0], "sections": registry_sections},
-        {"title": DASHBOARD_TABS[1], "sections": metrics_sections},
-        {"title": DASHBOARD_TABS[2], "sections": forecast_sections},
-        {"title": DASHBOARD_TABS[3], "sections": audit_sections},
-        {"title": DASHBOARD_TABS[4], "sections": data_sections},
-        {"title": DASHBOARD_TABS[5], "sections": manifest_sections},
+        {"title": DASHBOARD_TABS[0], "sections": overview_sections},
+        {"title": DASHBOARD_TABS[1], "sections": registry_sections},
+        {"title": DASHBOARD_TABS[2], "sections": metrics_sections},
+        {"title": DASHBOARD_TABS[3], "sections": forecast_sections},
+        {"title": DASHBOARD_TABS[4], "sections": audit_sections},
+        {"title": DASHBOARD_TABS[5], "sections": data_sections},
+        {"title": DASHBOARD_TABS[6], "sections": manifest_sections},
     ]
 
 
@@ -800,7 +938,7 @@ class App(tk.Tk):
         self.status_var = tk.StringVar(value="Готово")
         self.busy_var = tk.StringVar(value="")
         self.progress_var = tk.DoubleVar(value=0.0)
-        self.progress_text_var = tk.StringVar(value="ML-прогресс: ожидание")
+        self.progress_text_var = tk.StringVar(value="Прогресс: ожидание")
         self._ml_queue: queue.Queue[tuple[str, Any]] | None = None
         self._ml_poll_id: str | None = None
         self._progress_rings: dict[str, dict[str, Any]] = {}
@@ -970,6 +1108,96 @@ class App(tk.Tk):
         )
         style.map("Treeview.Heading", background=[("active", COLORS["hover"])])
 
+    def _apply_dashboard_style(self) -> None:
+        """Настраивает светлую тему для окна дашборда."""
+        style = ttk.Style(self)
+        c = DASHBOARD_COLORS
+        body = getattr(self, "font_family", "Segoe UI")
+        display = getattr(self, "display_font", "Segoe UI")
+        style.configure("Dash.TFrame", background=c["bg"])
+        style.configure("DashCard.TFrame", background=c["panel"])
+        style.configure("DashInner.TFrame", background=c["panel"])
+        style.configure("Dash.TLabel", background=c["bg"], foreground=c["ink"], font=(body, 10))
+        style.configure("DashMuted.TLabel", background=c["bg"], foreground=c["muted"], font=(body, 9))
+        style.configure("DashTitle.TLabel", background=c["bg"], foreground=c["ink"], font=(display, 18, "bold"))
+        style.configure("DashKpi.TLabel", background=c["card"], foreground=c["ink"], font=(display, 16, "bold"))
+        style.configure("DashKpiName.TLabel", background=c["card"], foreground=c["muted"], font=(body, 9))
+        style.configure("DashHint.TLabel", background=c["panel"], foreground=c["muted"], font=(body, 9))
+        style.configure("Dash.TButton", padding=(10, 5), font=(body, 10))
+        style.configure(
+            "DashAccent.TButton",
+            background=c["accent"],
+            foreground="#ffffff",
+            font=(body, 10, "bold"),
+            padding=(14, 6),
+        )
+        style.map(
+            "DashAccent.TButton",
+            background=[
+                ("active", "#0f6cbd"),
+                ("pressed", "#005a9e"),
+                ("disabled", c["line"]),
+            ],
+            foreground=[("disabled", c["muted"])],
+        )
+        style.configure("DashToolbar.TButton", padding=(8, 4), font=(body, 9), background=c["card"])
+        style.configure(
+            "Dash.TLabelframe",
+            background=c["panel"],
+            bordercolor=c["line"],
+            relief="solid",
+            borderwidth=1,
+        )
+        style.configure(
+            "Dash.TLabelframe.Label",
+            background=c["panel"],
+            foreground=c["ink"],
+            font=(display, 10, "bold"),
+        )
+        style.configure(
+            "Dash.TNotebook",
+            background=c["bg"],
+            borderwidth=0,
+            tabmargins=(0, 0, 0, 0),
+        )
+        style.configure(
+            "Dash.TNotebook.Tab",
+            padding=(16, 9),
+            font=(body, 10),
+            background=c["bg2"],
+            foreground=c["muted"],
+        )
+        style.map(
+            "Dash.TNotebook.Tab",
+            background=[("selected", c["panel"]), ("active", c["card"])],
+            foreground=[("selected", c["accent"]), ("active", c["ink"])],
+        )
+        style.configure(
+            "Dash.Treeview",
+            rowheight=28,
+            background=c["card"],
+            fieldbackground=c["card"],
+            foreground=c["ink"],
+            borderwidth=0,
+        )
+        style.map(
+            "Dash.Treeview",
+            background=[("selected", c["select"])],
+            foreground=[("selected", c["ink"])],
+        )
+        style.configure(
+            "Dash.Treeview.Heading",
+            font=(body, 9, "bold"),
+            background=c["bg2"],
+            foreground=c["muted"],
+            padding=(8, 6),
+            relief="flat",
+        )
+        style.map("Dash.Treeview.Heading", background=[("active", c["card_alt"])], foreground=[("active", c["ink"])])
+        style.configure("Dash.Vertical.TScrollbar", troughcolor=c["bg2"], background=c["line"])
+        style.configure("Dash.Horizontal.TScrollbar", troughcolor=c["bg2"], background=c["line"])
+        style.configure("Dash.TCombobox", padding=(6, 4), fieldbackground=c["card"], foreground=c["ink"])
+
     def _add_field(
         self,
         parent: ttk.Frame,
@@ -1003,7 +1231,7 @@ class App(tk.Tk):
             try:
                 self.ml_as_of_var.set(shift_slice_text(self.ml_as_of_var.get(), days))
             except ValueError as exc:
-                messagebox.showerror("ML-as-of", str(exc))
+                messagebox.showerror("Дата среза", str(exc))
 
         def wheel(event: tk.Event) -> str:
             """Обрабатывает колесо мыши и тачпада."""
@@ -1211,7 +1439,7 @@ class App(tk.Tk):
         ).pack(anchor=tk.W)
         ttk.Label(
             title_block,
-            text="Данные → прогноз → план → ML",
+            text="Данные → прогноз → план → автопрогноз",
             style="Muted.TLabel",
         ).pack(anchor=tk.W, pady=(1, 0))
         self.full_cycle_button = ttk.Button(
@@ -1260,6 +1488,7 @@ class App(tk.Tk):
         self.ml_config_var = tk.StringVar(
             value=defaults.get("ml_config", "configs/model.yaml")
         )
+        self.ml_config_preset_var = tk.StringVar(value="")
         self.ml_metric_var = tk.StringVar(
             value=label("metric", defaults.get("ml_metric", "units"))
         )
@@ -1294,6 +1523,21 @@ class App(tk.Tk):
         )
         self.ml_promo_window_var = tk.StringVar(
             value=str(defaults.get("ml_promo_window_days", 56))
+        )
+        self.ml_bias_correction_var = tk.StringVar(
+            value="Выкл" if not defaults.get("ml_bias_correction_enabled", False) else "Вкл"
+        )
+        self.ml_bias_folds_var = tk.StringVar(
+            value=str(defaults.get("ml_bias_correction_folds", 2))
+        )
+        self.ml_bias_clip_max_var = tk.StringVar(
+            value=str(defaults.get("ml_bias_correction_clip_max", 1.3))
+        )
+        self.ml_ensemble_enabled_var = tk.StringVar(
+            value="Выкл" if not defaults.get("ml_ensemble_enabled", True) else "Вкл"
+        )
+        self.ml_ensemble_weight_var = tk.StringVar(
+            value=str(defaults.get("ml_ensemble_fixed_weight", 0.35))
         )
 
         paned = ttk.Panedwindow(main, orient=tk.VERTICAL)
@@ -1548,96 +1792,147 @@ class App(tk.Tk):
         self._create_progress_ring(actions, "plan")
 
     def _build_ml_tab(self) -> None:
-        """Создаёт вкладку ML-параметров и действий."""
+        """Создаёт вкладку автопрогноза: простой сценарий сверху, расширенный ниже."""
         tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[3])
-        card = self._section(tab, "ML-параметры")
-        fields = (
-            ("ML-файл", ttk.Entry(card, textvariable=self.ml_input_var)),
-            (
-                "ML-метрика",
-                ttk.Combobox(
-                    card,
-                    textvariable=self.ml_metric_var,
-                    values=[
-                        dashboard_view.parameter_label("metric", value)
-                        for value in ("units", "kg", "amount")
-                    ],
-                    state="readonly",
-                ),
+
+        simple = self._section(tab, "Быстрый прогноз")
+        ttk.Label(
+            simple,
+            text=(
+                "Для обычной работы выберите файл и нажмите «Получить прогноз». "
+                "Программа сама подготовит данные, обучит модель и построит прогноз."
             ),
-            (
-                "ML-горизонт",
-                ttk.Combobox(
-                    card,
-                    textvariable=self.ml_horizon_var,
-                    values=[
-                        dashboard_view.parameter_label("horizon", value)
-                        for value in ("1w", "3w", "6w")
-                    ],
-                    state="readonly",
-                ),
-            ),
-            ("ML-уровень", ttk.Entry(card, textvariable=self.ml_level_var)),
-            ("ML-run ID", ttk.Entry(card, textvariable=self.ml_run_id_var)),
-            ("ML-output", ttk.Entry(card, textvariable=self.ml_output_var)),
-            ("ML-срез (as-of)", self._date_spinbox(card)),
-            ("ML-seed", ttk.Entry(card, textvariable=self.ml_seed_var)),
-            ("ML-сегменты", ttk.Entry(card, textvariable=self.ml_segments_var)),
-            ("ML-проверки", ttk.Entry(card, textvariable=self.ml_checks_var)),
-            ("ML-конфиг", ttk.Entry(card, textvariable=self.ml_config_var)),
-            (
-                "Режим промо",
-                ttk.Combobox(
-                    card,
-                    textvariable=self.ml_promo_mode_var,
-                    values=[
-                        dashboard_view.parameter_label("ml_promo_mode", value)
-                        for value in ("legacy", "separate_models")
-                    ],
-                    state="readonly",
-                ),
-            ),
-            (
-                "Источник промо-профиля",
-                ttk.Combobox(
-                    card,
-                    textvariable=self.ml_promo_profile_var,
-                    values=[
-                        dashboard_view.parameter_label("ml_promo_profile", value)
-                        for value in ("historical", "zero", "none")
-                    ],
-                    state="readonly",
-                ),
-            ),
-            ("Окно профиля, дней", ttk.Entry(card, textvariable=self.ml_promo_window_var)),
+            style="Hint.TLabel",
+            wraplength=980,
+            justify=tk.LEFT,
+        ).grid(row=0, column=0, columnspan=6, sticky=tk.W, pady=(0, 8))
+
+        file_entry = ttk.Entry(simple, textvariable=self.ml_input_var)
+        self._add_field(simple, "Файл данных", file_entry, 1, 0)
+        browse_button = ttk.Button(simple, text="Обзор…", command=self._browse_ml_input)
+        browse_button.grid(row=1, column=4, sticky=tk.W, padx=(0, 8), pady=(2, 4))
+        _bind_tooltip(browse_button, ML_BUTTON_HINTS["Обзор…"])
+        self._buttons.append(browse_button)
+
+        preset_combo = ttk.Combobox(
+            simple,
+            textvariable=self.ml_config_preset_var,
+            values=list(ML_CONFIG_PRESETS),
+            state="readonly",
         )
-        for index, (label, widget) in enumerate(fields):
-            self._add_field(card, label, widget, index // 3, index % 3)
-        promo_switch = ttk.Frame(card, style="Card.TFrame")
-        promo_switch.grid(row=5, column=0, columnspan=6, sticky=tk.W, pady=(6, 0))
+        preset_combo.bind("<<ComboboxSelected>>", self._on_ml_config_preset)
+        self._sync_ml_config_preset()
+        self._add_field(simple, "Режим работы", preset_combo, 1, 1)
+        self._add_field(
+            simple,
+            "Горизонт прогноза",
+            ttk.Combobox(
+                simple,
+                textvariable=self.ml_horizon_var,
+                values=[
+                    dashboard_view.parameter_label("horizon", value)
+                    for value in ("1w", "3w", "6w")
+                ],
+                state="readonly",
+            ),
+            2,
+            0,
+        )
+        self._add_field(simple, "Дата среза (as-of)", self._date_spinbox(simple), 2, 1)
+
+        toggles = ttk.Frame(simple, style="Card.TFrame")
+        toggles.grid(row=3, column=0, columnspan=6, sticky=tk.EW, pady=(4, 0))
+        toggles.columnconfigure(1, weight=1)
+        toggles.columnconfigure(3, weight=1)
+        toggles.columnconfigure(5, weight=1)
+
+        promo_switch = ttk.Frame(toggles, style="Card.TFrame")
+        promo_switch.grid(row=0, column=0, columnspan=6, sticky=tk.W, pady=(0, 4))
+        ttk.Label(
+            promo_switch,
+            text="Промо-акции в прогнозе:",
+            style="Field.TLabel",
+        ).pack(side=tk.LEFT, padx=(0, 8))
         for label, mode in (
-            ("Без промо", "legacy"),
-            ("С промо D1", "separate_models"),
+            ("Не учитывать промо", "legacy"),
+            ("Учитывать промо по истории", "separate_models"),
         ):
-            button = ttk.Button(
-                promo_switch,
-                text=label,
-                command=lambda value=mode: self._set_ml_promo_preset(value),
-            )
+            button = ttk.Button(promo_switch, text=label, command=lambda value=mode: self._set_ml_promo_preset(value), width=22)
             button.pack(side=tk.LEFT, padx=(0, 6))
             _bind_tooltip(button, ML_BUTTON_HINTS[label])
             self._buttons.append(button)
-        self._hint(
-            card,
-            "Пустой run ID означает последний запуск. Дата среза: ГГГГ-ММ-ДД или ДД.ММ.ГГГГ; "
-            "колесо и стрелки меняют день. Для ML-признаков дата обязательна, "
-            "для обучения и прогноза пустое поле берёт значение из конфига. "
-            "Окно профиля промо — последние N календарных дней истории до среза (дефолт 56).",
-            6,
-        )
-        progress_row = ttk.Frame(card, style="Card.TFrame")
-        progress_row.grid(row=7, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+
+        ensemble_switch = ttk.Frame(toggles, style="Card.TFrame")
+        ensemble_switch.grid(row=1, column=0, columnspan=3, sticky=tk.W, pady=(0, 4))
+        ttk.Label(ensemble_switch, text="Ансамбль ETS:", style="Field.TLabel").pack(side=tk.LEFT, padx=(0, 8))
+        for label, enabled in (("Вкл", True), ("Выкл", False)):
+            button = ttk.Button(
+                ensemble_switch,
+                text=label,
+                width=8,
+                command=lambda value=enabled: self.ml_ensemble_enabled_var.set("Вкл" if value else "Выкл"),
+            )
+            button.pack(side=tk.LEFT, padx=(0, 6))
+            _bind_tooltip(button, "Включить или выключить смешивание прогноза LightGBM с ETS.")
+            self._buttons.append(button)
+        ttk.Label(ensemble_switch, text="Вес ETS (фикс.):", style="Field.TLabel").pack(side=tk.LEFT, padx=(10, 6))
+        weight_entry = ttk.Entry(ensemble_switch, textvariable=self.ml_ensemble_weight_var, width=8)
+        weight_entry.pack(side=tk.LEFT)
+        _bind_tooltip(weight_entry, FIELD_HINTS["Вес ETS (фикс.)"])
+
+        bias_switch = ttk.Frame(toggles, style="Card.TFrame")
+        bias_switch.grid(row=1, column=3, columnspan=3, sticky=tk.W, pady=(0, 4))
+        ttk.Label(bias_switch, text="Коррекция смещения:", style="Field.TLabel").pack(side=tk.LEFT, padx=(0, 8))
+        for label, enabled in (("Выкл", False), ("Вкл", True)):
+            button = ttk.Button(
+                bias_switch,
+                text=label,
+                width=8,
+                command=lambda value=enabled: self.ml_bias_correction_var.set("Вкл" if value else "Выкл"),
+            )
+            button.pack(side=tk.LEFT, padx=(0, 6))
+            _bind_tooltip(button, FIELD_HINTS["Коррекция смещения"])
+            self._buttons.append(button)
+        ttk.Label(bias_switch, text="Макс. коррекция:", style="Field.TLabel").pack(side=tk.LEFT, padx=(10, 6))
+        clip_entry = ttk.Entry(bias_switch, textvariable=self.ml_bias_clip_max_var, width=8)
+        clip_entry.pack(side=tk.LEFT)
+        _bind_tooltip(clip_entry, FIELD_HINTS["Макс. коррекция"])
+
+        self.ml_last_run_var = tk.StringVar(value="Последний запуск: ещё не было")
+        self._set_ml_last_run(self.ml_run_id_var.get())
+        ttk.Label(
+            simple,
+            textvariable=self.ml_last_run_var,
+            style="Hint.TLabel",
+        ).grid(row=4, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
+
+        main_actions = ttk.Frame(simple, style="Card.TFrame")
+        main_actions.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        for index, (label, command, accent) in enumerate(
+            [
+                ("Получить прогноз", self._run_ml_quick_forecast, True),
+                ("Сохранить в Excel", lambda: self._run_ml_command("ml-export"), False),
+                ("Проверить план на месяц (<5%)", lambda: self._run_ml_command("ml-monthly-backtest"), False),
+                ("Дашборд", self._open_dashboard, False),
+            ]
+        ):
+            button = ttk.Button(
+                main_actions,
+                text=label,
+                command=command,
+                style="Accent.TButton" if accent else "TButton",
+            )
+            button.grid(row=0, column=index, sticky=tk.EW, padx=(0, 6), pady=2)
+            hint = ML_BUTTON_HINTS.get(label)
+            if hint:
+                _bind_tooltip(button, hint)
+            self._buttons.append(button)
+        for column in range(4):
+            main_actions.columnconfigure(column, weight=1)
+
+        progress_row = ttk.Frame(simple, style="Card.TFrame")
+        progress_row.grid(row=6, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
         ttk.Label(
             progress_row,
             textvariable=self.progress_text_var,
@@ -1651,8 +1946,128 @@ class App(tk.Tk):
             style="Fluent.Horizontal.TProgressbar",
         )
         self.ml_progress.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(12, 0))
-        actions = ttk.Frame(card, style="Card.TFrame")
-        actions.grid(row=8, column=0, columnspan=6, sticky=tk.EW, pady=(8, 0))
+
+        toggle_row = ttk.Frame(tab, style="App.TFrame")
+        toggle_row.pack(fill=tk.X, pady=(10, 0))
+        self.ml_show_advanced_var = tk.BooleanVar(value=False)
+        toggle = ttk.Checkbutton(
+            toggle_row,
+            text="Показать расширенные настройки",
+            variable=self.ml_show_advanced_var,
+            command=self._toggle_ml_advanced,
+            style="TCheckbutton",
+        )
+        toggle.pack(side=tk.LEFT)
+        _bind_tooltip(toggle, ML_BUTTON_HINTS["Показать расширенные настройки"])
+
+        self.ml_advanced_frame = ttk.Frame(tab, style="App.TFrame")
+        advanced = self._section(self.ml_advanced_frame, "Расширенные настройки (для аналитика)")
+        ttk.Label(
+            advanced,
+            text=(
+                "Эти поля и кнопки нужны для ручной настройки и диагностики. "
+                "Если вы не уверены, используйте кнопку «Получить прогноз» выше."
+            ),
+            style="Hint.TLabel",
+            wraplength=980,
+            justify=tk.LEFT,
+        ).grid(row=0, column=0, columnspan=6, sticky=tk.W, pady=(0, 8))
+
+        config_entry = ttk.Entry(advanced, textvariable=self.ml_config_var)
+        fields = (
+            ("Файл данных", ttk.Entry(advanced, textvariable=self.ml_input_var)),
+            ("Режим работы", ttk.Combobox(
+                advanced,
+                textvariable=self.ml_config_preset_var,
+                values=list(ML_CONFIG_PRESETS),
+                state="readonly",
+            )),
+            ("Файл настроек (конфиг)", config_entry),
+            (
+                "Что считать",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_metric_var,
+                    values=[
+                        dashboard_view.parameter_label("metric", value)
+                        for value in ("units", "kg", "amount")
+                    ],
+                    state="readonly",
+                ),
+            ),
+            (
+                "Горизонт прогноза",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_horizon_var,
+                    values=[
+                        dashboard_view.parameter_label("horizon", value)
+                        for value in ("1w", "3w", "6w")
+                    ],
+                    state="readonly",
+                ),
+            ),
+            ("Уровень прогноза", ttk.Entry(advanced, textvariable=self.ml_level_var)),
+            ("Номер запуска (run ID)", ttk.Entry(advanced, textvariable=self.ml_run_id_var)),
+            ("Куда сохранить Excel", ttk.Entry(advanced, textvariable=self.ml_output_var)),
+            ("Дата среза (as-of)", self._date_spinbox(advanced)),
+            ("Seed (повторяемость)", ttk.Entry(advanced, textvariable=self.ml_seed_var)),
+            ("Сегменты качества", ttk.Entry(advanced, textvariable=self.ml_segments_var)),
+            ("Проверки утечек", ttk.Entry(advanced, textvariable=self.ml_checks_var)),
+            (
+                "Режим промо",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_promo_mode_var,
+                    values=[
+                        dashboard_view.parameter_label("ml_promo_mode", value)
+                        for value in ("legacy", "separate_models")
+                    ],
+                    state="readonly",
+                ),
+            ),
+            (
+                "Источник промо-профиля",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_promo_profile_var,
+                    values=[
+                        dashboard_view.parameter_label("ml_promo_profile", value)
+                        for value in ("historical", "zero", "none")
+                    ],
+                    state="readonly",
+                ),
+            ),
+            ("Окно профиля, дней", ttk.Entry(advanced, textvariable=self.ml_promo_window_var)),
+            (
+                "Коррекция смещения",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_bias_correction_var,
+                    values=["Выкл", "Вкл"],
+                    state="readonly",
+                ),
+            ),
+            ("Окно коррекции, фолдов", ttk.Entry(advanced, textvariable=self.ml_bias_folds_var)),
+            ("Макс. коррекция", ttk.Entry(advanced, textvariable=self.ml_bias_clip_max_var)),
+            (
+                "Ансамбль ETS",
+                ttk.Combobox(
+                    advanced,
+                    textvariable=self.ml_ensemble_enabled_var,
+                    values=["Вкл", "Выкл"],
+                    state="readonly",
+                ),
+            ),
+            ("Вес ETS (фикс.)", ttk.Entry(advanced, textvariable=self.ml_ensemble_weight_var)),
+        )
+        # Bind preset combobox in advanced section too.
+        fields[1][1].bind("<<ComboboxSelected>>", self._on_ml_config_preset)
+        for index, (label, widget) in enumerate(fields):
+            self._add_field(advanced, label, widget, 1 + index // 3, index % 3)
+
+        actions = ttk.Frame(advanced, style="Card.TFrame")
+        actions.grid(row=7, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
         items: list[tuple[str, Callable[[], Any], bool]] = [
             ("Обзор ML", self._browse_ml_input, False)
         ]
@@ -1660,7 +2075,7 @@ class App(tk.Tk):
             (label, lambda command=name: self._run_ml_command(command), False)
             for name, label in ML_COMMANDS
         )
-        items.append(("Дашборд", self._open_dashboard, True))
+        items.append(("Смещение после среза", lambda: self._run_ml_command("ml-bias"), False))
         for index, (label, command, accent) in enumerate(items):
             button = ttk.Button(
                 actions,
@@ -1825,6 +2240,44 @@ class App(tk.Tk):
             dashboard_view.parameter_label("ml_promo_profile", profile)
         )
 
+    def _sync_ml_config_preset(self) -> None:
+        """Синхронизирует подпись профиля с текущим путём конфига."""
+        current = self.ml_config_var.get().strip()
+        for label, path in ML_CONFIG_PRESETS.items():
+            if path and path == current:
+                self.ml_config_preset_var.set(label)
+                return
+        self.ml_config_preset_var.set("Другой файл настроек...")
+
+    def _on_ml_config_preset(self, _event: object = None) -> None:
+        """Применяет выбранный профиль конфига к полю пути."""
+        label = self.ml_config_preset_var.get()
+        path = ML_CONFIG_PRESETS.get(label)
+        if path:
+            self.ml_config_var.set(path)
+        elif label == "Другой файл настроек...":
+            self._browse_ml_config()
+        self._sync_ml_config_preset()
+
+    def _browse_ml_config(self) -> None:
+        """Выбирает YAML-конфиг модели и обновляет профиль."""
+        selected = filedialog.askopenfilename(
+            filetypes=[("YAML config", "*.yaml *.yml"), ("Все файлы", "*.*")]
+        )
+        if not selected:
+            self._sync_ml_config_preset()
+            return
+        if is_frozen():
+            self.ml_config_var.set(selected)
+            self._sync_ml_config_preset()
+            return
+        try:
+            relative = Path(selected).resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            relative = selected
+        self.ml_config_var.set(relative)
+        self._sync_ml_config_preset()
+
     def _collect_ml_params(self) -> dict[str, Any]:
         """Собирает параметры ML-команд и проверяет числовой seed."""
         try:
@@ -1847,6 +2300,44 @@ class App(tk.Tk):
             raise ValueError("Окно профиля промо должно быть целым числом") from exc
         if promo_window_days < 7:
             raise ValueError("Окно профиля промо должно быть не меньше 7 дней")
+        bias_folds_var = self.__dict__.get("ml_bias_folds_var")
+        bias_folds_text = value(bias_folds_var) if bias_folds_var is not None else "2"
+        try:
+            bias_folds = int(bias_folds_text) if bias_folds_text else 2
+        except ValueError as exc:
+            raise ValueError("Окно коррекции должно быть целым числом") from exc
+        if bias_folds < 0:
+            raise ValueError("Окно коррекции не может быть отрицательным")
+        bias_clip_var = self.__dict__.get("ml_bias_clip_max_var")
+        bias_clip_text = value(bias_clip_var) if bias_clip_var is not None else "1.3"
+        try:
+            bias_clip_max = float(str(bias_clip_text).replace(",", ".")) if bias_clip_text else 1.3
+        except ValueError as exc:
+            raise ValueError("Макс. коррекция должна быть числом") from exc
+        if bias_clip_max < 1.0 or bias_clip_max > 3.0:
+            raise ValueError("Макс. коррекция должна быть в диапазоне 1.0–3.0")
+        bias_enabled_var = self.__dict__.get("ml_bias_correction_var")
+        bias_enabled_text = (
+            str(bias_enabled_var.get()).strip().casefold()
+            if bias_enabled_var is not None
+            else "выкл"
+        )
+        bias_enabled = bias_enabled_text in {"1", "true", "вкл", "on", "yes", "да"}
+        ensemble_enabled_var = self.__dict__.get("ml_ensemble_enabled_var")
+        ensemble_enabled_text = (
+            str(ensemble_enabled_var.get()).strip().casefold()
+            if ensemble_enabled_var is not None
+            else "вкл"
+        )
+        ensemble_enabled = ensemble_enabled_text in {"1", "true", "вкл", "on", "yes", "да"}
+        ensemble_weight_var = self.__dict__.get("ml_ensemble_weight_var")
+        ensemble_weight_text = value(ensemble_weight_var) if ensemble_weight_var is not None else "0.35"
+        try:
+            ensemble_weight = float(str(ensemble_weight_text).replace(",", ".")) if ensemble_weight_text else 0.35
+        except ValueError as exc:
+            raise ValueError("Вес ETS должен быть числом") from exc
+        if ensemble_weight < 0.0 or ensemble_weight > 1.0:
+            raise ValueError("Вес ETS должен быть в диапазоне 0.0–1.0")
         promo_mode_var = self.__dict__.get("ml_promo_mode_var")
         promo_profile_var = self.__dict__.get("ml_promo_profile_var")
         promo_mode = value(promo_mode_var) if promo_mode_var is not None else None
@@ -1882,6 +2373,12 @@ class App(tk.Tk):
                     "ml_promo_profile", promo_profile or "historical"
                 ),
                 "promo_profile_window_days": promo_window_days,
+                "bias_correction_enabled": bias_enabled,
+                "bias_correction_folds": bias_folds,
+                "bias_correction_clip_max": bias_clip_max,
+                "ensemble_enabled": ensemble_enabled,
+                "ensemble_weight_mode": "fixed" if ensemble_enabled else "fixed",
+                "ensemble_fixed_weight": ensemble_weight,
             },
         }
 
@@ -2009,14 +2506,20 @@ class App(tk.Tk):
         items = result if isinstance(result, list) else [result]
         for item in items:
             self._append_log(format_result(item) + "\n")
-        if name in {"ml-train", "ml-ets"} and isinstance(result, dict) and result.get("run_id"):
-            self.ml_run_id_var.set(str(result["run_id"]))
+        if (
+            name in {"ml-train", "ml-ets", "ml-predict", "ml-quick-forecast"}
+            and isinstance(result, dict)
+            and result.get("run_id")
+        ):
+            run_id = str(result["run_id"])
+            self.ml_run_id_var.set(run_id)
+            self._set_ml_last_run(run_id)
         self.status_var.set("Готово")
         self._end_ml_job()
 
     def _fail_ml_job(self, exc: Exception) -> None:
         """Показывает ошибку фоновой ML-операции и снимает busy-состояние."""
-        self._set_progress(0, "ML-прогресс: ошибка")
+        self._set_progress(0, "Ошибка. Подробности в журнале ниже.")
         self._log_error(exc)
         self._end_ml_job()
 
@@ -2259,6 +2762,12 @@ class App(tk.Tk):
                     progress=progress,
                     overrides=params["overrides"],
                 ),
+                "ml-monthly-backtest": lambda: run_ml_monthly_backtest(
+                    "configs/model_monthly.yaml",
+                    None,
+                    0.05,
+                    progress=progress,
+                ),
                 "ml-predict": lambda: run_ml_predict(
                     params["config_path"],
                     params["run_id"],
@@ -2284,10 +2793,61 @@ class App(tk.Tk):
                     progress=progress,
                     overrides=params["overrides"],
                 ),
+                "ml-bias": lambda: run_ml_bias_report(
+                    params["config_path"],
+                    params["run_id"],
+                    params["horizon"],
+                    params["segments"],
+                ),
             }
             return actions[name]()
 
         self._start_ml_job(name, title, action)
+
+    def _set_ml_last_run(self, run_id: str) -> None:
+        """Обновляет человеко-понятную подпись последнего запуска."""
+        value = str(run_id or "").strip()
+        variable = self.__dict__.get("ml_last_run_var")
+        if variable is None:
+            return
+        if value:
+            variable.set(f"Последний запуск: {value}")
+        else:
+            variable.set("Последний запуск: ещё не было")
+
+    def _toggle_ml_advanced(self) -> None:
+        """Показывает или скрывает расширенные ML-настройки."""
+        frame = self.__dict__.get("ml_advanced_frame")
+        if frame is None:
+            return
+        if bool(self.ml_show_advanced_var.get()):
+            frame.pack(fill=tk.X, pady=(8, 0))
+        else:
+            frame.pack_forget()
+
+    def _run_ml_quick_forecast(self) -> None:
+        """Запускает обучение и прогноз одним действием для обычного пользователя."""
+        try:
+            params = self._collect_ml_params()
+        except (ValueError, OSError, KeyError) as exc:
+            self._log_error(exc)
+            return
+
+        def action(progress: ProgressCallback) -> Any:
+            """Вызывает быстрый ML-сценарий с callback прогресса."""
+            return run_ml_quick_forecast(
+                params["config_path"],
+                params["seed"],
+                params["input_path"],
+                params["metric"],
+                params["as_of"],
+                params["horizon"],
+                params["level"],
+                progress=progress,
+                overrides=params["overrides"],
+            )
+
+        self._start_ml_job("ml-quick-forecast", "Получение прогноза", action)
 
     def _config_path(self) -> str:
         """Возвращает путь ML-конфига из поля или значение по умолчанию."""
@@ -2305,59 +2865,81 @@ class App(tk.Tk):
             self.dashboard_window.focus_force()
             self._refresh_dashboard()
             return
+        self._apply_dashboard_style()
+        c = DASHBOARD_COLORS
         window = tk.Toplevel(self)
-        window.configure(background=COLORS["bg"])
+        window.configure(background=c["bg"])
         self.dashboard_window = window
-        window.title("ML-дашборд")
+        window.title("Дашборд прогноза")
         geometry = str(
-            self.settings.get("gui", {}).get("dashboard_geometry", "1180x760")
+            self.settings.get("gui", {}).get("dashboard_geometry", "1280x820")
         )
         window.geometry(geometry)
-        window.minsize(900, 600)
+        window.minsize(980, 640)
         window.protocol("WM_DELETE_WINDOW", self._close_dashboard)
-        toolbar = ttk.Frame(window, padding=(14, 10), style="App.TFrame")
+
+        header = ttk.Frame(window, padding=(16, 14, 16, 8), style="Dash.TFrame")
+        header.pack(fill=tk.X)
+        title_box = ttk.Frame(header, style="Dash.TFrame")
+        title_box.pack(side=tk.LEFT)
+        ttk.Label(title_box, text="ML-дашборд", style="DashTitle.TLabel").pack(anchor=tk.W)
+        ttk.Label(
+            title_box,
+            text="Качество модели, прогноз и причины ошибок — в одной панели",
+            style="DashMuted.TLabel",
+        ).pack(anchor=tk.W, pady=(2, 0))
+        self.dashboard_status_var.set("Загрузка...")
+        ttk.Label(
+            header,
+            textvariable=self.dashboard_status_var,
+            style="DashMuted.TLabel",
+            anchor=tk.E,
+            justify=tk.RIGHT,
+        ).pack(side=tk.RIGHT)
+
+        toolbar = ttk.Frame(window, padding=(16, 0, 16, 10), style="Dash.TFrame")
         toolbar.pack(fill=tk.X)
         ttk.Button(
             toolbar,
             text="Обновить",
-            style="Accent.TButton",
+            style="DashAccent.TButton",
             command=self._refresh_dashboard,
         ).pack(side=tk.LEFT)
         ttk.Button(
             toolbar,
             text="Сгенерировать HTML",
-            style="Toolbar.TButton",
+            style="DashToolbar.TButton",
             command=self._export_dashboard,
         ).pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(
             toolbar,
             text="Открыть HTML",
-            style="Toolbar.TButton",
+            style="DashToolbar.TButton",
             command=self._open_dashboard_html,
         ).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Label(toolbar, text="Запуск:", style="Muted.TLabel").pack(
-            side=tk.LEFT, padx=(12, 4)
+        ttk.Label(toolbar, text="Запуск:", style="DashMuted.TLabel").pack(
+            side=tk.LEFT, padx=(16, 6)
         )
         self.dashboard_run_selector = ttk.Combobox(
             toolbar,
             textvariable=self.ml_run_id_var,
             state="readonly",
-            width=32,
-            values=[],
+            width=36,
+            style="Dash.TCombobox",
         )
         self.dashboard_run_selector.pack(side=tk.LEFT)
         self.dashboard_run_selector.bind("<<ComboboxSelected>>", self._on_dashboard_run_selected)
-        ttk.Label(
-            toolbar,
-            textvariable=self.dashboard_status_var,
-            style="Muted.TLabel",
-            anchor=tk.E,
-        ).pack(side=tk.RIGHT)
-        ttk.Separator(window, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=14)
-        notebook = ttk.Notebook(window)
-        notebook.pack(fill=tk.BOTH, expand=True, padx=14, pady=(8, 12))
+
+        sep = tk.Frame(window, height=1, background=c["line"], bd=0, highlightthickness=0)
+        sep.pack(fill=tk.X, padx=16)
+
+        self.dashboard_kpi_frame = ttk.Frame(window, padding=(16, 10, 16, 0), style="Dash.TFrame")
+        self.dashboard_kpi_frame.pack(fill=tk.X)
+        self._render_dashboard_kpis({})
+
+        notebook = ttk.Notebook(window, style="Dash.TNotebook")
+        notebook.pack(fill=tk.BOTH, expand=True, padx=16, pady=(8, 14))
         self.dashboard_notebook = notebook
-        self.dashboard_status_var.set("Загрузка...")
         window.update_idletasks()
         window.lift()
         window.focus_force()
@@ -2370,6 +2952,7 @@ class App(tk.Tk):
         self.dashboard_window = None
         self.dashboard_notebook = None
         self.dashboard_run_selector = None
+        self.dashboard_kpi_frame = None
 
     def _refresh_dashboard(self) -> None:
         """Перечитывает данные дашборда и перерисовывает вкладки."""
@@ -2435,25 +3018,63 @@ class App(tk.Tk):
             return
         for tab in self.dashboard_notebook.tabs():
             self.dashboard_notebook.forget(tab)
+        self._render_dashboard_kpis(context)
         for section in dashboard_sections(context):
             frame = ttk.Frame(
-                self.dashboard_notebook, padding=10, style="App.TFrame"
+                self.dashboard_notebook, padding=10, style="Dash.TFrame"
             )
             self.dashboard_notebook.add(frame, text=str(section["title"]))
             self._render_dashboard_sections(frame, section.get("sections") or [])
+
+    def _render_dashboard_kpis(self, context: dict[str, Any]) -> None:
+        """Показывает KPI-карточки в шапке дашборда."""
+        frame = self.__dict__.get("dashboard_kpi_frame")
+        if frame is None or not hasattr(frame, "winfo_exists"):
+            return
+        try:
+            if not frame.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        for child in frame.winfo_children():
+            child.destroy()
+        c = DASHBOARD_COLORS
+        overall = (context.get("overall") or {}).get("lightgbm") or {}
+        run = context.get("run") or {}
+        acceptance = context.get("acceptance") or {}
+        forecast = context.get("forecast") or {}
+        wape = str(overall.get("wape_display") or overall.get("wape") or "—")
+        mase = str(overall.get("mase_display") or overall.get("mase") or "—")
+        status = str(acceptance.get("status") or run.get("forecast_status") or "—").upper()
+        rows_count = len(forecast.get("by_date") or [])
+        items = [
+            ("Статус", status, c["good"] if status == "PASS" else c["bad"] if status == "FAIL" else c["warn"]),
+            ("WAPE (LGBM)", wape, c["accent"]),
+            ("MASE (LGBM)", mase, c["accent2"]),
+            ("Точек прогноза", str(rows_count) if rows_count else "—", c["warn"]),
+        ]
+        for col, (name, value, tone) in enumerate(items):
+            card = tk.Frame(frame, background=c["card"], highlightbackground=c["line"], highlightthickness=1, bd=0)
+            card.grid(row=0, column=col, sticky=tk.EW, padx=(0 if col == 0 else 8, 0))
+            frame.columnconfigure(col, weight=1)
+            tk.Label(card, text=name, background=c["card"], foreground=c["muted"], font=(getattr(self, "font_family", "Segoe UI"), 9)).pack(anchor="w", padx=12, pady=(10, 0))
+            tk.Label(card, text=value, background=c["card"], foreground=tone, font=(getattr(self, "display_font", "Segoe UI"), 18, "bold")).pack(anchor="w", padx=12, pady=(2, 10))
 
     def _render_dashboard_sections(
         self, parent: ttk.Frame, sections: list[dict[str, Any]]
     ) -> None:
         """Размещает прокручиваемые таблицы разделов на вкладке."""
+        c = DASHBOARD_COLORS
         canvas = tk.Canvas(
             parent,
-            background=COLORS["bg"],
+            background=c["bg"],
             highlightthickness=0,
             borderwidth=0,
         )
-        scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=canvas.yview)
-        inner = ttk.Frame(canvas, style="App.TFrame")
+        scrollbar = ttk.Scrollbar(
+            parent, orient=tk.VERTICAL, command=canvas.yview, style="Dash.Vertical.TScrollbar"
+        )
+        inner = ttk.Frame(canvas, style="Dash.TFrame")
         window = canvas.create_window((0, 0), window=inner, anchor="nw")
         inner.bind(
             "<Configure>",
@@ -2472,7 +3093,7 @@ class App(tk.Tk):
                 inner,
                 text=str(section.get("title") or "Раздел"),
                 padding=(12, 10, 12, 12),
-                style="Card.TLabelframe",
+                style="Dash.TLabelframe",
             )
             block.grid(row=index, column=0, sticky=tk.EW, padx=2, pady=(0, 10))
             block.columnconfigure(0, weight=1)
@@ -2482,7 +3103,7 @@ class App(tk.Tk):
                 ttk.Label(
                     block,
                     text=caption,
-                    style="Hint.TLabel",
+                    style="DashHint.TLabel",
                     wraplength=1060,
                 ).grid(row=row_index, column=0, sticky=tk.W, pady=(0, 6))
                 row_index += 1
@@ -2500,39 +3121,58 @@ class App(tk.Tk):
         chart: dict[str, Any],
         row: int,
     ) -> None:
-        """Рисует простую столбчатую диаграмму на Canvas без зависимостей."""
+        """Рисует диаграмму на Canvas без зависимостей."""
         rows = chart.get("rows") or []
         if not rows:
             return
+        c = DASHBOARD_COLORS
         block = ttk.LabelFrame(
             parent,
             text=str(chart.get("title") or "График"),
             padding=(12, 10, 12, 12),
-            style="Card.TLabelframe",
+            style="Dash.TLabelframe",
         )
         block.grid(row=row, column=0, sticky=tk.EW, pady=(0, 10))
         block.columnconfigure(0, weight=1)
         caption = str(chart.get("caption") or "")
-        height = min(360, max(96, len(rows) * 28 + 28 + (20 if caption else 0)))
+        kind = str(chart.get("kind") or "bar")
+        if kind == "line":
+            height = 280
+        else:
+            height = min(420, max(120, len(rows) * 28 + 34 + (20 if caption else 0)))
         canvas = tk.Canvas(
             block,
             height=height,
-            background=COLORS["card"],
+            background=c["card"],
             highlightthickness=0,
+            bd=0,
         )
         canvas.grid(row=0, column=0, sticky=tk.EW)
         canvas.bind(
             "<Configure>",
-            lambda event: self._draw_dashboard_bars(canvas, chart, event.width),
+            lambda event, cv=canvas, ch=chart: self._draw_dashboard_chart(cv, ch, event.width),
         )
-        self._draw_dashboard_bars(canvas, chart, canvas.winfo_width() or 720)
+        self._draw_dashboard_chart(canvas, chart, canvas.winfo_width() or 760)
         if caption:
             ttk.Label(
                 block,
                 text=caption,
-                foreground=COLORS["muted"],
-                font=(self.font_family, 8),
-            ).grid(row=1, column=0, sticky=tk.W, pady=(4, 0))
+                style="DashHint.TLabel",
+                wraplength=1060,
+            ).grid(row=1, column=0, sticky=tk.W, pady=(6, 0))
+
+    def _draw_dashboard_chart(
+        self,
+        canvas: tk.Canvas,
+        chart: dict[str, Any],
+        width: int,
+    ) -> None:
+        """Выбирает тип отрисовки графика."""
+        kind = str(chart.get("kind") or "bar")
+        if kind == "line":
+            self._draw_dashboard_line(canvas, chart, width)
+        else:
+            self._draw_dashboard_bars(canvas, chart, width)
 
     def _draw_dashboard_bars(
         self,
@@ -2543,118 +3183,212 @@ class App(tk.Tk):
         """Перерисовывает полосы диаграммы под текущую ширину."""
         rows = chart.get("rows") or []
         canvas.delete("all")
+        c = DASHBOARD_COLORS
         total_width = max(320, int(width or 0))
-        label_width = min(200, max(110, total_width // 4))
+        label_width = min(220, max(110, total_width // 4))
         has_secondary = any(item.get("secondary_width") is not None for item in rows)
-        value_width = 230 if has_secondary else 86
-        bar_width = max(40, total_width - label_width - value_width - 24)
+        value_width = 240 if has_secondary else 96
+        bar_width = max(60, total_width - label_width - value_width - 28)
         row_height = 28
         tone_colors = {
-            "pass": COLORS["pass"],
-            "fail": COLORS["fail"],
-            "pending": COLORS["pending"],
-            "neutral": COLORS["accent"],
-            "unknown": COLORS["muted"],
-            "ets": COLORS["ets"],
+            "pass": c["good"],
+            "fail": c["bad"],
+            "pending": c["warn"],
+            "neutral": c["accent"],
+            "unknown": c["muted"],
+            "ets": c["ets"],
         }
         for index, item in enumerate(rows):
-            y = 16 + index * row_height
+            y = 18 + index * row_height
             canvas.create_text(
-                8,
+                10,
                 y,
                 anchor="w",
                 text=str(item.get("label") or "—"),
-                fill=COLORS["ink"],
-                font=(self.font_family, 9),
+                fill=c["ink"],
+                font=(getattr(self, "font_family", "Segoe UI"), 9),
             )
             share = max(0.0, min(100.0, float(item.get("width") or 0)))
-            x0 = 8 + label_width
+            x0 = 10 + label_width
             x1 = x0 + bar_width * share / 100
             secondary_share = item.get("secondary_width")
             if secondary_share is None:
                 canvas.create_rectangle(
-                    x0,
-                    y - 8,
-                    x0 + bar_width,
-                    y + 8,
-                    fill=COLORS["hover"],
-                    outline="",
+                    x0, y - 8, x0 + bar_width, y + 8, fill=c["track"], outline=""
                 )
-                color = tone_colors.get(
-                    str(item.get("tone") or ""), COLORS["accent"]
+                color = tone_colors.get(str(item.get("tone") or ""), c["accent"])
+                canvas.create_rectangle(
+                    x0, y - 8, max(x0 + 2, x1), y + 8, fill=color, outline=""
                 )
-                canvas.create_rectangle(x0, y - 8, x1, y + 8, fill=color, outline="")
             else:
                 secondary_share = max(0.0, min(100.0, float(secondary_share)))
                 x2 = x0 + bar_width * secondary_share / 100
                 canvas.create_rectangle(
-                    x0,
-                    y - 8,
-                    x0 + bar_width,
-                    y - 1,
-                    fill=COLORS["hover"],
-                    outline="",
+                    x0, y - 8, x0 + bar_width, y - 1, fill=c["track"], outline=""
+                )
+                canvas.create_rectangle(
+                    x0, y + 1, x0 + bar_width, y + 8, fill=c["track"], outline=""
+                )
+                color = tone_colors.get(str(item.get("tone") or ""), c["accent"])
+                secondary_color = tone_colors.get(str(item.get("secondary_tone") or ""), c["ets"])
+                canvas.create_rectangle(
+                    x0, y - 8, max(x0 + 2, x1), y - 1, fill=color, outline=""
                 )
                 canvas.create_rectangle(
                     x0,
                     y + 1,
-                    x0 + bar_width,
+                    max(x0 + 2, x2),
                     y + 8,
-                    fill=COLORS["hover"],
+                    fill=secondary_color,
                     outline="",
                 )
-                color = tone_colors.get(
-                    str(item.get("tone") or ""), COLORS["accent"]
-                )
-                secondary_color = tone_colors.get(
-                    str(item.get("secondary_tone") or ""), COLORS["ets"]
-                )
-                canvas.create_rectangle(x0, y - 8, x1, y - 1, fill=color, outline="")
-                canvas.create_rectangle(
-                    x0, y + 1, x2, y + 8, fill=secondary_color, outline=""
-                )
             canvas.create_text(
-                x0 + bar_width + 8,
+                x0 + bar_width + 10,
                 y,
                 anchor="w",
                 text=str(item.get("value") or "—"),
-                fill=COLORS["muted"],
-                font=(self.font_family, 9),
+                fill=c["muted"],
+                font=(getattr(self, "font_family", "Segoe UI"), 9),
             )
         target = chart.get("target")
         if target is not None:
-            x = 8 + label_width + bar_width * float(target) / 100
+            x = 10 + label_width + bar_width * float(target) / 100
             canvas.create_line(
-                x,
-                8,
-                x,
-                16 + len(rows) * row_height - 12,
-                fill=COLORS["muted"],
-                dash=(4, 2),
+                x, 8, x, 18 + len(rows) * row_height - 10,
+                fill=c["warn"], dash=(5, 3), width=2,
             )
+            canvas.create_text(x + 4, 10, anchor="nw", text="цель", fill=c["warn"], font=(getattr(self, "font_family", "Segoe UI"), 8))
+
+    def _draw_dashboard_line(
+        self,
+        canvas: tk.Canvas,
+        chart: dict[str, Any],
+        width: int,
+    ) -> None:
+        """Рисует линейный/столбчатый график прогноза."""
+        rows = chart.get("rows") or []
+        canvas.delete("all")
+        c = DASHBOARD_COLORS
+        total_width = max(360, int(width or 0))
+        h = max(220, int(canvas.winfo_height() or 260))
+        left, right, top, bottom = 56, 18, 20, 44
+        plot_w = max(120, total_width - left - right)
+        plot_h = max(100, h - top - bottom)
+
+        def to_num(value: Any) -> float | None:
+            if value is None or value == "":
+                return None
+            if isinstance(value, (int, float)):
+                return float(value)
+            text = str(value).replace(" ", "").replace("\xa0", "").replace("%", "").replace(",", ".")
+            try:
+                return float(text)
+            except ValueError:
+                return None
+
+        ys = []
+        y2s = []
+        for row in rows:
+            y = to_num(row.get("y"))
+            y2 = to_num(row.get("y2"))
+            if y is not None:
+                ys.append(y)
+            if y2 is not None:
+                y2s.append(y2)
+        all_y = ys + y2s
+        if not all_y:
+            canvas.create_text(total_width / 2, h / 2, text="Нет числовых данных для графика", fill=c["muted"])
+            return
+        ymin = min(0.0, min(all_y))
+        ymax = max(all_y)
+        if ymax == ymin:
+            ymax = ymin + 1.0
+        span = ymax - ymin
+
+        # Сетка помогает читать значения без подсказок наведения.
+        for i in range(5):
+            val = ymin + span * i / 4
+            yy = top + plot_h - (val - ymin) / span * plot_h
+            canvas.create_line(left, yy, left + plot_w, yy, fill=c["grid"])
+            canvas.create_text(left - 8, yy, anchor="e", text=f"{val:,.0f}".replace(",", " "), fill=c["muted"], font=(getattr(self, "font_family", "Segoe UI"), 8))
+
+        n = len(rows)
+        step = plot_w / max(1, n)
+        bar_w = max(6, min(48, step * 0.55))
+
+        # Столбцы основного ряда: прогноз виден даже без линии тренда.
+        coords = []
+        coords2 = []
+        for i, row in enumerate(rows):
+            cx = left + step * i + step / 2
+            y = to_num(row.get("y"))
+            y2 = to_num(row.get("y2"))
+            if y is not None:
+                yy = top + plot_h - (y - ymin) / span * plot_h
+                y0 = top + plot_h - (0 - ymin) / span * plot_h
+                canvas.create_rectangle(cx - bar_w / 2, yy, cx + bar_w / 2, y0, fill=c["accent"], outline="")
+                coords.append((cx, yy))
+            if y2 is not None:
+                yy2 = top + plot_h - (y2 - ymin) / span * plot_h
+                coords2.append((cx, yy2))
+            label = str(row.get("label") or "")
+            if label and (n <= 18 or i % max(1, n // 10) == 0 or i == n - 1):
+                canvas.create_text(cx, h - 10, anchor="n", text=label[-10:], fill=c["muted"], font=(getattr(self, "font_family", "Segoe UI"), 8))
+
+        # Второй ряд (ETS или факт) рисуется линией для сравнения.
+        if len(coords2) > 1:
+            flat = [v for p in coords2 for v in p]
+            canvas.create_line(*flat, fill=c["ets"], width=2, smooth=True)
+            for x, y in coords2:
+                canvas.create_oval(x - 3, y - 3, x + 3, y + 3, fill=c["ets"], outline="")
+
+        # Линия основного ряда показывает направление прогноза.
+        if len(coords) > 1:
+            flat = [v for p in coords for v in p]
+            canvas.create_line(*flat, fill=c["accent2"], width=2, smooth=True)
+
+        # Подписи рядов нужны, чтобы не путать ансамбль и ETS.
+        lx = left + 6
+        canvas.create_rectangle(lx, 6, lx + 12, 14, fill=c["accent"], outline="")
+        canvas.create_text(lx + 16, 10, anchor="w", text=str(chart.get("y_label") or "Прогноз"), fill=c["ink"], font=(getattr(self, "font_family", "Segoe UI"), 8))
+        if coords2:
+            canvas.create_line(lx + 120, 10, lx + 136, 10, fill=c["ets"], width=2)
+            canvas.create_text(lx + 140, 10, anchor="w", text=str(chart.get("y2_label") or "Сравнение"), fill=c["ink"], font=(getattr(self, "font_family", "Segoe UI"), 8))
 
     def _render_dashboard_table(
         self, parent: ttk.LabelFrame, rows: list[dict[str, Any]], row: int
     ) -> None:
         """Показывает таблицу с поиском, сортировкой и прокруткой."""
+        c = DASHBOARD_COLORS
         if not rows:
-            ttk.Label(parent, text="Нет данных", style="Hint.TLabel").grid(
+            ttk.Label(parent, text="Нет данных", style="DashHint.TLabel").grid(
                 row=row, column=0, sticky=tk.W
             )
             return
         columns = list(rows[0].keys())
-        holder = ttk.Frame(parent, style="Card.TFrame")
+        holder = ttk.Frame(parent, style="DashInner.TFrame")
         holder.grid(row=row, column=0, sticky=tk.NSEW)
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(1, weight=1)
-        search = ttk.Frame(holder, style="Card.TFrame")
+        search = ttk.Frame(holder, style="DashInner.TFrame")
         search.grid(row=0, column=0, sticky=tk.EW, pady=(0, 6))
-        ttk.Label(search, text="Поиск:", style="Hint.TLabel").pack(side=tk.LEFT)
+        ttk.Label(search, text="Поиск:", style="DashHint.TLabel").pack(side=tk.LEFT)
         query_var = tk.StringVar()
-        entry = ttk.Entry(search, textvariable=query_var, width=28)
-        entry.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True)
-        _bind_tooltip(entry, "Фильтр строк по любому столбцу таблицы.")
-        table_holder = ttk.Frame(holder, style="Card.TFrame")
+        entry = tk.Entry(
+            search,
+            textvariable=query_var,
+            width=28,
+            bg=c["card"],
+            fg=c["ink"],
+            insertbackground=c["ink"],
+            relief=tk.FLAT,
+            highlightthickness=1,
+            highlightbackground=c["line"],
+            highlightcolor=c["accent"],
+        )
+        entry.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True, ipady=4)
+        _bind_tooltip(entry, "Фильтр строк по любому столбцу таблицы.", dashboard=True)
+        table_holder = ttk.Frame(holder, style="DashInner.TFrame")
         table_holder.grid(row=1, column=0, sticky=tk.NSEW)
         table_holder.columnconfigure(0, weight=1)
         table_holder.rowconfigure(0, weight=1)
@@ -2663,18 +3397,27 @@ class App(tk.Tk):
             columns=columns,
             show="headings",
             height=min(12, max(3, len(rows))),
+            style="Dash.Treeview",
         )
-        vertical = ttk.Scrollbar(table_holder, orient=tk.VERTICAL, command=tree.yview)
+        vertical = ttk.Scrollbar(
+            table_holder,
+            orient=tk.VERTICAL,
+            command=tree.yview,
+            style="Dash.Vertical.TScrollbar",
+        )
         horizontal = ttk.Scrollbar(
-            table_holder, orient=tk.HORIZONTAL, command=tree.xview
+            table_holder,
+            orient=tk.HORIZONTAL,
+            command=tree.xview,
+            style="Dash.Horizontal.TScrollbar",
         )
         tree.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
         tree.grid(row=0, column=0, sticky=tk.NSEW)
         vertical.grid(row=0, column=1, sticky=tk.NS)
         horizontal.grid(row=1, column=0, sticky=tk.EW)
         state: dict[str, Any] = {"sort": None, "reverse": False}
-        tree.tag_configure("odd", background=COLORS["row_alt"])
-        tree.tag_configure("even", background=COLORS["card"])
+        tree.tag_configure("odd", background=c["card_alt"])
+        tree.tag_configure("even", background=c["card"])
 
         def refresh() -> None:
             """Перестраивает видимые строки по поиску и выбранной сортировке."""
@@ -2742,7 +3485,7 @@ class App(tk.Tk):
             messagebox.showerror("Ошибка браузера", str(exc))
             return
         if not opened:
-            messagebox.showinfo("ML-дашборд", f"HTML сохранён: {path}")
+            messagebox.showinfo("Дашборд прогноза", f"HTML сохранён: {path}")
         self.dashboard_status_var.set(f"HTML: {path}")
 
     def _forecast_action(self, params: dict[str, Any]) -> Any:

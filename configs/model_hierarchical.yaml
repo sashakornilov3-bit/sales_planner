@@ -5,6 +5,8 @@ data:
   metric: units
   frequency: W
   max_rows_in_memory: 2000000
+  train_start: null        # YYYY-MM-DD; null = без нижней границы
+  max_train_weeks: null    # int; null = использовать всю доступную историю
 
 target:
   column: "Отгружено шт"
@@ -52,6 +54,16 @@ model:
     min_child_samples: 10
     subsample: 0.8
     colsample_bytree: 0.8
+  sample_weight:
+    enabled: false
+    mode: time_decay      # time_decay
+    half_life_weeks: 52   # вес уменьшается вдвое каждые N недель
+    min_weight: 0.1       # нижняя граница веса старых наблюдений
+  hurdle:
+    enabled: false         # двухуровневый фильтр нулевого спроса (PDF: Client-Day WAPE/BIAS)
+    tau: 0.35              # порог P(y>0): ниже — прогноз обнуляется
+    calibrate: false
+    min_positive_rows: 100
   tuning:
     enabled: false
     max_candidates: 4
@@ -79,8 +91,13 @@ model:
     stratify_by: "Категория"
 
 features:
+  allow_yearly_lag: false
   lags: [1, 2, 3, 4, 6, 8, 12]
   rolling_windows: [4, 8, 12, 26]
+  intermittency:
+    enabled: false         # признаки прерывистого спроса + days_since_last_sale
+    windows: [4, 8, 12]
+    alpha: 0.2
   entity_ids: ["Клиент", "Номенклатура"]
   spike:
     enabled: false
@@ -130,6 +147,14 @@ forecast:
   residual_quantiles: [0.10, 0.90]
   history_window_days: 120
   promo_scenario: none  # none | historical
+  bias_correction:
+    enabled: false
+    mode: global_multiplicative
+    source: validation_folds
+    folds: 2
+    clip_min: 0.7
+    clip_max: 1.3
+    min_actual: 1.0
   sum_control:
     enabled: true
     mode: reconcile  # cap | reconcile

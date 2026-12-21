@@ -101,6 +101,7 @@ model:
   objective: regression_l1
   objective_params: {}
 features:
+  allow_yearly_lag: false
   lags:
   - 1
   - 2

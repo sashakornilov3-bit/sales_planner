@@ -1,0 +1,859 @@
+=== Full build started 21.12.2026 12:28:09,28 === 
+Log: C:\sales_planner\build.log
+=== Building exe (PyInstaller) ===
+=== EXE build started 21.12.2026 12:28:09,32 === 
+Using Python: C:\Program Files\Python311\python.exe
+Python 3.11.1
+Tkinter: OK
+Defaulting to user installation because normal site-packages is not writeable
+Collecting pyinstaller
+  Using cached pyinstaller-6.22.3-py3-none-win_amd64.whl.metadata (8.5 kB)
+Requirement already satisfied: pandas>=2.2 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from -r requirements.txt (line 2)) (3.0.1)
+Requirement already satisfied: openpyxl>=3.1 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from -r requirements.txt (line 3)) (3.1.5)
+Collecting pyarrow>=17 (from -r requirements.txt (line 4))
+  Downloading pyarrow-26.0.1-cp311-cp311-win_amd64.whl.metadata (3.0 kB)
+Collecting PyYAML>=6 (from -r requirements.txt (line 5))
+  Downloading pyyaml-6.0.5-cp311-cp311-win_amd64.whl.metadata (2.4 kB)
+Collecting holidays>=0.69 (from -r requirements.txt (line 6))
+  Downloading holidays-0.111-py3-none-any.whl.metadata (63 kB)
+Collecting lightgbm>=4.5 (from -r requirements.txt (line 7))
+  Using cached lightgbm-4.7.0-py3-none-win_amd64.whl.metadata (18 kB)
+Collecting statsmodels>=0.14 (from -r requirements.txt (line 8))
+  Downloading statsmodels-0.15.0-cp311-cp311-win_amd64.whl.metadata (9.6 kB)
+Collecting prefect<4,>=3 (from -r requirements.txt (line 9))
+  Downloading prefect-3.9.8-py3-none-any.whl.metadata (14 kB)
+Collecting jinja2>=3.1 (from -r requirements.txt (line 10))
+  Using cached jinja2-3.1.6-py3-none-any.whl.metadata (2.9 kB)
+Requirement already satisfied: plotly>=5.20 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from -r requirements.txt (line 11)) (7.2.0)
+Collecting streamlit>=1.49 (from -r requirements.txt (line 12))
+  Using cached streamlit-1.68.0-py3-none-any.whl.metadata (14 kB)
+Collecting pytest>=8 (from -r requirements.txt (line 15))
+  Using cached pytest-9.2.0-py3-none-any.whl.metadata (7.9 kB)
+Collecting aiosqlite<1.0.0,>=0.17.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached aiosqlite-0.22.1-py3-none-any.whl.metadata (4.3 kB)
+Collecting alembic<2.0.0,>=1.7.5 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached alembic-1.20.1-py3-none-any.whl.metadata (7.3 kB)
+Collecting amplitude-analytics<2.0.0,>=1.2.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached amplitude_analytics-1.3.0-py3-none-any.whl.metadata (3.2 kB)
+Collecting anyio<5.0.0,>=4.4.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+Collecting apprise<3.0.0,>=2.2.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading apprise-2.4.0-py3-none-any.whl.metadata (80 kB)
+Collecting asgi-lifespan<3.0,>=1.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached asgi_lifespan-2.1.0-py3-none-any.whl.metadata (10 kB)
+Collecting asyncpg<1.0.0,>=0.23 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading asyncpg-0.32.0-cp311-cp311-win_amd64.whl.metadata (4.5 kB)
+Collecting cachetools<9,>=5.3 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached cachetools-8.0.5-py3-none-any.whl.metadata (5.6 kB)
+Collecting certifi>=2026.10.19 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+Collecting click<9,>=8.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+Collecting cloudpickle<4.0,>=2.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached cloudpickle-3.1.3-py3-none-any.whl.metadata (7.1 kB)
+Collecting coolname<6.0.0,>=1.0.4 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached coolname-5.0.0-py3-none-any.whl.metadata (4.9 kB)
+Collecting cryptography>=36.0.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached cryptography-51.0.1-cp311-abi3-win_amd64.whl.metadata (4.5 kB)
+Collecting cyclopts>=4.8.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading cyclopts-5.8.1-py3-none-any.whl.metadata (12 kB)
+Collecting dateparser<2.0.0,>=1.1.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached dateparser-1.5.1-py3-none-any.whl.metadata (58 kB)
+Collecting docker<8.0,>=4.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached docker-7.2.0-py3-none-any.whl.metadata (3.8 kB)
+Collecting exceptiongroup>=1.0.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached exceptiongroup-1.3.2-py3-none-any.whl.metadata (7.1 kB)
+Collecting fastapi<0.166,>=0.165 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading fastapi-0.165.2-py3-none-any.whl.metadata (27 kB)
+Collecting fsspec>=2022.5.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached fsspec-2026.9.0-py3-none-any.whl.metadata (10 kB)
+Collecting graphviz>=0.20.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached graphviz-0.21-py3-none-any.whl.metadata (12 kB)
+Collecting griffe<3.0.0,>=0.49.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached griffe-2.4.1-py3-none-any.whl.metadata (11 kB)
+Collecting httpcore<2.0.0,>=1.0.5 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+Collecting httpx!=0.23.2,>=0.23 (from httpx[http2]!=0.23.2,>=0.23->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached httpx-0.29.0-py3-none-any.whl.metadata (7.1 kB)
+Collecting humanize<5.0.0,>=4.9.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached humanize-4.17.0-py3-none-any.whl.metadata (8.2 kB)
+Collecting jinja2-humanize-extension>=0.4.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached jinja2_humanize_extension-0.4.1-py3-none-any.whl.metadata (3.8 kB)
+Collecting jsonpatch<2.0,>=1.32 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading jsonpatch-1.49-py3-none-any.whl.metadata (4.9 kB)
+Collecting jsonschema<5.0.0,>=4.18.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached jsonschema-4.26.0-py3-none-any.whl.metadata (7.6 kB)
+Collecting opentelemetry-api<2.0.0,>=1.27.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading opentelemetry_api-1.46.2-py3-none-any.whl.metadata (1.5 kB)
+Requirement already satisfied: packaging<27,>=21.3 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from prefect<4,>=3->-r requirements.txt (line 9)) (26.0)
+Collecting pathspec>=0.10.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pathspec-1.1.1-py3-none-any.whl.metadata (14 kB)
+Collecting pendulum<4,>=3.1.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading pendulum-3.3.0-cp311-cp311-win_amd64.whl.metadata (7.0 kB)
+Collecting pluggy>=1.6.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+Collecting prometheus-client>=0.20.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading prometheus_client-0.27.0-py3-none-any.whl.metadata (2.0 kB)
+Collecting pydantic!=2.11.0,!=2.11.1,!=2.11.2,!=2.11.3,!=2.11.4,<3.0.0,>=2.10.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+Collecting pydantic-core<3.0.0,>=2.12.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading pydantic_core-2.50.5-cp311-cp311-win_amd64.whl.metadata (6.7 kB)
+Collecting pydantic-extra-types<3.0.0,>=2.8.2 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pydantic_extra_types-2.11.1-py3-none-any.whl.metadata (4.2 kB)
+Collecting pydantic-settings<3.0.0,>=2.9.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pydantic_settings-2.16.4-py3-none-any.whl.metadata (4.0 kB)
+Collecting pydocket>=0.27.2 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading pydocket-0.36.2-py3-none-any.whl.metadata (6.3 kB)
+Requirement already satisfied: python-dateutil<3.0.0,>=2.8.2 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from prefect<4,>=3->-r requirements.txt (line 9)) (2.9.0.post0)
+Collecting python-slugify<9.3,>=9 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading python_slugify-9.2.1-py3-none-any.whl.metadata (13 kB)
+Collecting pytz<2027,>=2021.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pytz-2026.6-py2.py3-none-any.whl.metadata (22 kB)
+Collecting readchar<5.0.0,>=4.0.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached readchar-4.2.2-py3-none-any.whl.metadata (7.5 kB)
+Collecting redis>=8.2.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading redis-8.2.1-py3-none-any.whl.metadata (18 kB)
+Collecting rfc3339-validator<0.2.0,>=0.1.4 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached rfc3339_validator-0.1.4-py2.py3-none-any.whl.metadata (1.5 kB)
+Collecting rich<16.0,>=11.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached rich-15.0.0-py3-none-any.whl.metadata (18 kB)
+Collecting ruamel-yaml!=0.19.0,>=0.17.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached ruamel_yaml-0.19.1-py3-none-any.whl.metadata (16 kB)
+Collecting semver>=3.0.4 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading semver-3.2.2-py3-none-any.whl.metadata (5.1 kB)
+Collecting sniffio<2.0.0,>=1.3.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached sniffio-1.3.1-py3-none-any.whl.metadata (3.9 kB)
+Collecting sqlalchemy<3.0.0,>=2.0 (from sqlalchemy[asyncio]<3.0.0,>=2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading sqlalchemy-2.1.10-cp311-cp311-win_amd64.whl.metadata (9.9 kB)
+Collecting starlette>=1.0.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading starlette-1.11.2-py3-none-any.whl.metadata (6.8 kB)
+Collecting toml>=0.10.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached toml-0.10.2-py2.py3-none-any.whl.metadata (7.1 kB)
+Requirement already satisfied: typing-extensions<5.0.0,>=4.10.0 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from prefect<4,>=3->-r requirements.txt (line 9)) (4.15.0)
+Collecting uvicorn!=0.29.0,>=0.14.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading uvicorn-0.58.0-py3-none-any.whl.metadata (6.8 kB)
+Collecting websockets<18,>=15.0.1 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading websockets-17.4-cp311-cp311-win_amd64.whl.metadata (6.5 kB)
+Collecting whenever<0.12.0,>=0.10.5 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading whenever-0.11.1-cp311-cp311-win_amd64.whl.metadata (12 kB)
+Collecting MarkupSafe>=2.0 (from jinja2>=3.1->-r requirements.txt (line 10))
+  Downloading markupsafe-3.0.4-cp311-cp311-win_amd64.whl.metadata (2.8 kB)
+Collecting Mako (from alembic<2.0.0,>=1.7.5->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached mako-1.4.3-py3-none-any.whl.metadata (2.9 kB)
+Collecting idna>=2.8 (from anyio<5.0.0,>=4.4.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+Collecting typing-extensions<5.0.0,>=4.10.0 (from prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+Collecting requests (from apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
+Collecting urllib3 (from apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading urllib3-2.8.1-py3-none-any.whl.metadata (6.9 kB)
+Collecting requests-oauthlib (from apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached requests_oauthlib-2.0.0-py2.py3-none-any.whl.metadata (11 kB)
+Collecting markdown (from apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached markdown-3.11.4-py3-none-any.whl.metadata (5.1 kB)
+Requirement already satisfied: tzdata in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9)) (2025.3)
+Requirement already satisfied: regex>=2024.9.11 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from dateparser<2.0.0,>=1.1.1->prefect<4,>=3->-r requirements.txt (line 9)) (2026.5.9)
+Collecting tzlocal>=0.2 (from dateparser<2.0.0,>=1.1.1->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached tzlocal-5.4.5-py3-none-any.whl.metadata (7.7 kB)
+Collecting pywin32>=304 (from docker<8.0,>=4.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading pywin32-312-cp311-cp311-win_amd64.whl.metadata (11 kB)
+Collecting typing-inspection>=0.4.2 (from fastapi<0.166,>=0.165->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+Collecting annotated-doc>=0.0.2 (from fastapi<0.166,>=0.165->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached annotated_doc-0.0.7-py3-none-any.whl.metadata (6.4 kB)
+Collecting griffecli==2.4.1 (from griffe<3.0.0,>=0.49.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached griffecli-2.4.1-py3-none-any.whl.metadata (1.7 kB)
+Collecting griffelib==2.4.1 (from griffe<3.0.0,>=0.49.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached griffelib-2.4.1-py3-none-any.whl.metadata (1.9 kB)
+Collecting colorama>=0.4 (from griffecli==2.4.1->griffe<3.0.0,>=0.49.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached colorama-0.4.6-py2.py3-none-any.whl.metadata (17 kB)
+Collecting h11>=0.16 (from httpcore<2.0.0,>=1.0.5->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+Collecting jsonpointer>=3.8 (from jsonpatch<2.0,>=1.32->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached jsonpointer-3.12-py3-none-any.whl.metadata (2.7 kB)
+Collecting attrs>=22.2.0 (from jsonschema<5.0.0,>=4.18.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached attrs-26.1.0-py3-none-any.whl.metadata (8.8 kB)
+Collecting jsonschema-specifications>=2023.03.6 (from jsonschema<5.0.0,>=4.18.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached jsonschema_specifications-2025.9.1-py3-none-any.whl.metadata (2.9 kB)
+Collecting referencing>=0.28.4 (from jsonschema<5.0.0,>=4.18.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached referencing-0.37.0-py3-none-any.whl.metadata (2.8 kB)
+Collecting rpds-py>=0.25.0 (from jsonschema<5.0.0,>=4.18.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading rpds_py-2026.9.1-cp311-cp311-win_amd64.whl.metadata (4.2 kB)
+Collecting annotated-types>=0.6.0 (from pydantic!=2.11.0,!=2.11.1,!=2.11.2,!=2.11.3,!=2.11.4,<3.0.0,>=2.10.1->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached annotated_types-0.8.0-py3-none-any.whl.metadata (15 kB)
+Collecting python-dotenv>=1.2.2 (from pydantic-settings<3.0.0,>=2.9.1->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached python_dotenv-1.2.4-py3-none-any.whl.metadata (29 kB)
+Requirement already satisfied: six>=1.5 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from python-dateutil<3.0.0,>=2.8.2->prefect<4,>=3->-r requirements.txt (line 9)) (1.17.0)
+Collecting text-unidecode>=1.3 (from python-slugify<9.3,>=9->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached text_unidecode-1.3-py2.py3-none-any.whl.metadata (2.4 kB)
+Collecting markdown-it-py>=2.2.0 (from rich<16.0,>=11.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading markdown_it_py-4.4.0-py3-none-any.whl.metadata (8.1 kB)
+Collecting pygments<3.0.0,>=2.13.0 (from rich<16.0,>=11.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached pygments-2.21.0-py3-none-any.whl.metadata (2.5 kB)
+Collecting greenlet>=1 (from sqlalchemy[asyncio]<3.0.0,>=2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading greenlet-3.5.6-cp311-cp311-win_amd64.whl.metadata (3.9 kB)
+Collecting altgraph (from pyinstaller)
+  Using cached altgraph-0.17.5-py2.py3-none-any.whl.metadata (7.5 kB)
+Collecting pefile>=2022.5.30 (from pyinstaller)
+  Using cached pefile-2024.8.26-py3-none-any.whl.metadata (1.4 kB)
+Collecting pyinstaller-hooks-contrib>=2026.7 (from pyinstaller)
+  Downloading pyinstaller_hooks_contrib-2026.11-py3-none-any.whl.metadata (16 kB)
+Collecting pywin32-ctypes>=0.2.1 (from pyinstaller)
+  Using cached pywin32_ctypes-0.2.3-py3-none-any.whl.metadata (3.9 kB)
+Requirement already satisfied: setuptools>=42.0.0 in C:\Program Files\Python311\Lib\site-packages (from pyinstaller) (65.5.0)
+Requirement already satisfied: numpy>=1.26.0 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from pandas>=2.2->-r requirements.txt (line 2)) (2.4.2)
+Requirement already satisfied: et-xmlfile in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from openpyxl>=3.1->-r requirements.txt (line 3)) (2.0.0)
+Requirement already satisfied: narwhals>=1.15 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from lightgbm>=4.5->-r requirements.txt (line 7)) (2.30.0)
+Requirement already satisfied: scipy in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from lightgbm>=4.5->-r requirements.txt (line 7)) (1.17.1)
+Collecting patsy>=0.5.6 (from statsmodels>=0.14->-r requirements.txt (line 8))
+  Using cached patsy-1.0.3-py2.py3-none-any.whl.metadata (3.7 kB)
+Collecting formulaic>=1.1.0 (from statsmodels>=0.14->-r requirements.txt (line 8))
+  Using cached formulaic-1.2.2-py3-none-any.whl.metadata (7.0 kB)
+Collecting altair!=5.4.0,!=5.4.1,<7,>=5.0.0 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Downloading altair-6.4.0-py3-none-any.whl.metadata (9.7 kB)
+Requirement already satisfied: pillow<14,>=9.2.0 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from streamlit>=1.49->-r requirements.txt (line 12)) (12.1.1)
+Collecting pydeck<1,>=0.8.0b4 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Downloading pydeck-0.9.4-py2.py3-none-any.whl.metadata (4.2 kB)
+Collecting protobuf<8,>=5.26.1 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Downloading protobuf-7.37.1-cp310-abi3-win_amd64.whl.metadata (587 bytes)
+Collecting python-multipart<1,>=0.0.10 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Downloading python_multipart-0.0.37-py3-none-any.whl.metadata (6.5 kB)
+Collecting itsdangerous<3,>=2.1.2 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Using cached itsdangerous-2.2.0-py3-none-any.whl.metadata (1.9 kB)
+Collecting watchdog<8,>=2.1.5 (from streamlit>=1.49->-r requirements.txt (line 12))
+  Using cached watchdog-7.1.1-py3-none-win_amd64.whl.metadata (69 kB)
+Collecting charset_normalizer<4,>=2 (from requests->apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl.metadata (44 kB)
+Collecting iniconfig>=2 (from pytest>=8->-r requirements.txt (line 15))
+  Using cached iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+Requirement already satisfied: cffi>=2.0.0 in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from cryptography>=36.0.1->prefect<4,>=3->-r requirements.txt (line 9)) (2.1.1)
+Requirement already satisfied: pycparser in C:\Users\User\AppData\Roaming\Python\Python311\site-packages (from cffi>=2.0.0->cryptography>=36.0.1->prefect<4,>=3->-r requirements.txt (line 9)) (3.12)
+Collecting docstring-parser<4.0,>=0.15 (from cyclopts>=4.8.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached docstring_parser-0.18.0-py3-none-any.whl.metadata (3.5 kB)
+Collecting rich-rst<3,>=2.0.1 (from cyclopts>=4.8.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached rich_rst-2.2.0-py3-none-any.whl.metadata (5.0 kB)
+Collecting interface-meta>=1.2.0 (from formulaic>=1.1.0->statsmodels>=0.14->-r requirements.txt (line 8))
+  Using cached interface_meta-2.0.1-py3-none-any.whl.metadata (6.4 kB)
+Collecting wrapt>=1.0 (from formulaic>=1.1.0->statsmodels>=0.14->-r requirements.txt (line 8))
+  Downloading wrapt-2.5.2-cp311-cp311-win_amd64.whl.metadata (7.7 kB)
+Collecting h2<5,>=3 (from httpx[http2]!=0.23.2,>=0.23->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached h2-4.4.1-py3-none-any.whl.metadata (3.8 kB)
+Collecting hyperframe<7,>=6.1 (from h2<5,>=3->httpx[http2]!=0.23.2,>=0.23->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading hyperframe-6.2.0-py3-none-any.whl.metadata (3.4 kB)
+Collecting hpack<5,>=4.2 (from h2<5,>=3->httpx[http2]!=0.23.2,>=0.23->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached hpack-4.2.0-py3-none-any.whl.metadata (3.3 kB)
+Collecting mdurl~=0.1 (from markdown-it-py>=2.2.0->rich<16.0,>=11.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached mdurl-0.1.2-py3-none-any.whl.metadata (1.6 kB)
+Collecting burner-redis>=0.1.7 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached burner_redis-0.1.7-cp310-abi3-win_amd64.whl.metadata (4.9 kB)
+Collecting cronsim>=2.6 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached cronsim-2.9-py3-none-any.whl.metadata (6.9 kB)
+Collecting py-key-value-aio>=0.3.0 (from py-key-value-aio[memory,redis]>=0.3.0->pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached py_key_value_aio-0.5.0-py3-none-any.whl.metadata (16 kB)
+Collecting python-json-logger>=2.0.7 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached python_json_logger-4.2.0-py3-none-any.whl.metadata (2.9 kB)
+Collecting typer>=0.15.1 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading typer-0.29.5-py3-none-any.whl.metadata (16 kB)
+Collecting uncalled-for>=0.6.3 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading uncalled_for-0.7.0-py3-none-any.whl.metadata (5.4 kB)
+Collecting watchfiles>=1.1.1 (from pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached watchfiles-1.3.0-cp310-abi3-win_amd64.whl.metadata (5.0 kB)
+Collecting beartype>=0.20.0 (from py-key-value-aio>=0.3.0->py-key-value-aio[memory,redis]>=0.3.0->pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached beartype-0.23.1-py3-none-any.whl.metadata (35 kB)
+Collecting async-timeout>=4.0.3 (from redis>=8.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Downloading async_timeout-5.0.1-py3-none-any.whl.metadata (5.1 kB)
+Collecting shellingham>=1.3.0 (from typer>=0.15.1->pydocket>=0.27.2->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached shellingham-1.5.4-py2.py3-none-any.whl.metadata (3.5 kB)
+Collecting oauthlib>=3.0.0 (from requests-oauthlib->apprise<3.0.0,>=2.2.0->prefect<4,>=3->-r requirements.txt (line 9))
+  Using cached oauthlib-4.0.1-py3-none-any.whl.metadata (8.6 kB)
+Downloading prefect-3.9.8-py3-none-any.whl (7.1 MB)
+   ---------------------------------------- 7.1/7.1 MB 1.4 MB/s  0:00:05
+Downloading pyyaml-6.0.5-cp311-cp311-win_amd64.whl (162 kB)
+Using cached jinja2-3.1.6-py3-none-any.whl (134 kB)
+Using cached aiosqlite-0.22.1-py3-none-any.whl (17 kB)
+Using cached alembic-1.20.1-py3-none-any.whl (270 kB)
+Using cached amplitude_analytics-1.3.0-py3-none-any.whl (24 kB)
+Using cached anyio-4.16.0-py3-none-any.whl (134 kB)
+Downloading apprise-2.4.0-py3-none-any.whl (2.9 MB)
+   ---------------------------------------- 2.9/2.9 MB 1.6 MB/s  0:00:01
+Using cached asgi_lifespan-2.1.0-py3-none-any.whl (10 kB)
+Downloading asyncpg-0.32.0-cp311-cp311-win_amd64.whl (610 kB)
+   ---------------------------------------- 610.5/610.5 kB 2.2 MB/s  0:00:00
+Using cached cachetools-8.0.5-py3-none-any.whl (19 kB)
+Using cached click-8.5.1-py3-none-any.whl (126 kB)
+Using cached cloudpickle-3.1.3-py3-none-any.whl (22 kB)
+Using cached coolname-5.0.0-py3-none-any.whl (47 kB)
+Using cached dateparser-1.5.1-py3-none-any.whl (376 kB)
+Using cached docker-7.2.0-py3-none-any.whl (148 kB)
+Downloading fastapi-0.165.2-py3-none-any.whl (160 kB)
+Using cached griffe-2.4.1-py3-none-any.whl (5.1 kB)
+Using cached griffecli-2.4.1-py3-none-any.whl (11 kB)
+Using cached griffelib-2.4.1-py3-none-any.whl (172 kB)
+Using cached httpcore-1.0.9-py3-none-any.whl (78 kB)
+Using cached humanize-4.17.0-py3-none-any.whl (133 kB)
+Downloading jsonpatch-1.49-py3-none-any.whl (27 kB)
+Using cached jsonschema-4.26.0-py3-none-any.whl (90 kB)
+Downloading opentelemetry_api-1.46.2-py3-none-any.whl (66 kB)
+Downloading pendulum-3.3.0-cp311-cp311-win_amd64.whl (259 kB)
+Using cached pydantic-2.14.4-py3-none-any.whl (494 kB)
+Downloading pydantic_core-2.50.5-cp311-cp311-win_amd64.whl (2.3 MB)
+   ---------------------------------------- 2.3/2.3 MB 1.5 MB/s  0:00:01
+Using cached pydantic_extra_types-2.11.1-py3-none-any.whl (79 kB)
+Using cached pydantic_settings-2.16.4-py3-none-any.whl (85 kB)
+Downloading python_slugify-9.2.1-py3-none-any.whl (17 kB)
+Using cached pytz-2026.6-py2.py3-none-any.whl (506 kB)
+Using cached readchar-4.2.2-py3-none-any.whl (9.4 kB)
+Using cached rfc3339_validator-0.1.4-py2.py3-none-any.whl (3.5 kB)
+Using cached rich-15.0.0-py3-none-any.whl (310 kB)
+Using cached pygments-2.21.0-py3-none-any.whl (1.3 MB)
+Using cached sniffio-1.3.1-py3-none-any.whl (10 kB)
+Downloading sqlalchemy-2.1.10-cp311-cp311-win_amd64.whl (2.5 MB)
+   ---------------------------------------- 2.5/2.5 MB 1.1 MB/s  0:00:02
+Using cached typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Downloading websockets-17.4-cp311-cp311-win_amd64.whl (219 kB)
+Downloading whenever-0.11.1-cp311-cp311-win_amd64.whl (574 kB)
+   ---------------------------------------- 574.6/574.6 kB 499.9 kB/s  0:00:01
+Using cached pyinstaller-6.22.3-py3-none-win_amd64.whl (1.5 MB)
+Downloading pyarrow-26.0.1-cp311-cp311-win_amd64.whl (29.0 MB)
+   ---------------------------------------- 29.0/29.0 MB 1.2 MB/s  0:00:24
+Downloading holidays-0.111-py3-none-any.whl (2.1 MB)
+   ---------------------------------------- 2.1/2.1 MB 1.5 MB/s  0:00:01
+Using cached lightgbm-4.7.0-py3-none-win_amd64.whl (1.4 MB)
+Downloading statsmodels-0.15.0-cp311-cp311-win_amd64.whl (11.4 MB)
+   ---------------------------------------- 11.4/11.4 MB 1.4 MB/s  0:00:08
+Using cached streamlit-1.68.0-py3-none-any.whl (11.4 MB)
+Downloading altair-6.4.0-py3-none-any.whl (799 kB)
+   ---------------------------------------- 799.0/799.0 kB 592.6 kB/s  0:00:01
+Using cached itsdangerous-2.2.0-py3-none-any.whl (16 kB)
+Downloading protobuf-7.37.1-cp310-abi3-win_amd64.whl (473 kB)
+Downloading pydeck-0.9.4-py2.py3-none-any.whl (13.1 MB)
+   ---------------------------------------- 13.1/13.1 MB 980.7 kB/s  0:00:13
+Downloading python_multipart-0.0.37-py3-none-any.whl (33 kB)
+Using cached requests-2.34.2-py3-none-any.whl (73 kB)
+Downloading charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl (212 kB)
+Downloading idna-3.22-py3-none-any.whl (70 kB)
+Downloading starlette-1.11.2-py3-none-any.whl (81 kB)
+Downloading urllib3-2.8.1-py3-none-any.whl (137 kB)
+Downloading uvicorn-0.58.0-py3-none-any.whl (89 kB)
+Using cached watchdog-7.1.1-py3-none-win_amd64.whl (116 kB)
+Using cached pytest-9.2.0-py3-none-any.whl (411 kB)
+Using cached pluggy-1.7.0-py3-none-any.whl (27 kB)
+Using cached annotated_doc-0.0.7-py3-none-any.whl (5.3 kB)
+Using cached annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Using cached attrs-26.1.0-py3-none-any.whl (67 kB)
+Using cached certifi-2026.11.20-py3-none-any.whl (127 kB)
+Using cached colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+Using cached cryptography-51.0.1-cp311-abi3-win_amd64.whl (4.0 MB)
+Downloading cyclopts-5.8.1-py3-none-any.whl (311 kB)
+Using cached docstring_parser-0.18.0-py3-none-any.whl (22 kB)
+Using cached rich_rst-2.2.0-py3-none-any.whl (279 kB)
+Using cached exceptiongroup-1.3.2-py3-none-any.whl (16 kB)
+Using cached formulaic-1.2.2-py3-none-any.whl (118 kB)
+Using cached fsspec-2026.9.0-py3-none-any.whl (221 kB)
+Using cached graphviz-0.21-py3-none-any.whl (47 kB)
+Downloading greenlet-3.5.6-cp311-cp311-win_amd64.whl (323 kB)
+Using cached h11-0.16.0-py3-none-any.whl (37 kB)
+Using cached httpx-0.29.0-py3-none-any.whl (73 kB)
+Using cached h2-4.4.1-py3-none-any.whl (62 kB)
+Using cached hpack-4.2.0-py3-none-any.whl (34 kB)
+Downloading hyperframe-6.2.0-py3-none-any.whl (15 kB)
+Using cached iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Using cached interface_meta-2.0.1-py3-none-any.whl (15 kB)
+Using cached jinja2_humanize_extension-0.4.1-py3-none-any.whl (4.9 kB)
+Using cached jsonpointer-3.12-py3-none-any.whl (10 kB)
+Using cached jsonschema_specifications-2025.9.1-py3-none-any.whl (18 kB)
+Downloading markdown_it_py-4.4.0-py3-none-any.whl (100 kB)
+Using cached mdurl-0.1.2-py3-none-any.whl (10.0 kB)
+Downloading markupsafe-3.0.4-cp311-cp311-win_amd64.whl (14 kB)
+Using cached pathspec-1.1.1-py3-none-any.whl (57 kB)
+Using cached patsy-1.0.3-py2.py3-none-any.whl (233 kB)
+Using cached pefile-2024.8.26-py3-none-any.whl (74 kB)
+Downloading prometheus_client-0.27.0-py3-none-any.whl (68 kB)
+Downloading pydocket-0.36.2-py3-none-any.whl (214 kB)
+Using cached burner_redis-0.1.7-cp310-abi3-win_amd64.whl (1.1 MB)
+Using cached cronsim-2.9-py3-none-any.whl (14 kB)
+Using cached py_key_value_aio-0.5.0-py3-none-any.whl (172 kB)
+Using cached beartype-0.23.1-py3-none-any.whl (1.6 MB)
+Downloading pyinstaller_hooks_contrib-2026.11-py3-none-any.whl (469 kB)
+Using cached python_dotenv-1.2.4-py3-none-any.whl (23 kB)
+Using cached python_json_logger-4.2.0-py3-none-any.whl (14 kB)
+Downloading pywin32-312-cp311-cp311-win_amd64.whl (6.9 MB)
+   ---------------------------------------- 6.9/6.9 MB 603.5 kB/s  0:00:11
+Using cached pywin32_ctypes-0.2.3-py3-none-any.whl (30 kB)
+Downloading redis-8.2.1-py3-none-any.whl (752 kB)
+   ---------------------------------------- 752.1/752.1 kB 2.8 MB/s  0:00:00
+Downloading async_timeout-5.0.1-py3-none-any.whl (6.2 kB)
+Using cached referencing-0.37.0-py3-none-any.whl (26 kB)
+Downloading rpds_py-2026.9.1-cp311-cp311-win_amd64.whl (226 kB)
+Using cached ruamel_yaml-0.19.1-py3-none-any.whl (118 kB)
+Downloading semver-3.2.2-py3-none-any.whl (20 kB)
+Using cached text_unidecode-1.3-py2.py3-none-any.whl (78 kB)
+Using cached toml-0.10.2-py2.py3-none-any.whl (16 kB)
+Downloading typer-0.29.5-py3-none-any.whl (124 kB)
+Using cached shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)
+Using cached typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Using cached tzlocal-5.4.5-py3-none-any.whl (18 kB)
+Downloading uncalled_for-0.7.0-py3-none-any.whl (23 kB)
+Using cached watchfiles-1.3.0-cp310-abi3-win_amd64.whl (290 kB)
+Downloading wrapt-2.5.2-cp311-cp311-win_amd64.whl (106 kB)
+Using cached altgraph-0.17.5-py2.py3-none-any.whl (21 kB)
+Using cached mako-1.4.3-py3-none-any.whl (80 kB)
+Using cached markdown-3.11.4-py3-none-any.whl (119 kB)
+Using cached requests_oauthlib-2.0.0-py2.py3-none-any.whl (24 kB)
+Using cached oauthlib-4.0.1-py3-none-any.whl (161 kB)
+Installing collected packages: text-unidecode, pytz, altgraph, wrapt, websockets, watchdog, urllib3, uncalled-for, tzlocal, typing-extensions, toml, sniffio, shellingham, semver, ruamel-yaml, rpds-py, rfc3339-validator, readchar, PyYAML, pywin32-ctypes, pywin32, python-slugify, python-multipart, python-json-logger, python-dotenv, pyinstaller-hooks-contrib, pygments, pyarrow, protobuf, prometheus-client, pluggy, pefile, patsy, pathspec, oauthlib, mdurl, MarkupSafe, markdown, jsonpointer, itsdangerous, interface-meta, iniconfig, idna, hyperframe, humanize, hpack, h11, griffelib, greenlet, graphviz, fsspec, docstring-parser, cronsim, coolname, colorama, cloudpickle, click, charset_normalizer, certifi, cachetools, burner-redis, beartype, attrs, asyncpg, async-timeout, annotated-types, annotated-doc, amplitude-analytics, aiosqlite, whenever, uvicorn, typing-inspection, sqlalchemy, requests, referencing, redis, pytest, pyinstaller, pydantic-core, py-key-value-aio, pendulum, opentelemetry-api, markdown-it-py, Mako, lightgbm, jsonpatch, jinja2, httpcore, holidays, h2, griffecli, exceptiongroup, dateparser, cryptography, asgi-lifespan, anyio, watchfiles, starlette, rich, requests-oauthlib, pydeck, pydantic, jsonschema-specifications, jinja2-humanize-extension, httpx, griffe, formulaic, docker, alembic, typer, statsmodels, rich-rst, pydantic-settings, pydantic-extra-types, jsonschema, fastapi, apprise, pydocket, cyclopts, altair, streamlit, prefect
+  WARNING: The script websockets.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script watchmedo.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  Attempting uninstall: typing-extensions
+    Found existing installation: typing_extensions 4.15.0
+    Uninstalling typing_extensions-4.15.0:
+      Successfully uninstalled typing_extensions-4.15.0
+  WARNING: The script pysemver.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The scripts pywin32_postinstall.exe and pywin32_testall.exe are installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script slugify.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script dotenv.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script pygmentize.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script markdown_py.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script idna.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script coolname.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script normalizer.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script uvicorn.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The scripts py.test.exe and pytest.exe are installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The scripts pyi-archive_viewer.exe, pyi-bindepend.exe, pyi-grab_version.exe, pyi-makespec.exe, pyi-set_version.exe and pyinstaller.exe are installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script markdown-it.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script mako-render.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The scripts jsondiff.exe and jsonpatch.exe are installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script holidays-ics.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script griffecli.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script dateparser-download.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script watchfiles.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script httpx.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script griffe.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script alembic.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script typer.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script jsonschema.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script fastapi.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script apprise.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script docket.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script cyclopts.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script streamlit.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+  WARNING: The script prefect.exe is installed in 'C:\Users\User\AppData\Roaming\Python\Python311\Scripts' which is not on PATH.
+  Consider adding this directory to PATH or, if you prefer to suppress this warning, use --no-warn-script-location.
+
+Successfully installed Mako-1.4.3 MarkupSafe-3.0.4 PyYAML-6.0.5 aiosqlite-0.22.1 alembic-1.20.1 altair-6.4.0 altgraph-0.17.5 amplitude-analytics-1.3.0 annotated-doc-0.0.7 annotated-types-0.8.0 anyio-4.16.0 apprise-2.4.0 asgi-lifespan-2.1.0 async-timeout-5.0.1 asyncpg-0.32.0 attrs-26.1.0 beartype-0.23.1 burner-redis-0.1.7 cachetools-8.0.5 certifi-2026.11.20 charset_normalizer-3.5.3 click-8.5.1 cloudpickle-3.1.3 colorama-0.4.6 coolname-5.0.0 cronsim-2.9 cryptography-51.0.1 cyclopts-5.8.1 dateparser-1.5.1 docker-7.2.0 docstring-parser-0.18.0 exceptiongroup-1.3.2 fastapi-0.165.2 formulaic-1.2.2 fsspec-2026.9.0 graphviz-0.21 greenlet-3.5.6 griffe-2.4.1 griffecli-2.4.1 griffelib-2.4.1 h11-0.16.0 h2-4.4.1 holidays-0.111 hpack-4.2.0 httpcore-1.0.9 httpx-0.29.0 humanize-4.17.0 hyperframe-6.2.0 idna-3.22 iniconfig-2.3.1 interface-meta-2.0.1 itsdangerous-2.2.0 jinja2-3.1.6 jinja2-humanize-extension-0.4.1 jsonpatch-1.49 jsonpointer-3.12 jsonschema-4.26.0 jsonschema-specifications-2025.9.1 lightgbm-4.7.0 markdown-3.11.4 markdown-it-py-4.4.0 mdurl-0.1.2 oauthlib-4.0.1 opentelemetry-api-1.46.2 pathspec-1.1.1 patsy-1.0.3 pefile-2024.8.26 pendulum-3.3.0 pluggy-1.7.0 prefect-3.9.8 prometheus-client-0.27.0 protobuf-7.37.1 py-key-value-aio-0.5.0 pyarrow-26.0.1 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-extra-types-2.11.1 pydantic-settings-2.16.4 pydeck-0.9.4 pydocket-0.36.2 pygments-2.21.0 pyinstaller-6.22.3 pyinstaller-hooks-contrib-2026.11 pytest-9.2.0 python-dotenv-1.2.4 python-json-logger-4.2.0 python-multipart-0.0.37 python-slugify-9.2.1 pytz-2026.6 pywin32-312 pywin32-ctypes-0.2.3 readchar-4.2.2 redis-8.2.1 referencing-0.37.0 requests-2.34.2 requests-oauthlib-2.0.0 rfc3339-validator-0.1.4 rich-15.0.0 rich-rst-2.2.0 rpds-py-2026.9.1 ruamel-yaml-0.19.1 semver-3.2.2 shellingham-1.5.4 sniffio-1.3.1 sqlalchemy-2.1.10 starlette-1.11.2 statsmodels-0.15.0 streamlit-1.68.0 text-unidecode-1.3 toml-0.10.2 typer-0.29.5 typing-extensions-4.16.0 typing-inspection-0.4.5 tzlocal-5.4.5 uncalled-for-0.7.0 urllib3-2.8.1 uvicorn-0.58.0 watchdog-7.1.1 watchfiles-1.3.0 websockets-17.4 whenever-0.11.1 wrapt-2.5.2
+
+[notice] A new release of pip is available: 26.3 -> 26.3.1
+[notice] To update, run: python.exe -m pip install --upgrade pip
+255 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+255 INFO: Python: 3.11.1
+255 INFO: Platform: Windows-10-10.0.19045-SP0
+255 INFO: Python environment: C:\Program Files\Python311
+255 INFO: Removing temporary files and cleaning cache in C:\Users\User\AppData\Local\pyinstaller
+7153 INFO: Module search paths (PYTHONPATH):
+['C:\\sales_planner',
+ 'C:\\Program Files\\Python311\\python311.zip',
+ 'C:\\Program Files\\Python311\\Lib',
+ 'C:\\Program Files\\Python311\\DLLs',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\win32',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\win32\\lib',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pythonwin',
+ 'C:\\Program Files\\Python311',
+ 'C:\\Program Files\\Python311\\Lib\\site-packages',
+ 'C:\\sales_planner']
+8706 INFO: Appending 'binaries' from .spec
+8706 INFO: Appending 'datas' from .spec
+8874 INFO: checking Analysis
+8874 INFO: Building Analysis because Analysis-00.toc is non existent
+8874 INFO: Looking for Python shared library...
+8874 INFO: Using Python shared library: C:\Program Files\Python311\python311.dll
+8874 INFO: Running Analysis Analysis-00.toc
+8874 INFO: Target bytecode optimization level: 0
+8874 INFO: Initializing module dependency graph...
+8874 INFO: Initializing module graph hook caches...
+8930 INFO: Analyzing modules for base_library.zip ...
+10377 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+10530 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+12930 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+13106 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+16613 INFO: Caching module dependency graph...
+16650 INFO: Analyzing C:\sales_planner\app_cli.py
+16732 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+16869 INFO: Processing standard module hook 'hook-pandas.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+20465 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+20514 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+20577 INFO: Processing standard module hook 'hook-numpy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+21656 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+22020 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+22357 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+22768 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+26247 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+26247 INFO: SetuptoolsInfo: initializing cached setuptools info...
+28546 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+29366 INFO: Processing standard module hook 'hook-zoneinfo.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+29810 INFO: Processing standard module hook 'hook-scipy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+30791 INFO: Processing standard module hook 'hook-pytest.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+31102 INFO: Processing standard module hook 'hook-pygments.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+32664 INFO: Processing standard module hook 'hook-py.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+32961 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+33377 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+34514 INFO: Processing standard module hook 'hook-pkg_resources.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+36429 INFO: Processing standard module hook 'hook-pycparser.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+36729 INFO: Processing standard module hook 'hook-setuptools.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+36758 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+36758 INFO: Processing pre-find-module-path hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+37844 INFO: Processing standard module hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+37970 INFO: Processing standard module hook 'hook-distutils.util.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+38066 INFO: Processing standard module hook 'hook-_osx_support.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+38507 INFO: Processing pre-safe-import-module hook 'hook-importlib_metadata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+41403 INFO: Processing standard module hook 'hook-scipy.linalg.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+41769 INFO: Processing standard module hook 'hook-scipy.special._ufuncs.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+44458 INFO: Processing standard module hook 'hook-scipy.spatial._ckdtree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+44626 INFO: Processing standard module hook 'hook-matplotlib.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+45523 INFO: Processing pre-safe-import-module hook 'hook-gi.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+45874 INFO: Processing standard module hook 'hook-matplotlib.backend_bases.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+46037 INFO: Processing standard module hook 'hook-PIL.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+46180 INFO: Processing standard module hook 'hook-PIL.Image.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+46783 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+47111 INFO: Processing standard module hook 'hook-PIL.ImageFilter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+48579 INFO: Processing standard module hook 'hook-jinja2.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+49070 INFO: Processing standard module hook 'hook-matplotlib.backends.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+49293 INFO: Processing standard module hook 'hook-matplotlib.pyplot.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+49731 INFO: Processing standard module hook 'hook-matplotlib.figure.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+50872 INFO: Processing standard module hook 'hook-dateutil.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+50995 INFO: Processing pre-safe-import-module hook 'hook-six.moves.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+53411 INFO: Processing standard module hook 'hook-certifi.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+54568 INFO: Processing standard module hook 'hook-scipy.spatial.transform.rotation.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+56335 INFO: Processing standard module hook 'hook-scipy.stats._stats.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+57263 INFO: Processing standard module hook 'hook-scipy.sparse.csgraph.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+59104 INFO: Processing standard module hook 'hook-scipy.special._ellip_harm_2.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+62866 INFO: Processing standard module hook 'hook-pandas.io.formats.style.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+65148 INFO: Processing standard module hook 'hook-pyarrow.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+66880 INFO: Processing standard module hook 'hook-urllib3.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+66991 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+68181 INFO: Processing standard module hook 'hook-cryptography.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+71480 INFO: hook-cryptography: cryptography does not seem to be using dynamically linked OpenSSL.
+71778 INFO: Processing standard module hook 'hook-fsspec.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+74595 INFO: Processing standard module hook 'hook-pandas.plotting.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+76796 INFO: Processing standard module hook 'hook-openpyxl.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+77042 INFO: Processing standard module hook 'hook-lxml.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+77665 INFO: Processing standard module hook 'hook-lxml.etree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+81730 INFO: Processing standard module hook 'hook-sqlalchemy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+87037 INFO: Processing standard module hook 'hook-sqlite3.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+87558 INFO: Processing standard module hook 'hook-pandas.io.clipboard.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+88050 INFO: Processing standard module hook 'hook-xml.dom.domreg.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+89124 INFO: Processing standard module hook 'hook-workflow.py' from 'C:\\sales_planner\\pyinstaller_hooks'
+92436 INFO: Processing standard module hook 'hook-patsy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+93234 INFO: Processing standard module hook 'hook-narwhals.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+98099 INFO: Processing standard module hook 'hook-statsmodels.tsa.statespace.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+108246 INFO: Processing standard module hook 'hook-lightgbm.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+108246 WARNING: collect_dynamic_libs - skipping library collection for module 'sklearn' as it is not a package.
+109553 INFO: Processing standard module hook 'hook-plotly.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+135042 INFO: Processing pre-find-module-path hook 'hook-tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+135042 INFO: TclTkInfo: initializing cached Tcl/Tk info...
+136011 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+136308 INFO: Processing module hooks (post-graph stage)...
+137279 INFO: Processing standard module hook 'hook-lxml.isoschematron.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+137395 WARNING: Hidden import "pycparser.lextab" not found!
+137395 WARNING: Hidden import "pycparser.yacctab" not found!
+137527 INFO: Processing standard module hook 'hook-matplotlib.backends.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+137527 INFO: Matplotlib backend selection method: automatic discovery of used backends
+138095 INFO: Trying determine the default backend as first importable candidate from the list: ['QtAgg', 'Qt5Agg', 'Gtk4Agg', 'Gtk3Agg', 'TkAgg', 'WxAgg']
+142063 INFO: Selected matplotlib backends: ['TkAgg']
+142063 INFO: Extra dists for selected matplotlib backends: []
+143517 INFO: Processing standard module hook 'hook-PIL.SpiderImagePlugin.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+143714 INFO: Processing pre-safe-import-module hook 'hook-win32com.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+143861 INFO: Processing standard module hook 'hook-win32com.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+143861 INFO: Processing standard module hook 'hook-pythoncom.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+144004 INFO: Processing standard module hook 'hook-pywintypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+149373 WARNING: Hidden import "scipy.special._cdflib" not found!
+149490 INFO: Processing standard module hook 'hook-setuptools._vendor.importlib_metadata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+149803 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+152252 INFO: Processing standard module hook 'hook-sqlalchemy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+153251 WARNING: Hidden import "pysqlite2" not found!
+153251 WARNING: Hidden import "MySQLdb" not found!
+153251 WARNING: Hidden import "psycopg2" not found!
+155173 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+155173 INFO: Processing standard module hook 'hook-lxml.objectify.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+155173 INFO: Processing standard module hook 'hook-tzdata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+157215 INFO: Performing binary vs. data reclassification (4196 entries)
+200895 INFO: Looking for ctypes DLLs
+201578 INFO: Analyzing run-time hooks ...
+201601 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201609 INFO: Including run-time hook 'pyi_rth_mplconfig.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201609 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+201609 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+201621 INFO: Including run-time hook 'pyi_rth_pkgres.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201629 INFO: Including run-time hook 'pyi_rth_pywintypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+201634 INFO: Including run-time hook 'pyi_rth_pythoncom.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+201634 INFO: Including run-time hook 'pyi_rth_cryptography_openssl.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+201634 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201639 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201639 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201639 INFO: Including run-time hook 'pyi_rth__tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+201860 INFO: Creating base_library.zip...
+201889 INFO: Looking for dynamic libraries
+214806 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\numpy.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pandas.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pyarrow.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\scipy.libs']
+214806 INFO: Extra DLL search directories (PATH): []
+220995 INFO: Warnings written to C:\sales_planner\build\build_cli\warn-build_cli.txt
+221671 INFO: Graph cross-reference written to C:\sales_planner\build\build_cli\xref-build_cli.html
+221986 INFO: checking PYZ
+221986 INFO: Building PYZ because PYZ-00.toc is non existent
+221986 INFO: Building PYZ (ZlibArchive) C:\sales_planner\build\build_cli\PYZ-00.pyz
+226475 INFO: Building PYZ (ZlibArchive) C:\sales_planner\build\build_cli\PYZ-00.pyz completed successfully.
+226627 INFO: checking PKG
+226627 INFO: Building PKG because PKG-00.toc is non existent
+226627 INFO: Building PKG (CArchive) SalesPlanner.pkg
+226690 INFO: Building PKG (CArchive) SalesPlanner.pkg completed successfully.
+226690 INFO: Bootloader C:\Users\User\AppData\Roaming\Python\Python311\site-packages\PyInstaller\bootloader\Windows-64bit-intel\run.exe
+226690 INFO: checking EXE
+226690 INFO: Building EXE because EXE-00.toc is non existent
+226690 INFO: Building EXE from EXE-00.toc
+226698 INFO: Copying bootloader EXE to C:\sales_planner\build\build_cli\SalesPlanner.exe
+226818 INFO: Copying icon to EXE
+226874 INFO: Copying 0 resources to EXE
+226874 INFO: Embedding manifest in EXE
+226918 INFO: Appending PKG archive to EXE
+227019 INFO: Fixing EXE headers
+227508 INFO: Building EXE from EXE-00.toc completed successfully.
+227673 INFO: checking COLLECT
+227673 INFO: Building COLLECT because COLLECT-00.toc is non existent
+227673 INFO: Removing dir C:\sales_planner\dist\SalesPlanner
+228641 INFO: Building COLLECT COLLECT-00.toc
+237715 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+237845 INFO: Build complete! The results are available in: C:\sales_planner\dist
+250 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+250 INFO: Python: 3.11.1
+265 INFO: Platform: Windows-10-10.0.19045-SP0
+265 INFO: Python environment: C:\Program Files\Python311
+265 INFO: Removing temporary files and cleaning cache in C:\Users\User\AppData\Local\pyinstaller
+7944 INFO: Module search paths (PYTHONPATH):
+['C:\\sales_planner',
+ 'C:\\Program Files\\Python311\\python311.zip',
+ 'C:\\Program Files\\Python311\\Lib',
+ 'C:\\Program Files\\Python311\\DLLs',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\win32',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\win32\\lib',
+ 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pythonwin',
+ 'C:\\Program Files\\Python311',
+ 'C:\\Program Files\\Python311\\Lib\\site-packages',
+ 'C:\\sales_planner']
+8650 INFO: Appending 'binaries' from .spec
+8650 INFO: Appending 'datas' from .spec
+8928 INFO: checking Analysis
+8928 INFO: Building Analysis because Analysis-00.toc is non existent
+8928 INFO: Looking for Python shared library...
+8928 INFO: Using Python shared library: C:\Program Files\Python311\python311.dll
+8928 INFO: Running Analysis Analysis-00.toc
+8928 INFO: Target bytecode optimization level: 0
+8928 INFO: Initializing module dependency graph...
+8930 INFO: Initializing module graph hook caches...
+8989 INFO: Analyzing modules for base_library.zip ...
+10425 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+10526 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+12370 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+12560 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+14408 INFO: Caching module dependency graph...
+14476 INFO: Analyzing C:\sales_planner\app_gui.py
+14555 INFO: Processing standard module hook 'hook-pandas.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+16992 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+17028 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+17046 INFO: Processing standard module hook 'hook-numpy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+17647 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+17931 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+18115 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+18448 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+19880 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+20997 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+21012 INFO: SetuptoolsInfo: initializing cached setuptools info...
+22865 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+23414 INFO: Processing standard module hook 'hook-zoneinfo.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+23626 INFO: Processing standard module hook 'hook-scipy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+24608 INFO: Processing standard module hook 'hook-pytest.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+25076 INFO: Processing standard module hook 'hook-pygments.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+26811 INFO: Processing standard module hook 'hook-py.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+27143 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+27381 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+28567 INFO: Processing standard module hook 'hook-pkg_resources.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+30471 INFO: Processing standard module hook 'hook-pycparser.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+30687 INFO: Processing standard module hook 'hook-setuptools.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+30703 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+30703 INFO: Processing pre-find-module-path hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+31874 INFO: Processing standard module hook 'hook-distutils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+32005 INFO: Processing standard module hook 'hook-distutils.util.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+32040 INFO: Processing standard module hook 'hook-_osx_support.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+32250 INFO: Processing pre-safe-import-module hook 'hook-importlib_metadata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+34058 INFO: Processing standard module hook 'hook-scipy.linalg.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+34323 INFO: Processing standard module hook 'hook-scipy.special._ufuncs.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+36116 INFO: Processing standard module hook 'hook-scipy.spatial._ckdtree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+36180 INFO: Processing standard module hook 'hook-matplotlib.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+36843 INFO: Processing pre-safe-import-module hook 'hook-gi.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+37378 INFO: Processing standard module hook 'hook-matplotlib.backend_bases.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+37494 INFO: Processing standard module hook 'hook-PIL.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+37688 INFO: Processing standard module hook 'hook-PIL.Image.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+38218 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+38407 INFO: Processing standard module hook 'hook-PIL.ImageFilter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+39394 INFO: Processing standard module hook 'hook-jinja2.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+40040 INFO: Processing standard module hook 'hook-matplotlib.backends.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+40140 INFO: Processing standard module hook 'hook-matplotlib.pyplot.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+40804 INFO: Processing standard module hook 'hook-matplotlib.figure.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+41605 INFO: Processing standard module hook 'hook-dateutil.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+41709 INFO: Processing pre-safe-import-module hook 'hook-six.moves.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+43595 INFO: Processing standard module hook 'hook-certifi.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+44436 INFO: Processing standard module hook 'hook-scipy.spatial.transform.rotation.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+45796 INFO: Processing standard module hook 'hook-scipy.stats._stats.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+46449 INFO: Processing standard module hook 'hook-scipy.sparse.csgraph.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+47804 INFO: Processing standard module hook 'hook-scipy.special._ellip_harm_2.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+50055 INFO: Processing standard module hook 'hook-pandas.io.formats.style.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+52411 INFO: Processing standard module hook 'hook-pyarrow.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+54057 INFO: Processing standard module hook 'hook-urllib3.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+54196 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+55387 INFO: Processing standard module hook 'hook-cryptography.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+58366 INFO: hook-cryptography: cryptography does not seem to be using dynamically linked OpenSSL.
+58697 INFO: Processing standard module hook 'hook-fsspec.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+61030 INFO: Processing standard module hook 'hook-pandas.plotting.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+62504 INFO: Processing standard module hook 'hook-openpyxl.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+62738 INFO: Processing standard module hook 'hook-lxml.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+63210 INFO: Processing standard module hook 'hook-lxml.etree.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+65210 INFO: Processing standard module hook 'hook-sqlalchemy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+70715 INFO: Processing standard module hook 'hook-sqlite3.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+71175 INFO: Processing standard module hook 'hook-pandas.io.clipboard.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+71428 INFO: Processing standard module hook 'hook-xml.dom.domreg.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+72013 INFO: Processing pre-find-module-path hook 'hook-tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+72013 INFO: TclTkInfo: initializing cached Tcl/Tk info...
+72662 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+73047 INFO: Processing standard module hook 'hook-workflow.py' from 'C:\\sales_planner\\pyinstaller_hooks'
+76534 INFO: Processing standard module hook 'hook-patsy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+77464 INFO: Processing standard module hook 'hook-narwhals.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+80880 INFO: Processing standard module hook 'hook-statsmodels.tsa.statespace.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+89203 INFO: Processing standard module hook 'hook-lightgbm.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+89212 WARNING: collect_dynamic_libs - skipping library collection for module 'sklearn' as it is not a package.
+90355 INFO: Processing standard module hook 'hook-plotly.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+103434 INFO: Processing module hooks (post-graph stage)...
+104147 INFO: Processing standard module hook 'hook-lxml.isoschematron.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+104255 WARNING: Hidden import "pycparser.lextab" not found!
+104255 WARNING: Hidden import "pycparser.yacctab" not found!
+104379 INFO: Processing standard module hook 'hook-matplotlib.backends.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+104379 INFO: Matplotlib backend selection method: automatic discovery of used backends
+104980 INFO: Trying determine the default backend as first importable candidate from the list: ['QtAgg', 'Qt5Agg', 'Gtk4Agg', 'Gtk3Agg', 'TkAgg', 'WxAgg']
+108820 INFO: Selected matplotlib backends: ['TkAgg']
+108820 INFO: Extra dists for selected matplotlib backends: []
+109536 INFO: Processing standard module hook 'hook-PIL.SpiderImagePlugin.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+109594 INFO: Processing pre-safe-import-module hook 'hook-win32com.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+109797 INFO: Processing standard module hook 'hook-win32com.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+109812 INFO: Processing standard module hook 'hook-pythoncom.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+109933 INFO: Processing standard module hook 'hook-pywintypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+113815 WARNING: Hidden import "scipy.special._cdflib" not found!
+113866 INFO: Processing standard module hook 'hook-setuptools._vendor.importlib_metadata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+114126 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+115413 INFO: Processing standard module hook 'hook-sqlalchemy.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+116001 WARNING: Hidden import "pysqlite2" not found!
+116001 WARNING: Hidden import "MySQLdb" not found!
+116001 WARNING: Hidden import "psycopg2" not found!
+117686 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+117686 INFO: Processing standard module hook 'hook-lxml.objectify.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+117695 INFO: Processing standard module hook 'hook-tzdata.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+119261 INFO: Performing binary vs. data reclassification (4196 entries)
+119921 INFO: Looking for ctypes DLLs
+120600 INFO: Analyzing run-time hooks ...
+120631 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120635 INFO: Including run-time hook 'pyi_rth_mplconfig.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120635 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+120639 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks'
+120651 INFO: Including run-time hook 'pyi_rth_pkgres.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120651 INFO: Including run-time hook 'pyi_rth_pywintypes.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+120651 INFO: Including run-time hook 'pyi_rth_pythoncom.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+120660 INFO: Including run-time hook 'pyi_rth_cryptography_openssl.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\_pyinstaller_hooks_contrib\\rthooks'
+120660 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120662 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120662 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120662 INFO: Including run-time hook 'pyi_rth__tkinter.py' from 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\PyInstaller\\hooks\\rthooks'
+120968 INFO: Creating base_library.zip...
+121007 INFO: Looking for dynamic libraries
+129322 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\numpy.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pandas.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\pyarrow.libs', 'C:\\Users\\User\\AppData\\Roaming\\Python\\Python311\\site-packages\\scipy.libs']
+129322 INFO: Extra DLL search directories (PATH): []
+134188 INFO: Warnings written to C:\sales_planner\build\build_gui\warn-build_gui.txt
+134803 INFO: Graph cross-reference written to C:\sales_planner\build\build_gui\xref-build_gui.html
+135271 INFO: checking PYZ
+135271 INFO: Building PYZ because PYZ-00.toc is non existent
+135271 INFO: Building PYZ (ZlibArchive) C:\sales_planner\build\build_gui\PYZ-00.pyz
+139729 INFO: Building PYZ (ZlibArchive) C:\sales_planner\build\build_gui\PYZ-00.pyz completed successfully.
+139854 INFO: checking PKG
+139854 INFO: Building PKG because PKG-00.toc is non existent
+139854 INFO: Building PKG (CArchive) SalesPlannerGUI.pkg
+139901 INFO: Building PKG (CArchive) SalesPlannerGUI.pkg completed successfully.
+139901 INFO: Bootloader C:\Users\User\AppData\Roaming\Python\Python311\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+139901 INFO: checking EXE
+139901 INFO: Building EXE because EXE-00.toc is non existent
+139901 INFO: Building EXE from EXE-00.toc
+139901 INFO: Copying bootloader EXE to C:\sales_planner\build\build_gui\SalesPlannerGUI.exe
+140011 INFO: Copying icon to EXE
+140062 INFO: Copying 0 resources to EXE
+140062 INFO: Embedding manifest in EXE
+140109 INFO: Appending PKG archive to EXE
+140250 INFO: Fixing EXE headers
+140754 INFO: Building EXE from EXE-00.toc completed successfully.
+140795 INFO: checking COLLECT
+140803 INFO: Building COLLECT because COLLECT-00.toc is non existent
+140803 INFO: Removing dir C:\sales_planner\dist\SalesPlannerGUI
+141771 INFO: Building COLLECT COLLECT-00.toc
+149694 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+149832 INFO: Build complete! The results are available in: C:\sales_planner\dist
+=== EXE build OK 21.12.2026 12:38:56,67 ===
+Using NSIS: C:\Program Files (x86)\NSIS\makensis.exe
+=== Building installer (NSIS) ===
+Command line defined: "APP_VERSION=1.0.0"
+Processing config: C:\Program Files (x86)\NSIS\nsisconf.nsh
+Processing script file: "installer\sales_planner.nsi" (ACP)
+
+Processed 1 file, writing output (x86-unicode):
+
+Output: "C:\sales_planner\dist\installer\SalesPlannerSetup.exe"
+Install: 6 pages (384 bytes), 3 sections (1 required) (6216 bytes), 11178 instructions (312984 bytes), 4719 strings (280364 bytes), 2 language tables (708 bytes).
+Uninstall: 2 pages (192 bytes), 1 section (2072 bytes), 58 instructions (1624 bytes), 153 strings (4862 bytes), 2 language tables (500 bytes).
+Datablock optimizer saved 315182 KiB (~44.5%).
+
+Using lzma (compress whole) compression.
+
+EXE header size:               54272 / 38912 bytes
+Install code:                          (601144 bytes)
+Install data:                          (401839089 bytes)
+Uninstall code+data:                   (23614 bytes)
+Compressed data:           147082812 / 402463847 bytes
+CRC (0xA8AE6435):                  4 / 4 bytes
+
+Total size:                147137088 / 402502763 bytes (36.5%)
+=== Full build OK 21.12.2026 12:43:20,33 ===

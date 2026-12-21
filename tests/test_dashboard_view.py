@@ -225,6 +225,59 @@ class DashboardViewTests(unittest.TestCase):
         self.assertEqual(dashboard_view.wrap_length(100), 280)
         self.assertEqual(dashboard_view.wrap_length(900), 820)
 
+    def test_wape_cause_rows_explain_high_wape(self) -> None:
+        """Разбор WAPE использует нули, смещение, фолды и сегменты."""
+        context = {
+            "dust": {
+                "zero_actual_rows": 972,
+                "rows": 1587,
+                "wape_total": 0.55,
+                "wape_nonzero_actual": 0.494,
+                "dust_share_of_forecast": 0.074,
+                "bias_total": -0.237,
+                "bias_nonzero_actual": -0.294,
+            },
+            "bias_after": {"bias": -0.68, "wape": 0.78},
+            "folds": [
+                {"fold": 1, "lgbm_wape_value": 0.529},
+                {"fold": 4, "lgbm_wape_value": 0.629},
+            ],
+            "segments": {
+                "rows": [
+                    {
+                        "label": "Область=Ростовская область",
+                        "lgbm_value": 10.42,
+                    }
+                ]
+            },
+            "overall": {
+                "lightgbm": {"wape": 0.544, "mase": 0.834},
+                "naive": {"wape": 0.662},
+            },
+            "history": {"available_num": 1045, "required_num": 399},
+            "run": {"warnings": ["Непрерывность 2022→2024 не подтверждена"]},
+        }
+        rows = dashboard_view.wape_cause_rows(context)
+        self.assertEqual(len(rows), 6)
+        self.assertIn("972 из 1587", rows[0]["Что видно в данных"])
+        self.assertIn("61.2%", rows[0]["Что видно в данных"])
+        self.assertIn("-23.7%", rows[1]["Что видно в данных"])
+        self.assertIn("fold 4", rows[2]["Что видно в данных"])
+        self.assertIn("Ростовская область", rows[3]["Что видно в данных"])
+        self.assertIn("0.834", rows[4]["Что видно в данных"])
+        self.assertIn("Непрерывность", rows[5]["Что видно в данных"])
+        for row in rows:
+            self.assertEqual(
+                set(row),
+                {"Причина", "Что видно в данных", "Почему растёт WAPE", "Что проверить"},
+            )
+
+    def test_wape_cause_rows_fallback_without_diagnostics(self) -> None:
+        """Без диагностики блок объяснения остаётся информативным."""
+        rows = dashboard_view.wape_cause_rows({})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Причина"], "Автоматических причин не найдено")
+
 
 if __name__ == "__main__":
     unittest.main()

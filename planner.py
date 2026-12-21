@@ -18,11 +18,16 @@ from workflow import (
     run_forecast,
     run_ingest,
     run_ml_audit,
+    run_ml_bias_report,
     run_ml_ets,
     run_ml_evaluate,
     run_ml_export,
     run_ml_features,
+    run_ml_metric_choice,
+    run_ml_monthly_backtest,
     run_ml_predict,
+    run_ml_sufficiency,
+    run_ml_returns,
     run_ml_train,
     run_season,
     run_validate,
@@ -79,6 +84,17 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_features.add_argument("--config", default="configs/model.yaml")
     ml_features.set_defaults(handler=handle_ml_features)
 
+    ml_suff = commands.add_parser("ml-sufficiency", help="проверить достаточность истории для ML/ETS")
+    ml_suff.add_argument("--input", help="CSV, XLSX или Parquet")
+    ml_suff.add_argument("--config", default="configs/model.yaml")
+    ml_suff.set_defaults(handler=handle_ml_sufficiency)
+
+    ml_returns = commands.add_parser("ml-returns", help="выбрать класс модели возвратов по MASE/MAE")
+    ml_returns.add_argument("--cleaned-fact", default="data/cleaned_fact.parquet")
+    ml_returns.add_argument("--excluded-rows", default="data/excluded_rows.parquet")
+    ml_returns.add_argument("--posthoc-report")
+    ml_returns.set_defaults(handler=handle_ml_returns)
+
     ml_train = commands.add_parser("ml-train", help="обучить ML-модель")
     ml_train.add_argument("--config", default="configs/model.yaml")
     ml_train.add_argument("--input", help="CSV, XLSX или Parquet")
@@ -98,6 +114,33 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_evaluate.add_argument("--segments", help="client,category,region")
     ml_evaluate.add_argument("--config", default="configs/model.yaml")
     ml_evaluate.set_defaults(handler=handle_ml_evaluate)
+
+    ml_bias = commands.add_parser(
+        "ml-bias",
+        help="оценить смещение прогноза относительно факта после среза",
+    )
+    ml_bias.add_argument("--run-id")
+    ml_bias.add_argument("--horizon", default="6w")
+    ml_bias.add_argument("--segments", help="client,category,region")
+    ml_bias.add_argument("--config", default="configs/model.yaml")
+    ml_bias.set_defaults(handler=handle_ml_bias)
+
+    ml_monthly = commands.add_parser(
+        "ml-monthly-backtest",
+        help="оценить месячный KPI портфеля (mean-of-fold и pooled)",
+    )
+    ml_monthly.add_argument("--run-id")
+    ml_monthly.add_argument("--config", default="configs/model_monthly.yaml")
+    ml_monthly.add_argument("--threshold", type=float, default=0.05)
+    ml_monthly.set_defaults(handler=handle_ml_monthly_backtest)
+
+    ml_metric = commands.add_parser(
+        "ml-metric-choice", help="сравнить WAPE шт и кг по двум запускам"
+    )
+    ml_metric.add_argument("--run-id", required=True, help="оценённый запуск metric=units")
+    ml_metric.add_argument("--kg-run-id", required=True, help="оценённый запуск metric=kg")
+    ml_metric.add_argument("--config", default="configs/model.yaml")
+    ml_metric.set_defaults(handler=handle_ml_metric_choice)
 
     ml_predict = commands.add_parser("ml-predict", help="построить ML-прогноз")
     ml_predict.add_argument("--run-id")
@@ -214,6 +257,28 @@ def handle_ml_features(args: argparse.Namespace, config: dict[str, Any]) -> None
     )
 
 
+def handle_ml_sufficiency(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Проверяет достаточность истории и пишет артефакты sufficiency."""
+    print_result(
+        run_ml_sufficiency(
+            config,
+            input_path=args.input,
+            config_path=args.config,
+        )
+    )
+
+def handle_ml_returns(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Выбирает класс модели возвратов по MASE/MAE."""
+    print_result(
+        run_ml_returns(
+            config,
+            cleaned_fact_path=args.cleaned_fact,
+            excluded_rows_path=args.excluded_rows,
+            posthoc_report_path=args.posthoc_report,
+        )
+    )
+
+
 def handle_ml_train(args: argparse.Namespace, config: dict[str, Any]) -> None:
     """Обучает LightGBM и сохраняет артефакты run."""
     del config
@@ -248,6 +313,43 @@ def handle_ml_evaluate(args: argparse.Namespace, config: dict[str, Any]) -> None
             config_path=args.config,
             run_id=args.run_id,
             segments=args.segments,
+        )
+    )
+
+
+def handle_ml_bias(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Считает смещение прогноза относительно факта после среза."""
+    del config
+    print_result(
+        run_ml_bias_report(
+            config_path=args.config,
+            run_id=args.run_id,
+            horizon=args.horizon,
+            segments=args.segments,
+        )
+    )
+
+
+def handle_ml_metric_choice(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Фиксирует сравнение WAPE шт и кг по двум оценённым запускам."""
+    del config
+    print_result(
+        run_ml_metric_choice(
+            units_run_id=args.run_id,
+            kg_run_id=args.kg_run_id,
+            config_path=args.config,
+        )
+    )
+
+
+def handle_ml_monthly_backtest(args: argparse.Namespace, config: dict[str, Any]) -> None:
+    """Оценивает monthly KPI портфеля по сохранённым fold-прогнозам."""
+    del config
+    print_result(
+        run_ml_monthly_backtest(
+            config_path=args.config,
+            run_id=args.run_id,
+            threshold=args.threshold,
         )
     )
 

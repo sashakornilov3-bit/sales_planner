@@ -102,6 +102,7 @@ model:
   objective_params:
     alpha: 0.6
 features:
+  allow_yearly_lag: false
   lags:
   - 1
   - 2

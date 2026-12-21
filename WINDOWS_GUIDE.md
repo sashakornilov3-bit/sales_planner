@@ -44,6 +44,8 @@ flowchart TD
 - Свободное место для `onedir`-пакета: несколько сотен мегабайт.
 - Для сборки `.exe` — интернет один раз, чтобы `pip` скачал `pyinstaller`.
   Во время работы приложение сеть не использует.
+- Для установщика — NSIS 3+ (`makensis.exe`); нужен только при `build_all.bat`
+  или `build_installer.bat`.
 
 Проверка Python:
 
@@ -151,10 +153,15 @@ py -3 planner.py gui
 ```
 
 Отдельные кнопки запускают каждую команду по отдельности. Блок `ML` содержит
-кнопки `ML-признаки`, `ML-обучение`, `ML-аудит`, `ML-оценка`, `ML-прогноз`,
-`ML-экспорт`; они выполняются в фоне, показывают процент и этап и пишут
-результат в общий лог.
+восемь кнопок: `1. Подготовить данные`, `2. Обучить модель`,
+`3. Сравнить с ETS`, `4. Проверить качество`, `5. KPI портфель×месяц`,
+`6. Сделать прогноз`, `7. Проверить утечки`, `8. Выгрузить в Excel`. Они
+выполняются в фоне, показывают процент и этап и пишут результат в общий лог.
 Результаты пишутся в `data\` внутри папки проекта.
+
+Окно `Дашборд` открывается в светлой теме: при запуске видны KPI-карточки,
+блок «Почему WAPE высокий» с разбором по нулям, смещению, фолдам и сегментам,
+а также графики прогноза, недельных итогов с ETS и WAPE по фолдам.
 
 ```mermaid
 flowchart TB
@@ -162,8 +169,9 @@ flowchart TB
     G --> M["Блок ML"]
     G --> L["Общий лог"]
     M --> D["Дашборд"]
-    D --> W["Окно ML-дашборд"]
+    D --> W["Окно ML-дашборд: светлая тема + KPI + разбор WAPE"]
     W --> S["Список Запуск (run_id)"]
+    W --> T0["Обзор с графиками"]
     W --> T1["Реестр"]
     W --> T2["Метрики"]
     W --> T3["Прогноз"]
@@ -294,36 +302,60 @@ configs\horizons.yaml
 
 ### 2.2. Запустите сборку
 
+Только `.exe`:
+
 ```cmd
 build_windows.bat
 ```
 
+`exe` и установщик одной командой:
+
+```cmd
+build_all.bat
+```
+
+`build_all.bat` сначала вызывает `build_windows.bat`, затем `build_installer.bat`.
+Если exe уже собран и менялся только NSIS-скрипт, можно пропустить пересборку:
+
+```cmd
+build_installer.bat skip-build
+```
+
 Скрипт:
 
-1. устанавливает зависимости из `requirements.txt` и `pyinstaller`;
-2. собирает CLI-версию `dist\SalesPlanner\SalesPlanner.exe`;
-3. собирает GUI-версию `dist\SalesPlannerGUI\SalesPlannerGUI.exe`.
+1. выбирает Python 3.10+ с `tkinter` (`py -3`, затем `python`; принудительно —
+   `set PYTHON_EXE=C:\Path\to\python.exe`);
+2. устанавливает зависимости из `requirements.txt` и `pyinstaller`;
+3. собирает CLI-версию `dist\SalesPlanner\SalesPlanner.exe`;
+4. собирает GUI-версию `dist\SalesPlannerGUI\SalesPlannerGUI.exe`;
+5. собирает NSIS-установщик `dist\installer\SalesPlannerSetup.exe`.
 
 Первая сборка может занять несколько минут. Антивирус может временно
-замедлить запись файлов — это нормально.
+замедлить запись файлов — это нормально. Весь вывод пишется в `build.log` рядом
+со скриптами; при ошибке последние строки журнала выводятся в консоль.
 
 ```mermaid
 flowchart LR
-    A["build_windows.bat"] --> B["pip install requirements + pyinstaller"]
+    A["build_all.bat"] --> A1["build_windows.bat"]
+    A1 --> B["pip install requirements + pyinstaller"]
     B --> C["PyInstaller: build_cli.spec"]
     B --> D["PyInstaller: build_gui.spec"]
     C --> E["dist/SalesPlanner/SalesPlanner.exe"]
     D --> F["dist/SalesPlannerGUI/SalesPlannerGUI.exe"]
     E --> G["_internal: DLL, Python, шаблоны"]
     F --> G
+    A --> I["build_installer.bat + makensis"]
+    I --> J["dist/installer/SalesPlannerSetup.exe"]
     G --> H["Запуск только вместе с папкой dist"]
+    J --> H
 ```
 
 ### 2.3. Что получилось
 
 ```text
-dist\SalesPlanner\SalesPlanner.exe       — консольная версия, все подкоманды
-dist\SalesPlannerGUI\SalesPlannerGUI.exe — графическое окно без консоли
+dist\SalesPlanner\SalesPlanner.exe          — консольная версия, все подкоманды
+dist\SalesPlannerGUI\SalesPlannerGUI.exe    — графическое окно без консоли
+dist\installer\SalesPlannerSetup.exe        — графический NSIS-установщик
 ```
 
 Это `onedir`-сборка: **`exe` работает только вместе со своей папкой `dist`**.
@@ -340,11 +372,37 @@ dist\SalesPlannerGUI\SalesPlannerGUI.exe — графическое окно б�
 ```cmd
 rmdir /s /q build
 rmdir /s /q dist
-build_windows.bat
+build_all.bat
 ```
 
 Не удаляйте `data\`, если в ней есть нужные результаты. `build\` и `dist\`
 содержат только артефакты сборки.
+
+### 2.5. Установщик NSIS
+
+Для `build_all.bat` нужен NSIS 3+ с `makensis.exe`. Скрипт ищет его так:
+
+1. переменную `NSIS_PATH` (путь к папке NSIS или сразу к `makensis.exe`);
+2. `makensis` в `PATH`;
+3. `C:\Program Files (x86)\NSIS\makensis.exe`;
+4. `C:\Program Files\NSIS\makensis.exe`.
+
+Пример явного указания:
+
+```cmd
+set NSIS_PATH=C:\Program Files (x86)\NSIS
+build_all.bat
+```
+
+Источник — `installer\sales_planner.nsi`. Это графический мастер MUI2 на русском
+языке с лицензией MIT (`LICENSE`). Установка идёт для текущего пользователя в
+`%LOCALAPPDATA%\Programs\SalesPlanner`, без прав администратора. Мастер создаёт
+ярлык GUI на рабочем столе и пункт `Sales Planner (CLI)` в меню «Пуск». При
+удалении программные файлы удаляются, а `%LOCALAPPDATA%\SalesPlanner\data`
+остаётся.
+
+Если NSIS не найден, `build_installer.bat` пишет ошибку в `build.log` и
+выводит последние строки журнала. exe-файлы при этом уже будут лежать в `dist`.
 
 ---
 
@@ -352,15 +410,20 @@ build_windows.bat
 
 ```mermaid
 flowchart TD
-    A["Готовая папка dist"] --> B{"Нужен графический интерфейс?"}
-    B -- да --> C["SalesPlannerGUI.exe"]
+    A["Готовая папка dist или установщик"] --> B{"Нужен графический интерфейс?"}
+    B -- да --> C["SalesPlannerGUI.exe / ярлык на рабочем столе"]
     B -- нет --> D["SalesPlanner.exe --help / команда"]
     C --> E["data в %LOCALAPPDATA%/SalesPlanner"]
     D --> E
     E --> F["versions / exports / reports / registry.sqlite"]
 ```
 
-Двойной клик:
+После `build_all.bat` можно запустить установщик
+`dist\installer\SalesPlannerSetup.exe`: он создаст ярлык GUI на рабочем столе
+и пункт `Sales Planner (CLI)` в меню «Пуск». Программа будет установлена в
+`%LOCALAPPDATA%\Programs\SalesPlanner`; права администратора не нужны.
+
+Без установки — двойной клик:
 
 ```text
 dist\SalesPlannerGUI\SalesPlannerGUI.exe
@@ -457,6 +520,12 @@ flowchart LR
 
 ## 5. Ярлык на рабочем столе
 
+Если используется установщик NSIS, ярлыки уже созданы мастером: GUI — на
+рабочем столе, CLI — в меню «Пуск» как `Sales Planner (CLI)`. Дополнительно создавать
+ярлыки вручную не нужно.
+
+Для переносной сборки без установки:
+
 1. Откройте `dist\SalesPlannerGUI\`.
 2. Правый клик по `SalesPlannerGUI.exe` → `Отправить` → `Рабочий стол (создать ярлык)`.
 3. У ярлыка проверьте «Рабочая папка»:
@@ -502,8 +571,10 @@ copy tests\fixtures\sales_fact.csv C:\data\sales_fact.csv
 5. Убедитесь, что в логе появились все этапы и нет диалога ошибки.
 6. Откройте `%LOCALAPPDATA%\SalesPlanner\data` и проверьте файлы результатов.
 7. Откройте `exports\v1.xlsx` в Excel.
-8. Нажмите `Дашборд`, проверьте шесть вкладок и кнопку `Сгенерировать HTML`.
-   Запуск можно переключить списком `Запуск` в панели окна.
+8. Нажмите `Дашборд`: окно откроется в светлой теме, первой будет вкладка
+   `Обзор` с KPI, блоком «Почему WAPE высокий» и графиками; всего проверьте
+   семь вкладок и кнопку
+   `Сгенерировать HTML`. Запуск можно переключить списком `Запуск` в панели окна.
 9. Убедитесь, что появился `reports\dashboard.html`; кнопка `Открыть HTML`
    должна открыть его в браузере по умолчанию.
 
@@ -525,10 +596,15 @@ copy tests\fixtures\sales_fact.csv C:\data\sales_fact.csv
 2. Соберите новую версию в исходниках:
 
    ```cmd
-   build_windows.bat
+   build_all.bat
    ```
 
-3. Замените папки `dist\SalesPlanner\` и `dist\SalesPlannerGUI\` целиком.
+   Если менялся только код GUI/CLI и установщик не нужен, достаточно
+   `build_windows.bat`. Если exe уже собран — `build_installer.bat skip-build`.
+
+3. Для установленной версии запустите новый `SalesPlannerSetup.exe`: мастер
+   заменит программные файлы и сохранит данные. Для переносной версии замените
+   папки `dist\SalesPlanner\` и `dist\SalesPlannerGUI\` целиком.
 4. Не удаляйте `%LOCALAPPDATA%\SalesPlanner\data`: там лежат ваши результаты.
 5. Запустите оба `.exe` и проверьте `--help` и «Полный цикл».
 
@@ -560,9 +636,13 @@ rmdir /s /q "%LOCALAPPDATA%\SalesPlanner"
 базовую линию, версии, отчёты и экспорты. Исходные CSV/XLSX в других папках
 не затрагиваются.
 
-Чтобы удалить само приложение, удалите папки `dist\SalesPlanner\` и
-`dist\SalesPlannerGUI\` (или весь `dist\`). Отдельного установщика и записи
-в реестре нет.
+Для установленной версии откройте `Параметры → Приложения → Установленные
+приложения`, найдите `Sales Planner` и нажмите `Удалить`. Мастер NSIS удалит
+`%LOCALAPPDATA%\Programs\SalesPlanner` и ярлыки, но оставит
+`%LOCALAPPDATA%\SalesPlanner\data`.
+
+Для переносной версии удалите папки `dist\SalesPlanner\` и
+`dist\SalesPlannerGUI\` (или весь `dist\`).
 
 ---
 
@@ -578,12 +658,13 @@ py -3 -m unittest discover -s tests -v
 Ожидаемо:
 
 ```text
-Ran 183 tests ... OK (E2E без ML_E2E=1 пропускается)
+Ran 250+ tests ... OK (E2E без ML_E2E=1 пропускается)
 ```
 
 Тесты покрывают чтение CSV/XLSX, кодировки, разделители, выбор листа,
 нормализацию заголовков, полный цикл, GUI, публичный контекст дашборда,
-шесть вкладок, контракты `load_dashboard`/`export_dashboard`, ML-признаки,
+семь вкладок GUI-дашборда с графиками, контракты
+`load_dashboard`/`export_dashboard`, ML-признаки,
 rolling-origin, аудит утечек, обучение, оценку и прогноз, а также коды ошибок.
 Сборку проверяйте отдельно запуском обоих `.exe`, как описано в разделе 6.
 
@@ -603,6 +684,7 @@ flowchart TD
     H -- да --> I["Обычный сеанс Windows, tkinter, не service-сессия"]
     H -- нет --> J["Проверить код возврата и текст в stderr"]
 ```
+| Симптом | Что делать |
 |---|---|
 | `py is not recognized` | Переустановите Python с python.org с флагом `Add Python to PATH` или вызовите Python полным путём |
 | `No module named pandas` | `py -3 -m pip install -r requirements.txt` |
@@ -611,7 +693,7 @@ flowchart TD
 | `No module named lightgbm` | `py -3 -m pip install lightgbm` |
 | `scikit-learn is required` | Используйте обновлённый `ml/`; sklearn не требуется |
 | `Дата среза позже последней даты данных` | Укажите `--as-of` не позже максимума в файле |
-| `No module named tkinter` | Переустановите Python с python.org, не Microsoft Store-сборку |
+| `No module named tkinter` | Переустановите Python с python.org, не Microsoft Store-сборку; при сборке задайте `PYTHON_EXE` |
 | `Входной файл не найден` | Передайте абсолютный путь: `C:\data\sales_fact.csv`; проверьте регистр и расширение |
 | `Входной файл пуст` | Файл имеет размер 0 байт; сохраните данные заново |
 | `Отсутствуют обязательные колонки` | Проверьте шапку в первой строке нужного листа; разделитель CSV определяется автоматически, но названия колонок должны совпадать с контрактом или поддерживаемым алиасом. `Доля возврата` необязательна |
@@ -627,8 +709,11 @@ flowchart TD
 | GUI не открывается | Запустите из обычного пользовательского сеанса Windows, не из service/сессии без рабочего стола; проверьте Tkinter |
 | `_internal` не найден | Не копируйте `.exe` отдельно; переносите всю папку `dist\SalesPlannerGUI\` |
 | SmartScreen предупреждает о `.exe` | Файл собран локально и не подписан; проверьте путь и запускайте только свою сборку |
-| Сборка падает | Убедитесь, что cmd открыт в корне проекта, есть интернет и запущен `build_windows.bat`; при необходимости удалите `build\` и `dist\` |
-| Изменения конфига не видны в `.exe` | Конфиг вшит в сборку — пересоберите `build_windows.bat` |
+| Сборка падает | Убедитесь, что cmd открыт в корне проекта и есть интернет; смотрите `build.log`; при необходимости удалите `build\` и `dist\` |
+| `makensis.exe not found` | Установите NSIS 3+, добавьте в PATH или задайте `NSIS_PATH`; exe уже будет в `dist` |
+| NSIS-установщик не создаёт ярлык | Перезапустите `dist\installer\SalesPlannerSetup.exe` или проверьте `%LOCALAPPDATA%\Programs\SalesPlanner` |
+| Дашборд открылся без графиков | Проверьте наличие прогноза и фолдов; нажмите `Обновить`; для HTML нажмите `Сгенерировать HTML` |
+| Изменения конфига не видны в `.exe` | Конфиг вшит в сборку — пересоберите `build_windows.bat` или `build_all.bat` |
 | `Access is denied` при записи | Не используйте `C:\Program Files`; запускайте из пользовательской папки и проверьте антивирус |
 | Долгий путь не открывается | Сократите путь к CSV/XLSX или перенесите файл в `C:\data` |
 | Код `1` вместо `0` | Смотрите текст `Ошибка данных:` в stderr; это ошибка файла/данных/GUI, а не синтаксиса команд |

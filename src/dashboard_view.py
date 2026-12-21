@@ -115,13 +115,13 @@ PARAMETER_LABELS: dict[str, dict[str, str]] = {
     },
     "export_format": {"xlsx": "Excel (XLSX)"},
     "ml_promo_mode": {
-        "legacy": "Одна модель (legacy)",
-        "separate_models": "Раздельные promo/non-promo (D1)",
+        "legacy": "Обычный расчёт (без отдельного учёта промо)",
+        "separate_models": "Учитывать промо отдельно (по истории)",
     },
     "ml_promo_profile": {
-        "historical": "Исторический",
-        "zero": "Нулевой (без промо)",
-        "none": "Отключён",
+        "historical": "Брать промо из истории",
+        "zero": "Считать будущие промо нулевыми",
+        "none": "Не использовать промо-профиль",
     },
 }
 
@@ -283,6 +283,230 @@ def summary_kpis(context: dict[str, Any]) -> list[dict[str, str]]:
             "tone": "fail" if sampled else "pass",
         },
     ]
+
+
+def _percent(value: Any, *, signed: bool = False) -> str:
+    """Форматирует долю как процент; непригодные значения дают «—»."""
+    number = number_value(value)
+    if number is None:
+        return "—"
+    return f"{number:+.1%}" if signed else f"{number:.1%}"
+
+
+def _metric_value(values: dict[str, Any], name: str) -> float | None:
+    """Читает метрику из контекста с сырым или отформатированным ключом."""
+    value = number_value(values.get(f"{name}_raw"))
+    if value is None:
+        value = number_value(values.get(name))
+    return value
+
+
+def _cause_row(
+    reason: str, evidence: str, impact: str, action: str
+) -> dict[str, str]:
+    """Создаёт строку таблицы объяснения высокого WAPE."""
+    return {
+        "Причина": reason,
+        "Что видно в данных": evidence,
+        "Почему растёт WAPE": impact,
+        "Что проверить": action,
+    }
+
+
+def _wape_cause_zero_actual(dust: dict[str, Any]) -> dict[str, str] | None:
+    """Описывает вклад нулевых фактов в общий WAPE."""
+    zeros = number_value(dust.get("zero_actual_rows"))
+    rows = number_value(dust.get("rows"))
+    if zeros is None or rows is None or zeros <= 0 or rows <= 0:
+        return None
+    evidence = f"{zeros:.0f} из {rows:.0f} точек ({zeros / rows:.1%}) с фактом 0"
+    total = number_value(dust.get("wape_total"))
+    nonzero = number_value(dust.get("wape_nonzero_actual"))
+    if total is not None and nonzero is not None:
+        evidence += f"; WAPE по строкам {total:.1%} → {nonzero:.1%} без нулей"
+    impact = "Часть ошибки приходится на прогноз в дни без отгрузок"
+    share = number_value(dust.get("dust_share_of_forecast"))
+    if share is not None:
+        impact += f" ({share:.1%} массы прогноза)"
+    return _cause_row(
+        "Много нулевых фактов (прерывистый спрос)",
+        evidence,
+        impact,
+        "Проверить модель для нулей: hurdle/интермитентность и порог отсечения.",
+    )
+
+
+def _wape_cause_bias(
+    dust: dict[str, Any], bias_after: dict[str, Any]
+) -> dict[str, str] | None:
+    """Описывает смещение прогноза по сумме на фолдах и после среза."""
+    total = number_value(dust.get("bias_total"))
+    nonzero = number_value(dust.get("bias_nonzero_actual"))
+    post = number_value(bias_after.get("bias"))
+    values = [total, nonzero, post]
+    if not any(value is not None and abs(value) >= 0.05 for value in values):
+        return None
+    parts: list[str] = []
+    if total is not None or nonzero is not None:
+        parts.append(
+            f"фолды: общий {_percent(total, signed=True)}, "
+            f"на ненулевых {_percent(nonzero, signed=True)}"
+        )
+    if post is not None:
+        parts.append(
+            f"после среза {_percent(post, signed=True)}, "
+            f"WAPE {_percent(bias_after.get('wape'))}"
+        )
+    dominant = total if total is not None else post
+    direction = "Недопрогноз" if dominant is not None and dominant < 0 else "Перепрогноз"
+    return _cause_row(
+        "Систематическое смещение прогноза",
+        "; ".join(parts) + ".",
+        f"{direction} по сумме напрямую увеличивает WAPE на агрегированном уровне.",
+        "Проверить коррекцию смещения на валидационных фолдах, без данных после среза.",
+    )
+
+
+def _wape_cause_fold_spread(folds: list[dict[str, Any]]) -> dict[str, str] | None:
+    """Находит период с заметно худшим WAPE относительно остальных."""
+    pairs: list[tuple[Any, float]] = []
+    for item in folds:
+        value = number_value(item.get("lgbm_wape_value"))
+        if value is not None:
+            pairs.append((item.get("fold"), value))
+    if len(pairs) < 2:
+        return None
+    worst = max(pairs, key=lambda pair: pair[1])
+    best = min(pairs, key=lambda pair: pair[1])
+    spread = worst[1] - best[1]
+    if spread < 0.08:
+        return None
+    return _cause_row(
+        "Нестабильность по периодам",
+        (
+            f"fold {worst[0]}: {worst[1]:.1%}, fold {best[0]}: {best[1]:.1%} "
+            f"(разброс {spread:.1%})"
+        ),
+        "Средний WAPE скрывает отдельные периоды сильной ошибки.",
+        f"Разобрать fold {worst[0]}: промо, праздники, изменение ассортимента.",
+    )
+
+
+def _wape_cause_segments(
+    segments: dict[str, Any], overall: dict[str, Any]
+) -> dict[str, str] | None:
+    """Находит сегменты с аномально высоким WAPE."""
+    mean = _metric_value(overall.get("lightgbm") or {}, "wape")
+    threshold = max(1.0, mean * 2) if mean is not None else 1.0
+    candidates: list[tuple[dict[str, Any], float]] = []
+    for row in segments.get("rows") or []:
+        value = number_value(row.get("lgbm_value"))
+        if value is not None and value >= threshold:
+            candidates.append((row, value))
+    if not candidates:
+        return None
+    top = sorted(candidates, key=lambda pair: pair[1], reverse=True)[:2]
+    evidence = "; ".join(
+        f"{row.get('label') or '—'}: {value:.1%}" for row, value in top
+    )
+    if mean is not None:
+        evidence += f" при среднем {mean:.1%}"
+    return _cause_row(
+        "Ошибка сосредоточена в сегментах",
+        evidence,
+        "Редкие сегменты с большой ошибкой поднимают общий WAPE.",
+        "Проверить их объём, промо и полноту категорийных признаков.",
+    )
+
+
+def _wape_cause_grain(overall: dict[str, Any]) -> dict[str, str] | None:
+    """Объясняет высокий WAPE при MASE лучше наивного прогноза."""
+    lgbm = overall.get("lightgbm") or {}
+    wape = _metric_value(lgbm, "wape")
+    mase = _metric_value(lgbm, "mase")
+    if wape is None or mase is None or mase >= 1.0 or wape <= 0.2:
+        return None
+    naive = _metric_value(overall.get("naive") or {}, "wape")
+    evidence = f"MASE {mase:.3f} < 1 (лучше наивного lag 7), но WAPE {wape:.1%}"
+    if naive is not None:
+        evidence += f" против {naive:.1%} у наивного"
+    return _cause_row(
+        "Сложность уровня клиент × SKU × неделя",
+        evidence,
+        "Ошибка велика в абсолютном выражении, хотя модель обыгрывает простой прогноз.",
+        "Для управления смотреть агрегированный KPI; entity-уровень — диагностика.",
+    )
+
+
+def _wape_cause_continuity(
+    run: dict[str, Any], history: dict[str, Any]
+) -> dict[str, str] | None:
+    """Находит предупреждение о разрывах в истории продаж."""
+    warnings = run.get("warnings") or []
+    gap = next(
+        (
+            str(item)
+            for item in warnings
+            if "непрерывность" in str(item).lower()
+            or "разрыв" in str(item).lower()
+        ),
+        "",
+    )
+    if not gap:
+        return None
+    available = number_value(history.get("available_num"))
+    required = number_value(history.get("required_num"))
+    evidence = gap.rstrip(". ")
+    if available is not None and required is not None:
+        evidence += f"; история {available:.0f}/{required:.0f} дней"
+    return _cause_row(
+        "Разрывы в истории",
+        evidence + ".",
+        "Пропуски дней ухудшают лаги и сезонные признаки модели.",
+        "Сверить validation_report.json и полноту cleaned_fact.parquet.",
+    )
+
+
+def wape_cause_rows(
+    context: dict[str, Any], limit: int = 6
+) -> list[dict[str, str]]:
+    """Собирает объяснения высокого WAPE из диагностики выбранного запуска.
+
+    Args:
+        context: контекст дашборда из ``report.build_dashboard_context``.
+        limit: максимум строк в таблице.
+
+    Returns:
+        Строки «Причина — доказательство — влияние — проверка».
+    """
+    rows = [
+        row
+        for row in (
+            _wape_cause_zero_actual(context.get("dust") or {}),
+            _wape_cause_bias(
+                context.get("dust") or {}, context.get("bias_after") or {}
+            ),
+            _wape_cause_fold_spread(context.get("folds") or []),
+            _wape_cause_segments(
+                context.get("segments") or {}, context.get("overall") or {}
+            ),
+            _wape_cause_grain(context.get("overall") or {}),
+            _wape_cause_continuity(
+                context.get("run") or {}, context.get("history") or {}
+            ),
+        )
+        if row is not None
+    ]
+    if not rows:
+        return [
+            _cause_row(
+                "Автоматических причин не найдено",
+                "Нет данных о нулях, смещении, разбросе фолдов и аномальных сегментах.",
+                "Диагностический блок не нашёл подтверждённого сигнала.",
+                "Проверить исходные данные и параметры запуска вручную.",
+            )
+        ]
+    return rows[:limit]
 
 
 def bar_width(value: Any, maximum: float = 1.0) -> float:
@@ -483,6 +707,7 @@ def forecast_volume_chart(forecast: dict[str, Any], limit: int = 12) -> dict[str
                 "value": value,
                 "width": bar_width(raw, maximum) if raw is not None else 0.0,
                 "tone": "neutral",
+                "y": raw,
             }
         )
     caption = ""
@@ -490,6 +715,8 @@ def forecast_volume_chart(forecast: dict[str, Any], limit: int = 12) -> dict[str
         caption = "Шкала подобрана по прогнозу; верх интервала показан числом."
     return {
         "title": "Прогноз по датам (сумма)",
+        "kind": "line",
+        "y_label": "Прогноз",
         "rows": rows,
         "target": None,
         "overall": "",
@@ -532,6 +759,8 @@ def forecast_ets_chart(forecast: dict[str, Any], limit: int = 6) -> dict[str, An
                 "tone": "neutral",
                 "secondary_width": bar_width(ets_raw, maximum) if ets_raw is not None else 0.0,
                 "secondary_tone": "ets",
+                "y": final_raw,
+                "y2": ets_raw,
             }
         )
     caption = ""
@@ -543,6 +772,9 @@ def forecast_ets_chart(forecast: dict[str, Any], limit: int = 6) -> dict[str, An
             if ensemble_on
             else "ETS, недельные итоги"
         ),
+        "kind": "line",
+        "y_label": "Итог" if ensemble_on else "ETS",
+        "y2_label": "ETS",
         "rows": rows,
         "target": None,
         "overall": "",

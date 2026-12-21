@@ -42,7 +42,9 @@
 | ML-обучение | `ml-train` | LightGBM-модель, fold-прогнозы, метаданные и запись реестра `trained` |
 | ML P3 (эксперимент) | `ml-train --config configs/model_hierarchical.yaml` | недельная панель `Клиент × Номенклатура`, затем развёртка по дням и адресам |
 | ML-ETS | `ml-ets` | полный ETS-бенчмарк на фолдах, `data/evaluations/<run_id>_ets.json` |
-| ML-оценка | `ml-evaluate` | WAPE/MASE/MAE/RMSE, bootstrap и сегменты |
+| ML-оценка | `ml-evaluate` | WAPE/MASE/MAE/RMSE, bootstrap, `segment_metrics.json` и `metric_choice.md` |
+| Месячный KPI | `ml-monthly-backtest` | `портфель × месяц`, mean-of-fold и pooled WAPE < 5%, отчёт `monthly_aggregate_monthly.json` |
+| ML-выбор метрики | `ml-metric-choice` | сравнение WAPE запусков `units` и `kg` по одному grain |
 | ML-прогноз | `ml-predict` | `data/forecasts/<run_id>/forecast_6w.parquet` и запись реестра `completed` |
 | ML-аудит | `ml-audit` | отчёт об утечках и post-hoc признаках |
 | ML-экспорт | `ml-export` | XLSX с обучением, прогнозом и листом `Прогноз fact` |
@@ -50,7 +52,7 @@
 | Prefect flow | `python -m src.flow` | локальный `ml_demo`: полный ML-цикл, реестр, отчёт и dashboard |
 | Экспорт | `export` | XLSX выбранной версии плана |
 | GUI | `gui` | окно с теми же операциями |
-| Tkinter-дашборд | кнопка `Дашборд` | 6 вкладок, переключение `run_id` списком `Запуск`, поиск/сортировка и Canvas-графики |
+| Tkinter-дашборд | кнопка `Дашборд` | светлая тема, 7 вкладок, обзор с графиками и разбором причин высокого WAPE при открытии, переключение `run_id` списком `Запуск`, поиск/сортировка и Canvas-графики |
 | Streamlit | `streamlit run src/dashboard.py` | локальная интерактивная панель с выбором `run_id` в сайдбаре |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | `data/reports/dashboard.html` с inline Plotly, без сети |
 
@@ -315,9 +317,12 @@ python3 planner.py gui
 ```
 
 Кнопка «Полный цикл» выполняет все этапы; отдельные кнопки запускают команды
-по одной. Блок `ML` содержит отдельные кнопки `ML-признаки`, `ML-обучение`,
-`ML-аудит`, `ML-оценка`, `ML-прогноз`, `ML-экспорт`; они работают в фоне,
-показывают процент и этап и пишут результат в общий лог. В среде без графического
+по одной. Блок `ML` содержит восемь кнопок с понятными русскими подписями:
+`1. Подготовить данные`, `2. Обучить модель`, `3. Сравнить с ETS`,
+`4. Проверить качество`, `5. KPI портфель×месяц`, `6. Сделать прогноз`,
+`7. Проверить утечки`, `8. Выгрузить в Excel`. Кнопки работают в фоне,
+показывают процент и этап и пишут результат в общий лог. KPI портфель×месяц
+считается по факту и не требует `run_id`. В среде без графического
 дисплея выводится понятная ошибка и код `1`.
 
 ## Дашборды и отчёты
@@ -327,7 +332,7 @@ python3 planner.py gui
 
 | Режим | Запуск | Что показывает | Запись |
 |---|---|---|---|
-| Tkinter-дашборд | кнопка `Дашборд` в GUI | 6 вкладок, переключение `run_id`, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
+| Tkinter-дашборд | кнопка `Дашборд` в GUI | светлая тема, 7 вкладок, обзор с графиками и разбором причин высокого WAPE, переключение `run_id`, поиск/сортировка, Canvas-графики | только по кнопке `Сгенерировать HTML` |
 | Streamlit | `streamlit run src/dashboard.py` | интерактивные страницы, фильтры и выбор `run_id` | нет |
 | Автономный HTML | `python3 -m src.report --static-dashboard` | self-contained снимок с inline Plotly, без сети | `data/reports/dashboard.html` |
 | CLI-дашборд | `python3 planner.py dashboard [--open]` | авто-выбор зарегистрированного `run_id` | `data/reports/dashboard.html` |
@@ -359,21 +364,31 @@ flowchart LR
 реестре), читает артефакты, считает метрики,
 сегменты, важность признаков, покрытие интервалов, пост-хок детали, согласование
 иерархии и качество данных, а также отдаёт манифест, ограничения, открытые
-вопросы и реестровые метрики. Tkinter, Streamlit и HTML не пересчитывают эти
+вопросы и реестровые метрики. Там же `dashboard_view.wape_cause_rows` строит
+блок «Почему WAPE высокий» по нулевым фактам, смещению, разбросу фолдов и
+проблемным сегментам. Tkinter, Streamlit и HTML не пересчитывают эти
 значения независимо.
 
 ### Tkinter-дашборд
 
 Кнопка `Дашборд` находится в блоке `ML` главного окна. Открывается отдельное
-немодальное окно `ML-дашборд`; повторное нажатие поднимает уже открытое окно и
-обновляет данные, а не создаёт второе.
+немодальное окно `ML-дашборд` в светлой теме; повторное нажатие поднимает уже
+открытое окно и обновляет данные, а не создаёт второе. Сразу при открытии
+выбирается вкладка `Обзор`: вверху — KPI-карточки (статус, WAPE, MASE, число
+точек прогноза), затем — блок «Почему WAPE высокий» с диагностикой по нулям,
+смещению, фолдам и сегментам, ниже — графики прогноза по датам, недельных
+итогов с ETS и WAPE по фолдам. Выводы строятся по артефактам бэктеста и
+диагностики; рекомендации по смещению не используют данные после среза.
+Графики рисуются на `tk.Canvas`, без Plotly и браузера.
 
 ```mermaid
 flowchart TB
     G["Главное окно GUI"] --> B["Кнопка Дашборд"]
     B --> W["Toplevel: ML-дашборд"]
+    W --> KI["KPI-карточки: статус · WAPE · MASE · точки прогноза"]
     W --> TB["Панель: Обновить · Сгенерировать HTML · Открыть HTML"]
     W --> N["ttk.Notebook"]
+    N --> T0["Обзор: прогноз, ETS и WAPE по фолдам"]
     N --> T1["Реестр"]
     N --> T2["Метрики"]
     N --> T3["Прогноз"]
@@ -386,6 +401,7 @@ flowchart TB
 
 | Вкладка | Разделы |
 |---|---|
+| `Обзор` | сводка запуска, прогноз по датам с линией и границами 80%, недельные итоги и ETS, WAPE по фолдам — открывается первой |
 | `Реестр` | список запусков, паспорт выбранного запуска, проверки приёмки, причины FAIL/PENDING, ограничения и открытые вопросы |
 | `Метрики` | средние WAPE/MASE/MAE/RMSE для LightGBM/ETS/naive, фолды, сегменты, топ важности признаков, покрытие интервалов с диаграммой и метрики реестра |
 | `Прогноз` | сумма по датам с границами 80% и топ-10 клиентов; при отсутствии файла — явная причина |
@@ -407,11 +423,12 @@ flowchart TB
   запускается.
 
 Таблицы используют `ttk.Treeview` с вертикальной и горизонтальной прокруткой.
-Каждая таблица имеет поле поиска и сортировку по клику на заголовок; покрытие
-интервалов и важность признаков дополнительно рисуются на `tk.Canvas` без новых
-зависимостей. Если данных нет, показывается `Нет данных`, а причина (например,
-отсутствующий прогноз) выводится отдельной строкой. Ошибки загрузки
-показываются диалогом `Ошибка дашборда` и не закрывают главное окно.
+Каждая таблица имеет поле поиска и сортировку по клику на заголовок. На
+`tk.Canvas` рисуются прогноз, недельное сравнение с ETS, WAPE по фолдам,
+покрытие интервалов и важность признаков — без новых зависимостей. Если данных
+нет, показывается `Нет данных`, а причина (например, отсутствующий прогноз)
+выводится отдельной строкой. Ошибки загрузки показываются диалогом
+`Ошибка дашборда` и не закрывают главное окно.
 
 Поток кнопок дашборда:
 
@@ -428,7 +445,7 @@ sequenceDiagram
     W->>R: build_dashboard_context
     R-->>W: единый контекст
     W-->>G: sections + summary
-    G-->>U: 6 вкладок ttk.Notebook
+    G-->>U: 7 вкладок ttk.Notebook, первая — обзор с графиками
     U->>G: Сгенерировать HTML
     G->>W: export_dashboard(run_id)
     W->>R: generate_static_dashboard
@@ -515,7 +532,9 @@ flowchart LR
 | `ml-features` | `--input`, `--as-of`, `--metric` | `data/features/` |
 | `ml-train` | `--config`, `--input`, `--as-of`, `--seed`, `--metric` | `data/models/<run_id>/` |
 | `ml-ets` | `--run-id`, `--input`, `--config` | `data/evaluations/<run_id>_ets.json` |
-| `ml-evaluate` | `--run-id`, `--segments`, `--config` | `data/evaluations/<run_id>.json` |
+| `ml-evaluate` | `--run-id`, `--segments`, `--config` | `data/evaluations/<run_id>.json`, `data/evaluations/segment_metrics.json`, `data/reports/metric_choice.md` |
+| `ml-monthly-backtest` | `--config`, `--run-id`, `--threshold` | `data/evaluations/<run_id_or_monthly_aggregate>_monthly.json` |
+| `ml-metric-choice` | `--run-id`, `--kg-run-id`, `--config` | `data/reports/metric_choice.md` |
 | `ml-predict` | `--run-id`, `--horizon`, `--level`, `--input`, `--as-of`, `--config` | `data/forecasts/<run_id>/` |
 | `ml-audit` | `--run-id`, `--check`, `--config` | `data/audits/<run_id>_leakage.json` |
 | `ml-export` | `--run-id`, `--horizon`, `--output`, `--max-rows`, `--config` | `data/exports/ml_<run_id>.xlsx` |
@@ -614,15 +633,32 @@ python3 -m unittest discover -s tests -v
 кросс-компиляцию, поэтому WSL/Linux для неё не подходит.
 
 ```bat
+rem только exe
 build_windows.bat
+
+rem exe + установщик NSIS одной командой
+build_all.bat
 ```
 
-Результат — `onedir`-пакеты:
+`build_all.bat` собирает `onedir`-пакеты и запускает `makensis`; нужен NSIS
+(например, `C:\Program Files (x86)\NSIS\makensis.exe`) и Python 3.10+ с
+`tkinter`. Если NSIS уже проверен, можно собрать только установщик:
+`build_installer.bat` (или `build_installer.bat skip-build`, чтобы не пересобирать
+exe). Ход и ошибки всех сборок пишутся в `build.log`; при ошибке скрипт печатает
+последние строки журнала в консоль.
+
+Результат — `onedir`-пакеты и установщик:
 
 ```text
-dist\SalesPlanner\SalesPlanner.exe       — CLI с консолью
-dist\SalesPlannerGUI\SalesPlannerGUI.exe — GUI без консоли
+dist\SalesPlanner\SalesPlanner.exe          — CLI с консолью
+dist\SalesPlannerGUI\SalesPlannerGUI.exe    — GUI без консоли
+dist\installer\SalesPlannerSetup.exe        — графический NSIS-установщик
 ```
+
+Установщик MUI2 с установкой для текущего пользователя: ставит программу в
+`%LOCALAPPDATA%\Programs\SalesPlanner`, создаёт ярлыки GUI и CLI, не требует
+прав администратора и при удалении сохраняет `%LOCALAPPDATA%\SalesPlanner\data`.
+Лицензия установщика — MIT (`LICENSE`).
 
 Конфиг поставляется внутри пакета, а изменяемые данные пишутся в
 `%LOCALAPPDATA%\SalesPlanner\data`. Подробности, ярлыки, обновление и
@@ -633,6 +669,8 @@ flowchart TB
     SRC["Исходники проекта"] --> BUILD["build_windows.bat"]
     BUILD --> CLI["dist/SalesPlanner/SalesPlanner.exe"]
     BUILD --> GUI["dist/SalesPlannerGUI/SalesPlannerGUI.exe"]
+    BUILD --> ALL["build_all.bat + NSIS"]
+    ALL --> SETUP["dist/installer/SalesPlannerSetup.exe"]
     CLI --> CFG["configs/horizons.yaml внутри пакета"]
     GUI --> CFG
     CLI --> LOCAL["%LOCALAPPDATA%/SalesPlanner/data"]
@@ -649,7 +687,7 @@ flowchart TB
   дня недели, при отсутствии истории — равномерно с предупреждением. Сумма
   плана сохраняется с точностью `0,01`.
 - Промо-эффект не моделируется в базовой линии: `--exclude-promo` только
-  исключает промо-строки. ML использует промо как бинарный признак.
+  исключает промо-строки. ML использует промо как категориальные признаки.
 - ML-прогноз — статистическая оценка, а не утверждённый план. Post-hoc признаки
   (возвраты, недогрузы, срок годности) включаются только с предупреждением
   аудита; их нельзя считать доступными на момент прогноза без плановых значений.

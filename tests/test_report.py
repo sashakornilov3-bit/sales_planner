@@ -483,6 +483,7 @@ class ReportTests(unittest.TestCase):
             "manifest_path",
             "limitations",
             "questions",
+            "wape_causes",
             "artifacts",
             "decisions",
             "metrics",

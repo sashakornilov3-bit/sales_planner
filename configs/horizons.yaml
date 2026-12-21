@@ -42,15 +42,23 @@
     "return_share": "Доля возврата",
     "shortfall_qty": "Недогруз шт"
   },
+  "promo_columns": {
+    "subgroup": "Подстатья промо",
+    "status": "Вид операции (промо)",
+    "action_id": "Статья промо"
+  },
   "column_aliases": {
     "Отгружено шт": ["Отгружено, шт"],
     "Отгружено кг": ["Отгружено, кг"],
     "Сумма без НДС": ["Сумма без НДС, RUR"],
     "Сумма с НДС": ["Сумма с НДС, RUR"],
     "Остаточный срок годности %": ["Остаточный срок годности, %"],
-    "Недогруз шт": ["Недогруз, шт"]
+    "Недогруз шт": ["Недогруз, шт"],
+    "Подстатья промо": ["Подгруппа промо"],
+    "Вид операции (промо)": ["Статус промо"],
+    "Статья промо": ["Код акции", "Исходная акция", "Код/Исходная акция"]
   },
-  "optional_columns": ["Доля возврата"],
+  "optional_columns": ["Доля возврата", "Подстатья промо"],
   "metric_aliases": {
     "units": ["Отгружено шт", "Отгружено, шт"],
     "amount": ["Сумма без НДС"]
@@ -64,6 +72,8 @@
     "input": "data/sales_fact.csv",
     "data": "data",
     "fact": "data/sales_fact.json",
+    "lost_sales": "data/lost_sales.parquet",
+    "censored_report": "data/censored_report.json",
     "baseline": "data/baseline.json",
     "seasonality": "data/seasonal_indices.json",
     "forecast": "data/forecast_6w.json",

@@ -53,15 +53,26 @@ def resolve_objective(config: dict[str, Any]) -> tuple[dict[str, Any], Any | Non
     merged = {**params_block, **extra}
     metric = str(model.get("metric", merged.get("metric", "l1"))).strip().lower()
     patch: dict[str, Any] = {"metric": metric}
-    if objective in {"regression", "regression_l1", "l2", "mae", "mean_absolute_error", "mse", "regression_l2"}:
+    if objective in {"regression", "regression_l1", "l2", "mae", "mean_absolute_error", "mse", "regression_l2", "huber"}:
         if objective in {"mse", "regression_l2", "l2"}:
             patch["objective"] = "regression"
             patch["metric"] = str(model.get("metric", merged.get("metric", "l2"))).strip().lower() or "l2"
+        elif objective == "huber":
+            patch["objective"] = "huber"
+            patch["metric"] = str(model.get("metric", merged.get("metric", "mae"))).strip().lower() or "mae"
+            if "alpha" in merged:
+                alpha = float(merged["alpha"])
+                if not np.isfinite(alpha) or alpha <= 0:
+                    raise ValueError("alpha для huber должен быть положительным числом")
+                patch["alpha"] = alpha
         else:
             patch["objective"] = "regression_l1"
             patch["metric"] = str(model.get("metric", merged.get("metric", "l1"))).strip().lower() or "l1"
         return patch, None
     if objective == "tweedie":
+        policy = str(config.get("target", {}).get("return_policy", "exclude_gross")).strip().lower()
+        if policy == "net":
+            raise ValueError("Tweedie запрещён при target.return_policy=net (возможен y < 0)")
         patch["objective"] = "tweedie"
         power = float(merged.get("tweedie_variance_power", 1.3))
         if not np.isfinite(power) or power < 1.0 or power >= 2.0:

@@ -9,6 +9,8 @@ import pandas as pd
 from baseline import build_baseline
 from ml.progress import ProgressCallback
 from disaggregate import disaggregate
+from src.sufficiency import run_sufficiency as _run_sufficiency
+from ml.returns import run_returns_model_selection as _run_returns_model_selection
 from seasonality import build_forecast, compute_indices
 from storage import (
     load_version,
@@ -56,14 +58,37 @@ def prepare_ml_config(
         return config_path
     model = dict(config.get("model") or {})
     promo_profile = dict(model.get("promo_profile") or {})
+    forecast = dict(config.get("forecast") or {})
+    bias_correction = dict(forecast.get("bias_correction") or {})
+    ensemble = dict(forecast.get("ensemble") or {})
     if "promo_mode" in clean:
         model["promo_mode"] = str(clean["promo_mode"])
     if "promo_profile_source" in clean:
         promo_profile["source"] = str(clean["promo_profile_source"])
     if "promo_profile_window_days" in clean:
         promo_profile["window_days"] = int(clean["promo_profile_window_days"])
+    if "bias_correction_enabled" in clean:
+        bias_correction["enabled"] = bool(clean["bias_correction_enabled"])
+    if "bias_correction_folds" in clean:
+        bias_correction["folds"] = max(0, int(clean["bias_correction_folds"]))
+    if "bias_correction_clip_min" in clean:
+        bias_correction["clip_min"] = float(clean["bias_correction_clip_min"])
+    if "bias_correction_clip_max" in clean:
+        bias_correction["clip_max"] = float(clean["bias_correction_clip_max"])
+    if "ensemble_enabled" in clean:
+        ensemble["enabled"] = bool(clean["ensemble_enabled"])
+    if "ensemble_weight_mode" in clean:
+        ensemble["weight_mode"] = str(clean["ensemble_weight_mode"])
+    if "ensemble_fixed_weight" in clean:
+        ensemble["fixed_weight"] = float(clean["ensemble_fixed_weight"])
     model["promo_profile"] = promo_profile
     config["model"] = model
+    if bias_correction:
+        forecast["bias_correction"] = bias_correction
+    if ensemble:
+        forecast["ensemble"] = ensemble
+    if bias_correction or ensemble:
+        config["forecast"] = forecast
     path = resolve_writable("data/.ml_config_effective.yaml")
     try:
         import yaml
@@ -295,6 +320,57 @@ def run_ml_features(
     )
 
 
+def run_ml_sufficiency(
+    config: dict[str, Any],
+    input_path: str | None = None,
+    config_path: str = "configs/model.yaml",
+) -> Result:
+    """Проверяет достаточность истории и сохраняет verdict/coverage."""
+    result = _run_sufficiency(input_path=input_path, config_path=config_path)
+    verdict = result.get("verdict", {})
+    regime = verdict.get("regime", {})
+    rows = [{
+        "режим": verdict.get("selected_mode"),
+        "дней": verdict.get("calendar_days"),
+        "2022-2024": "да" if verdict.get("continuity_2022_2024") else "нет",
+        "ML": "да" if regime.get("ml_allowed") else "нет",
+        "lag_364": "да" if regime.get("allow_yearly_lag") else "нет",
+        "ETS_годовая_сезонность": "да" if regime.get("allow_ets_yearly_seasonality") else "нет",
+        "coverage": result["artifacts"]["history_coverage"],
+        "verdict": result["artifacts"]["sufficiency_verdict"],
+    }]
+    notes = [f"Режим выбран автоматически: {verdict.get('selected_mode')}"]
+    if verdict.get("override", {}).get("applied"):
+        notes.append("Применено ослабление порогов из registry.decisions")
+    return make_result("Sufficiency", rows, result.get("warnings", []), notes, metadata=result.get("metadata"))
+
+def run_ml_returns(
+    config: dict[str, Any],
+    *,
+    cleaned_fact_path: str | None = None,
+    excluded_rows_path: str | None = None,
+    posthoc_report_path: str | None = None,
+) -> Result:
+    """Выбирает класс модели возвратов по MASE/MAE и пишет артефакты."""
+    del config
+    result = _run_returns_model_selection(
+        cleaned_fact_path=cleaned_fact_path or "data/cleaned_fact.parquet",
+        excluded_rows_path=excluded_rows_path or "data/excluded_rows.parquet",
+        posthoc_report_path=posthoc_report_path,
+    )
+    rows = [{
+        "selected_model": result.get("selected_model"),
+        "rows_returns": result.get("rows_returns"),
+        "rows_weekly": result.get("rows_weekly"),
+        "routing_rows": result.get("rows_routing"),
+        "choice_md": result["artifacts"]["returns_model_choice_md"],
+        "routing": result["artifacts"]["routing_returns_parquet"],
+    }]
+    notes = ["Выбор по MASE/MAE; WAPE не используется как единственный критерий."]
+    return make_result("Returns model choice", rows, notes=notes, metadata=result.get("evaluation", {}))
+
+
+
 def run_ml_train(
     config_path: str = "configs/model.yaml",
     seed: int = 42,
@@ -387,6 +463,149 @@ def run_ml_evaluate(
         [f"Отчёт: data/evaluations/{selected}.json"],
         run_id=selected,
         config_path=effective,
+    )
+
+
+def run_ml_bias_report(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    horizon: str = "6w",
+    segments: str | list[str] | None = None,
+) -> Result:
+    """Считает смещение прогноза относительно факта после среза."""
+    from ml.bias import bias_report_run
+
+    report = bias_report_run(
+        run_id=run_id,
+        config_path=config_path,
+        horizon=horizon,
+        segments=segments,
+    )
+    rows = list(report.get("rows", []))
+    rows.extend(
+        {
+            "срез": "сегмент",
+            "горизонт": item.get("segment"),
+            "строк сравнения": item.get("rows"),
+            "факт": item.get("actual"),
+            "прогноз": item.get("forecast"),
+            "bias": item.get("bias"),
+            "WAPE": item.get("wape"),
+            "MAE": "",
+            "RMSE": "",
+        }
+        for item in report.get("segments", [])
+    )
+    return make_result(
+        "Смещение после среза",
+        rows,
+        report.get("warnings"),
+        [f"Отчёт: {report.get('output')}"] if report.get("output") else [],
+        run_id=report.get("run_id"),
+        output=report.get("output"),
+    )
+
+
+def run_ml_dust_report(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+) -> Result:
+    '''Считает dust (прогноз на нулевых фактах) по fold_predictions.'''
+    from ml.bias import dust_report_from_fold_predictions
+
+    report = dust_report_from_fold_predictions(run_id=run_id, config_path=config_path)
+    rows = [{
+        "run_id": report.get("run_id"),
+        "rows": report.get("rows"),
+        "zero_actual_rows": report.get("zero_actual_rows"),
+        "nonzero_actual_rows": report.get("nonzero_actual_rows"),
+        "dust_share": report.get("dust_share_of_forecast"),
+        "bias_total": report.get("bias_total"),
+        "bias_nonzero": report.get("bias_nonzero_actual"),
+        "wape_nonzero": report.get("wape_nonzero_actual"),
+        "forecast_on_zero": report.get("forecast_sum_on_zero_actual"),
+    }]
+    return make_result(
+        "Dust-диагностика (fold predictions)",
+        rows,
+        [],
+        [f"Отчёт: {report.get('output')}"] if report.get("output") else [],
+        run_id=report.get("run_id"),
+        output=report.get("output"),
+    )
+
+
+def run_ml_monthly_backtest(
+    config_path: str = "configs/model_monthly.yaml",
+    run_id: str | None = None,
+    threshold: float | None = None,
+    progress: ProgressCallback | None = None,
+) -> Result:
+    """Оценивает monthly KPI портфеля и возвращает PASS/FAIL."""
+    from ml.monthly import run_monthly_backtest
+
+    effective = config_path
+    report = run_monthly_backtest(
+        config_path=effective,
+        run_id=run_id,
+        threshold=threshold,
+        progress=progress,
+    )
+    portfolio = report.get("portfolio_month") or {}
+    category = report.get("category_month") or {}
+    rows = [
+        {
+            "уровень": "портфель × месяц",
+            "WAPE mean": portfolio.get("wape_mean"),
+            "WAPE pooled": portfolio.get("wape_pooled"),
+            "Bias mean": portfolio.get("bias_mean"),
+            "Порог": portfolio.get("acceptance_max"),
+            "Статус": str(portfolio.get("status", "—")).upper(),
+        }
+    ]
+    if category:
+        rows.append(
+            {
+                "уровень": "категория × месяц",
+                "WAPE mean": category.get("wape_mean"),
+                "WAPE pooled": category.get("wape_pooled"),
+                "Bias mean": category.get("bias_mean"),
+                "Порог": "диагностика",
+                "Статус": "INFO",
+            }
+        )
+    notes = [
+        f"Отчёт: {report.get('output')}",
+        "Цель 5% относится к уровню портфель × месяц (mean-of-fold и pooled).",
+    ]
+    return make_result(
+        "Monthly backtest",
+        rows,
+        report.get("warnings"),
+        notes,
+        run_id=report.get("run_id"),
+        config_path=effective,
+        metadata=report,
+    )
+
+
+def run_ml_metric_choice(
+    units_run_id: str,
+    kg_run_id: str,
+    config_path: str = "configs/model.yaml",
+) -> Result:
+    """Сравнивает WAPE уже оценённых запусков metric=units и metric=kg."""
+    from ml.evaluate import write_metric_choice_from_runs
+
+    effective = prepare_ml_config(config_path)
+    payload = write_metric_choice_from_runs(units_run_id, kg_run_id, effective)
+    return make_result(
+        "Сравнение метрик шт/кг",
+        [],
+        [],
+        [f"Отчёт: {payload['path']}", f"Решение: {payload['choice']}"],
+        config_path=effective,
+        metadata=payload,
     )
 
 
@@ -491,6 +710,65 @@ def run_ml_export(
         run_id=payload.get("run_id"),
         output=payload.get("output"),
         config_path=effective,
+    )
+
+
+def run_ml_quick_forecast(
+    config_path: str = "configs/model.yaml",
+    seed: int = 42,
+    input_path: str | None = None,
+    metric: str | None = None,
+    as_of: str | None = None,
+    horizon: str = "6w",
+    level: str | list[str] | None = None,
+    overrides: dict[str, Any] | None = None,
+    progress: ProgressCallback | None = None,
+) -> Result:
+    """Обучает модель и строит прогноз одним действием для обычного пользователя."""
+    if progress is not None:
+        progress(0, "Шаг 1 из 2: обучение модели")
+    train = run_ml_train(
+        config_path=config_path,
+        seed=seed,
+        input_path=input_path,
+        metric=metric,
+        as_of=as_of,
+        overrides=overrides,
+        progress=progress,
+    )
+    run_id = str(train.get("run_id") or "")
+    if not run_id:
+        raise ValueError("Обучение не вернуло run_id")
+    if progress is not None:
+        progress(0, "Шаг 2 из 2: построение прогноза")
+    forecast = run_ml_predict(
+        config_path=config_path,
+        run_id=run_id,
+        horizon=horizon,
+        level=level,
+        input_path=input_path,
+        as_of=as_of,
+        progress=progress,
+        overrides=overrides,
+    )
+    rows = list(forecast.get("rows", []))
+    notes = [
+        f"Run ID: {run_id}",
+        *[str(note) for note in forecast.get("notes", [])],
+    ]
+    train_rows = train.get("rows", [])
+    if train_rows:
+        notes.append(f"Обучение: {len(train_rows)} строк метрик")
+    return make_result(
+        "Прогноз готов",
+        rows,
+        list(train.get("warnings", [])) + list(forecast.get("warnings", [])),
+        notes,
+        run_id=run_id,
+        output=forecast.get("output"),
+        config_path=forecast.get("config_path", config_path),
+        train=train,
+        forecast=forecast,
     )
 
 

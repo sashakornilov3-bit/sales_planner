@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
 <style>
-:root { color-scheme: light; --ink:#17202a; --muted:#5b6b7b; --line:#d8e0e8;
-  --bg:#f6f8fb; --card:#ffffff; --accent:#1f5f8b; --fail:#b42318; --pass:#17663a; }
+:root { color-scheme: light; --ink:#0f172a; --muted:#475569; --line:#dbe4ee;
+  --bg:#eef4fb; --card:#ffffff; --accent:#2563eb; --accent2:#7c3aed; --fail:#dc2626; --pass:#059669; --warn:#d97706; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--ink);
-  font:15px/1.5 "Segoe UI", Arial, sans-serif; }
-header { background:var(--accent); color:#fff; padding:24px 32px; }
-header h1 { margin:0 0 4px; font-size:26px; }
-header p { margin:0; opacity:.9; }
+body { margin:0; background:linear-gradient(180deg,#eef4fb 0%,#f8fafc 100%); color:var(--ink);
+  font:15px/1.55 "Segoe UI", Arial, sans-serif; }
+header { background:linear-gradient(120deg,#1d4ed8 0%,#2563eb 45%,#7c3aed 100%); color:#fff; padding:28px 32px; box-shadow:0 2px 10px rgba(37,99,235,.18); }
+header h1 { margin:0 0 6px; font-size:30px; letter-spacing:.2px; }
+header p { margin:0; opacity:.95; }
 nav { position:sticky; top:0; background:#fff; border-bottom:1px solid var(--line);
   padding:10px 32px; z-index:2; }
 nav a { color:var(--accent); text-decoration:none; margin-right:18px; font-weight:600; }
@@ -35,8 +35,9 @@ code { background:#eef3f8; padding:1px 5px; border-radius:4px; font-size:13px; }
 .unknown { color:var(--muted); }
 .muted { color:var(--muted); }
 .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px; }
-.kpi { border:1px solid var(--line); border-radius:8px; padding:12px; background:#fbfcfe; }
-.kpi b { display:block; font-size:22px; margin-top:4px; }
+.kpi { border:1px solid #c7d7fe; border-radius:12px; padding:14px; background:linear-gradient(180deg,#ffffff,#f5f8ff); box-shadow:0 1px 2px rgba(15,23,42,.04); }
+.kpi b { display:block; font-size:24px; margin-top:6px; color:#0f172a; }
+.kpi .muted { font-size:12px; }
 .bar { position:relative; height:12px; min-width:120px; background:#eef3f8;
   border-radius:999px; overflow:hidden; }
 .bar span { display:block; height:100%; background:var(--accent); border-radius:999px; }
@@ -98,6 +99,21 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 {% if run %}
 <p>Выбран запуск <code>{{ run.run_id }}</code>.
 {% if report_link %}<a href="{{ report_link }}">Полный отчёт</a>.{% endif %}</p>
+<div class="grid" style="margin-top:14px;">
+  <div class="kpi"><span class="muted">WAPE (LightGBM)</span><b style="color:#2563eb">{{ overall.lightgbm.wape_display }}</b></div>
+  <div class="kpi"><span class="muted">MASE</span><b>{{ overall.lightgbm.mase_display }}</b></div>
+  <div class="kpi"><span class="muted">Bias после среза</span><b style="color:{% if bias_after.bias is defined and bias_after.bias is not none and bias_after.bias > 0 %}#dc2626{% else %}#1d4ed8{% endif %}">{% if bias_after.bias is defined and bias_after.bias is not none %}{{ '%+.2f%%'|format(bias_after.bias*100) }}{% else %}—{% endif %}</b></div>
+  <div class="kpi"><span class="muted">Dust (нули)</span><b style="color:#d97706">{% if dust.dust_share_of_forecast is defined and dust.dust_share_of_forecast is not none %}{{ '%.2f%%'|format(dust.dust_share_of_forecast*100) }}{% else %}—{% endif %}</b></div>
+  <div class="kpi"><span class="muted">WAPE после среза</span><b>{% if bias_after.wape is defined and bias_after.wape is not none %}{{ '%.2f%%'|format(bias_after.wape*100) }}{% else %}—{% endif %}</b></div>
+  <div class="kpi"><span class="muted">Покрытие 80%</span><b>{{ coverage.overall }}</b></div>
+</div>
+{% if dust or bias_after %}
+<p class="muted" style="margin-top:10px;">
+  {% if dust.bias_nonzero_actual is defined and dust.bias_nonzero_actual is not none %}Bias на ненулевых строках (фолды): <b>{{ '%+.2f%%'|format(dust.bias_nonzero_actual*100) }}</b>.{% endif %}
+  {% if dust.forecast_sum_on_zero_actual is defined and dust.forecast_sum_on_zero_actual is not none %} Прогноз на нулевых фактах: <b>{{ '%.0f'|format(dust.forecast_sum_on_zero_actual) }}</b>.{% endif %}
+  {% if bias_after.actual_total is defined and bias_after.actual_total is not none %} Факт после среза: <b>{{ '%.0f'|format(bias_after.actual_total) }}</b>, прогноз: <b>{{ '%.0f'|format(bias_after.forecast_total) }}</b>.{% endif %}
+</p>
+{% endif %}
 {% endif %}
 </section>
 
@@ -112,6 +128,34 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 <div class="kpi">Цель покрытия <b>{{ coverage.target }}</b></div>
 <div class="kpi">Приёмка <b class="{% if acceptance.status == 'PASS' %}pass{% elif acceptance.status == 'FAIL' %}fail{% else %}pending{% endif %}">{{ acceptance.status_display or acceptance.status }}</b></div>
 </div>
+<h3>Почему WAPE высокий: разбор по данным</h3>
+<div class="wrap">
+<table>
+<tr><th>Причина</th><th>Что видно в данных</th><th>Почему растёт WAPE</th><th>Что проверить</th></tr>
+{% for row in wape_causes %}
+<tr><td>{{ row['Причина'] }}</td><td>{{ row['Что видно в данных'] }}</td><td>{{ row['Почему растёт WAPE'] }}</td><td>{{ row['Что проверить'] }}</td></tr>
+{% endfor %}
+</table>
+</div>
+<p class="muted">Выводы построены по артефактам выбранного запуска и не меняют сам прогноз.</p>
+
+<h3>Dust и bias: исходные цифры</h3>
+{% if dust %}
+<div class="wrap">
+<table>
+<tr><th>Показатель</th><th>Значение</th><th>Пояснение</th></tr>
+<tr><td>Нулевые факты в фолдах</td><td>{{ dust.zero_actual_rows }} из {{ dust.rows }} ({{ '%.1f%%'|format((dust.zero_actual_rows / dust.rows * 100) if dust.rows else 0) }})</td><td>Сколько тестовых точек были с фактом = 0</td></tr>
+<tr><td>Dust (прогноз на нулевых)</td><td>{{ '%.2f%%'|format(dust.dust_share_of_forecast*100) if dust.dust_share_of_forecast is defined and dust.dust_share_of_forecast is not none else '—' }}</td><td>Доля массы прогноза, потраченная на нулевые факты</td></tr>
+<tr><td>Bias total (фолды)</td><td>{{ '%+.2f%%'|format(dust.bias_total*100) if dust.bias_total is defined and dust.bias_total is not none else '—' }}</td><td>+ перепрогноз, - недопрогноз</td></tr>
+<tr><td>Bias nonzero (фолды)</td><td>{{ '%+.2f%%'|format(dust.bias_nonzero_actual*100) if dust.bias_nonzero_actual is defined and dust.bias_nonzero_actual is not none else '—' }}</td><td>Смещение только на ненулевых фактах</td></tr>
+<tr><td>WAPE nonzero (фолды)</td><td>{{ '%.2f%%'|format(dust.wape_nonzero_actual*100) if dust.wape_nonzero_actual is defined and dust.wape_nonzero_actual is not none else '—' }}</td><td>Ошибка только на ненулевых фактах</td></tr>
+<tr><td>Bias после среза</td><td>{{ '%+.2f%%'|format(bias_after.bias*100) if bias_after.bias is defined and bias_after.bias is not none else '—' }}</td><td>Сравнение прогноза с фактом после as_of</td></tr>
+</table>
+</div>
+{% else %}
+<p class="muted">Dust-диагностика не найдена. Сформируйте dust/bias отчёт для запуска.</p>
+{% endif %}
+
 <h3>Графики качества модели</h3>
 {% if charts.has_charts %}
 <div class="chart-grid">

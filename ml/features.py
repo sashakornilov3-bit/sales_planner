@@ -25,6 +25,37 @@ from storage import (
 ENTITY_KEYS = ("Клиент", "Номенклатура", "Адрес доставки")
 DATE = "Дата"
 TARGET = "y"
+CONTEXT_CATEGORICAL_FEATURES = (
+    "delivery_point",
+    "store_format",
+    "store_format_group",
+    "channel",
+    "region",
+    "city",
+    "legal_entity",
+)
+FOCUS_SEGMENT_COLUMNS = ("store_format", "channel")
+PROMO_CATEGORICAL_COLUMNS = (
+    "promo_type",
+    "promo_subgroup",
+    "promo_status",
+    "promo_action_hash",
+    "promo_article",
+    "promo_plan_label",
+)
+PROMO_TIMING_COLUMNS = (
+    "promo_duration_days",
+    "promo_days_since_start",
+    "promo_days_to_end",
+    "promo_is_active",
+    "promo_plan_known",
+)
+PROMO_ARTIFACT_COLUMNS = (*PROMO_CATEGORICAL_COLUMNS, *PROMO_TIMING_COLUMNS, "is_promo")
+
+
+def promo_artifact_columns(frame: pd.DataFrame) -> list[str]:
+    """Возвращает доступные промо-колонки для артефакта promo_features."""
+    return [name for name in PROMO_ARTIFACT_COLUMNS if name in frame.columns]
 
 
 def parse_as_of(value: object) -> pd.Timestamp:
@@ -41,6 +72,24 @@ def resolve_metric_column(metric: str, model_config: dict[str, Any]) -> str:
     if metric not in columns:
         raise ValueError(f"Неизвестная метрика ML: {metric}")
     return str(columns[metric])
+
+
+def return_policy(config: dict[str, Any]) -> str:
+    """Возвращает политику учёта возвратов."""
+    policy = str(config.get("target", {}).get("return_policy", "exclude_gross")).strip().lower()
+    if policy not in {"exclude_gross", "net", "separate"}:
+        raise ValueError(f"Неизвестная политика возвратов target.return_policy: {policy}")
+    return policy
+
+
+def primary_target_name(config: dict[str, Any]) -> str:
+    """Возвращает основной target для тренировки/прогноза."""
+    policy = return_policy(config)
+    if policy == "net":
+        return "y_net"
+    if policy == "separate":
+        return "y_gross"
+    return TARGET
 
 
 def read_ml_fact(
@@ -74,10 +123,91 @@ def _column(horizons: dict[str, Any], key: str) -> str:
     return str(columns[key])
 
 
+def _optional_column(horizons: dict[str, Any], key: str) -> str | None:
+    """Возвращает колонку из конфигурации, если она объявлена."""
+    promo_keys = {
+        "promo_subgroup": "subgroup",
+        "promo_status": "status",
+        "promo_action_id": "action_id",
+    }
+    if key in promo_keys:
+        promo_columns = horizons.get("promo_columns", {})
+        if promo_keys[key] in promo_columns:
+            return str(promo_columns[promo_keys[key]])
+    columns = horizons.get("columns", {})
+    return str(columns[key]) if key in columns else None
+
+
 def _nonempty_text(values: pd.Series) -> pd.Series:
     """Возвращает булеву маску непустых текстовых значений."""
     text = values.astype("string").str.strip()
     return text.notna() & text.ne("") & text.str.lower().ne("nan")
+
+
+def _promo_text(series: pd.Series, *, default: str = "none") -> pd.Series:
+    """Нормализует промо-поля: пустые/прочерки -> default."""
+    text = series.astype("string").fillna("").str.strip()
+    bad = text.eq("") | text.str.lower().isin({"nan", "none", "nat", "<na>", "-", "—"})
+    return text.where(~bad, default).astype(str)
+
+
+def resolve_grain(horizons: dict[str, Any], model_config: dict[str, Any]) -> list[str]:
+    """Фиксирует grain панели и сверяет его с target.grain."""
+    expected = [*ENTITY_KEYS, _column(horizons, "date")]
+    configured = model_config.get("target", {}).get("grain")
+    if configured is None:
+        return expected
+    configured = [str(value) for value in configured]
+    if configured != expected:
+        raise ValueError(
+            "target.grain должен быть "
+            + ", ".join(expected)
+            + "; получено: "
+            + ", ".join(configured)
+        )
+    return expected
+
+
+def _one_to_one(left: pd.Series, right: pd.Series) -> bool:
+    """Проверяет взаимно-однозначное соответствие двух категориальных колонок."""
+    data = pd.DataFrame(
+        {
+            "left": _promo_text(left, default=""),
+            "right": _promo_text(right, default=""),
+        }
+    )
+    data = data[(data["left"] != "") & (data["right"] != "")]
+    if data.empty:
+        return False
+    per_left = data.groupby("left", sort=False)["right"].nunique()
+    per_right = data.groupby("right", sort=False)["left"].nunique()
+    return bool((per_left <= 1).all() and (per_right <= 1).all())
+
+
+def _store_format_group(values: pd.Series) -> pd.Series:
+    """Сводит формат ТТ к категориям РЦ и Розница без числового кодирования."""
+    text = _promo_text(values, default="не указано")
+    lowered = text.str.lower()
+    distribution = lowered.str.contains("рц|распределительн|distribution|dc", regex=True)
+    retail = lowered.str.contains("розниц|магазин|тт|retail|store", regex=True)
+    return pd.Series(
+        np.where(distribution, "РЦ", np.where(retail, "Розница", text)),
+        index=values.index,
+        dtype=str,
+    )
+
+
+def _hash_promo_action(value: str, buckets: int = 1024) -> str:
+    """Хеширует high-cardinality код акции в стабильный bucket."""
+    text = str(value).strip()
+    if text.lower() in {"", "none", "nan", "-", "—", "<na>", "nat"}:
+        return "none"
+    # Простой стабильный хеш без внешних зависимостей.
+    acc = 2166136261
+    for ch in text.encode("utf-8", errors="ignore"):
+        acc ^= ch
+        acc = (acc * 16777619) & 0xFFFFFFFF
+    return f"promo_{acc % max(8, buckets)}"
 
 
 def _grouped_shift(frame: pd.DataFrame, keys: list[str], column: str, periods: int) -> pd.Series:
@@ -130,6 +260,34 @@ def _grouped_positive_count(
     return result.reindex(frame.index)
 
 
+def _grouped_croston(
+    frame: pd.DataFrame,
+    keys: list[str],
+    date_column: str,
+    column: str,
+    alpha: float,
+) -> pd.Series:
+    """Считает Croston-оценку строго по прошлым значениям группы."""
+    values = pd.to_numeric(frame[column], errors="coerce").fillna(0.0)
+    result = pd.Series(float("nan"), index=frame.index, dtype=float)
+    for _, positions in frame.groupby(keys, sort=False, dropna=False).groups.items():
+        ordered = sorted(positions, key=lambda idx: (frame.at[idx, date_column], idx))
+        level = None
+        interval = None
+        gap = 0
+        for offset, index in enumerate(ordered):
+            if offset:
+                gap += 1
+                previous = float(values.at[ordered[offset - 1]])
+                if previous > 0:
+                    level = previous if level is None else alpha * previous + (1 - alpha) * level
+                    interval = float(gap) if interval is None else alpha * gap + (1 - alpha) * interval
+                    gap = 0
+            if level is not None and interval and interval > 0:
+                result.at[index] = level / interval
+    return result
+
+
 def panel_frequency(model_config: dict[str, Any]) -> str:
     """Возвращает шаг панели: ``D`` для дня или ``W`` для недели."""
     raw = str(model_config.get("data", {}).get("frequency", "D")).strip().upper()
@@ -154,6 +312,7 @@ def prepare_panel(
 ) -> pd.DataFrame:
     """Агрегирует факт до дневной панели и заполняет пропущенные дни нулями."""
     cutoff = parse_as_of(as_of)
+    resolve_grain(horizons, model_config)
     date_column = _column(horizons, "date")
     if date_column in frame.columns:
         known = pd.to_datetime(frame[date_column], errors="coerce").dropna()
@@ -178,6 +337,10 @@ def prepare_panel(
         _column(horizons, "store_format"),
         _column(horizons, "region"),
     ]
+    for key in ("city", "legal_entity"):
+        optional = _optional_column(horizons, key)
+        if optional and optional in frame.columns and optional not in dimensions:
+            dimensions.append(optional)
     required = [*ENTITY_KEYS, date_column, target_column, qty_column, amount_column]
     absent = [name for name in required if name not in frame.columns]
     if absent:
@@ -206,6 +369,26 @@ def prepare_panel(
         if promo_article_column in work
         else "none"
     )
+    promo_subgroup_col = _optional_column(horizons, "promo_subgroup")
+    promo_status_col = _optional_column(horizons, "promo_status") or _optional_column(
+        horizons, "promo_operation"
+    )
+    promo_action_col = _optional_column(horizons, "promo_action_id") or _optional_column(
+        horizons, "promo_article"
+    )
+    work["_promo_subgroup"] = (
+        _promo_text(work[promo_subgroup_col]) if promo_subgroup_col and promo_subgroup_col in work else "none"
+    )
+    work["_promo_status"] = (
+        _promo_text(work[promo_status_col]) if promo_status_col and promo_status_col in work else "none"
+    )
+    # Код/исходная акция: используем колонку статьи/кода акции как идентификатор кампании.
+    raw_action = (
+        work[promo_action_col].astype("string") if promo_action_col and promo_action_col in work else pd.Series("none", index=work.index, dtype="string")
+    )
+    work["_promo_action_id"] = _promo_text(raw_action)
+    buckets = int(model_config.get("features", {}).get("promo", {}).get("action_hash_buckets", 1024))
+    work["_promo_action_hash"] = work["_promo_action_id"].map(lambda v: _hash_promo_action(v, buckets=buckets))
     for dim in dimensions:
         if dim in work:
             work[dim] = work[dim].astype("string").fillna("не указано")
@@ -234,6 +417,9 @@ def prepare_panel(
         "_is_promo": "max",
         "_promo_type": "first",
         "_promo_article": "first",
+        "_promo_subgroup": "first",
+        "_promo_status": "first",
+        "_promo_action_id": "first",
     }
     for dim in dimensions:
         aggregations[dim] = "first"
@@ -264,9 +450,12 @@ def prepare_panel(
         grouped["amount_no_vat"].divide(grouped["qty"].where(grouped["qty"] > 0))
     )
     grouped["is_promo"] = grouped["_is_promo"].fillna(False).astype(int)
-    grouped["promo_type"] = grouped["_promo_type"].fillna("none").astype(str)
-    grouped["promo_article"] = grouped["_promo_article"].fillna("none").astype(str)
-    grouped = grouped.drop(columns=["_is_promo", "_promo_type", "_promo_article"])
+    grouped["promo_type"] = _promo_text(grouped["_promo_type"], default="none")
+    grouped["promo_article"] = _promo_text(grouped["_promo_article"], default="none")
+    grouped["promo_subgroup"] = _promo_text(grouped.get("_promo_subgroup", "none"), default="none")
+    grouped["promo_status"] = _promo_text(grouped.get("_promo_status", "none"), default="none")
+    grouped["promo_action_hash"] = grouped.get("_promo_action_id", "none").map(lambda v: _hash_promo_action(v, buckets=int(model_config.get("features", {}).get("promo", {}).get("action_hash_buckets", 1024))))
+    grouped = grouped.drop(columns=["_is_promo", "_promo_type", "_promo_article", "_promo_subgroup", "_promo_status", "_promo_action_id"], errors="ignore")
     if shelf_life and shelf_life in grouped:
         grouped = grouped.rename(columns={str(shelf_life): "shelf_life"})
     if return_amount and return_amount in grouped:
@@ -289,25 +478,96 @@ def prepare_panel(
     panel = grid.merge(grouped, on=[*ENTITY_KEYS, date_column], how="left")
     panel = panel.sort_values([*ENTITY_KEYS, date_column]).reset_index(drop=True)
 
-    keep_forward = [*dimensions, "unit_price", "shelf_life", "return_amount", "shortfall_qty"]
+    keep_forward = [
+        *dimensions,
+        "unit_price", "shelf_life", "return_amount", "shortfall_qty",
+        "promo_type", "promo_subgroup", "promo_status", "promo_action_hash", "promo_article",
+        "store_format", "channel", "region", "city", "legal_entity",
+    ]
     for name in keep_forward:
         if name in panel:
             panel[name] = panel.groupby(list(ENTITY_KEYS), sort=False, dropna=False)[name].ffill()
+    # Категориальные контекстные поля: пустые значения не превращаем в числа.
+    for name in ("store_format", "channel", "region", "city", "legal_entity", "promo_article"):
+        if name in panel:
+            panel[name] = _promo_text(panel[name], default="не указано")
     panel[TARGET] = panel[TARGET].fillna(0.0)
     panel["y_promo"] = panel.get("y_promo", 0.0)
     panel["y_nonpromo"] = panel.get("y_nonpromo", 0.0)
     panel["y_promo"] = pd.to_numeric(panel["y_promo"], errors="coerce").fillna(0.0)
     panel["y_nonpromo"] = pd.to_numeric(panel["y_nonpromo"], errors="coerce").fillna(0.0)
+    panel["y_gross"] = pd.to_numeric(panel.get("y_gross", panel[TARGET]), errors="coerce").fillna(0.0)
+    _yr = panel.get("y_return")
+    if _yr is None:
+        _yr = pd.Series(0.0, index=panel.index)
+    panel["y_return"] = pd.to_numeric(_yr, errors="coerce").fillna(0.0)
+    panel["y_net"] = pd.to_numeric(panel.get("y_net", panel["y_gross"] - panel["y_return"]), errors="coerce").fillna(0.0)
+    policy = return_policy(model_config)
+    target_name = primary_target_name(model_config)
+    if target_name in panel:
+        panel[TARGET] = pd.to_numeric(panel[target_name], errors="coerce").fillna(0.0)
+    for name in (TARGET, "y_promo", "y_nonpromo", "y_gross", "y_return"):
+        if name not in panel:
+            continue
+        values = pd.to_numeric(panel[name], errors="coerce")
+        negative = values < 0
+        if negative.any():
+            allow_negative = policy == "net" and name in {TARGET, "y_net"}
+            if allow_negative:
+                continue
+            count = int(negative.sum())
+            minimum = float(values[negative].min())
+            raise ValueError(
+                f"Целевая переменная {name} содержит отрицательные значения "
+                f"({count} шт., min={minimum:.6g}) после подготовки панели. "
+                "Проверьте ML-файл/ingest: для возвратов используйте target.return_policy=net|separate."
+            )
+    panel["censored"] = panel[date_column] > (
+        cutoff - pd.Timedelta(days=int(model_config["target"].get("censoring_days", 7)))
+    )
     panel["is_promo"] = panel["is_promo"].fillna(0).astype(int)
-    panel["promo_type"] = panel["promo_type"].fillna("none").astype(str)
-    panel["promo_article"] = panel["promo_article"].fillna("none").astype(str)
+    for name in PROMO_CATEGORICAL_COLUMNS:
+        default = "прогноз без промо-плана" if name == "promo_plan_label" else "none"
+        values = panel[name] if name in panel else pd.Series(default, index=panel.index)
+        panel[name] = _promo_text(values, default=default)
+    # legacy/совместимость: старое поле хранит тот же хеш акции.
+    panel["promo_article"] = panel["promo_action_hash"]
+    promo_cfg = model_config.get("features", {}).get("promo", {})
+    known_at_planning = bool(promo_cfg.get("known_at_planning", True))
+    future_fill = int(promo_cfg.get("future_fill", 0))
+    promo_columns = [
+        promo_column,
+        promo_type_column,
+        promo_subgroup_col,
+        promo_status_col,
+        promo_action_col,
+    ]
+    plan_columns_present = any(
+        name is not None and name in frame.columns for name in promo_columns
+    )
+    unknown_plan = panel["censored"].fillna(False) if "censored" in panel.columns else pd.Series(False, index=panel.index)
+    unknown_plan = unknown_plan.astype(bool) if not known_at_planning else pd.Series(False, index=panel.index)
+    if not plan_columns_present:
+        unknown_plan = pd.Series(True, index=panel.index)
+    if bool(unknown_plan.any()) and future_fill != 0:
+        raise ValueError(
+            "future_fill должен быть 0, если промо-план неизвестен на дату планирования"
+        )
+    panel["promo_plan_known"] = (~unknown_plan).astype(int)
+    panel["promo_plan_label"] = np.where(
+        unknown_plan, "прогноз без промо-плана", "promo_plan_known"
+    )
+    for name in PROMO_CATEGORICAL_COLUMNS:
+        if name == "promo_plan_label":
+            continue
+        panel.loc[unknown_plan, name] = "none"
+    panel.loc[unknown_plan, "is_promo"] = future_fill
+    # Длительность/дни до-после акции восстанавливаются только из id акции и дат.
+    panel = _add_promo_timing_features(panel)
     for name in ("qty", "kg", "amount_no_vat", "shelf_life", "return_amount", "shortfall_qty"):
         if name in panel:
             panel[name] = panel[name].fillna(0.0)
     panel["unit_price"] = panel["unit_price"].fillna(0.0)
-    panel["censored"] = panel[date_column] > (
-        cutoff - pd.Timedelta(days=int(model_config["target"].get("censoring_days", 7)))
-    )
     panel = add_promo_profile(panel, model_config)
     return panel
 
@@ -436,6 +696,36 @@ def _safe_rate(numerator: pd.Series, denominator: pd.Series) -> pd.Series:
     return pd.Series(np.where(den > 0, num / den, 0.0), index=num.index, dtype=float)
 
 
+def _add_promo_timing_features(frame: pd.DataFrame) -> pd.DataFrame:
+    """Добавляет длительность акции и дни до/после по action hash + датам."""
+    result = frame.copy()
+    action = _promo_text(result.get("promo_action_hash", "none"), default="none")
+    is_promo = pd.to_numeric(result.get("is_promo", 0), errors="coerce").fillna(0).astype(int).eq(1)
+    active = is_promo & action.ne("none")
+    result["promo_duration_days"] = 0
+    result["promo_days_since_start"] = 0
+    result["promo_days_to_end"] = 0
+    result["promo_is_active"] = active.astype(int)
+    if not active.any():
+        return result
+    # считаем по каждой сущности+акции
+    keys = [*ENTITY_KEYS]
+    tmp = result.loc[active, [*keys, DATE, "promo_action_hash"]].copy()
+    tmp[DATE] = pd.to_datetime(tmp[DATE], errors="coerce")
+    grp = tmp.groupby([*keys, "promo_action_hash"], dropna=False)[DATE]
+    stats = grp.agg(["min", "max"]).rename(columns={"min": "_start", "max": "_end"})
+    tmp = tmp.join(stats, on=[*keys, "promo_action_hash"])
+    tmp["promo_duration_days"] = ((tmp["_end"] - tmp["_start"]).dt.days + 1).clip(lower=0)
+    tmp["promo_days_since_start"] = ((tmp[DATE] - tmp["_start"]).dt.days).clip(lower=0)
+    tmp["promo_days_to_end"] = ((tmp["_end"] - tmp[DATE]).dt.days).clip(lower=0)
+    cols = ["promo_duration_days", "promo_days_since_start", "promo_days_to_end"]
+    result.loc[tmp.index, cols] = tmp[cols].astype(int)
+    # для строк без активной акции оставляем 0
+    for col in cols:
+        result[col] = pd.to_numeric(result[col], errors="coerce").fillna(0).astype(int)
+    return result
+
+
 def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFrame:
     """Строит исторический промо-профиль без утечки будущего.
 
@@ -561,7 +851,7 @@ def build_features(
     config = model_config.get("features", {})
     slugs = list(config.get("lags", [7, 14, 21, 28, 35, 42]))
     windows = list(config.get("rolling_windows", [7, 14, 28, 56]))
-    keys = list(ENTITY_KEYS)
+    keys = [name for name in resolve_grain(horizons, model_config) if name != date_column]
     frame = panel.sort_values([*keys, date_column]).reset_index(drop=True).copy()
     registry: list[dict[str, Any]] = []
 
@@ -584,6 +874,73 @@ def build_features(
                     window_days=int(window),
                 )
             )
+
+    intermittency = config.get("intermittency", {})
+    if bool(intermittency.get("enabled", False)):
+        intermittent_windows = [int(value) for value in intermittency.get("windows", windows)]
+        alpha = float(intermittency.get("alpha", 0.2))
+        if not 0.0 < alpha < 1.0:
+            raise ValueError("features.intermittency.alpha должен быть в интервале (0, 1)")
+        sale_date = pd.to_datetime(frame[DATE]).where(
+            pd.to_numeric(frame[TARGET], errors="coerce").fillna(0.0) > 0
+        )
+        last_sale = frame.assign(_sale_date=sale_date).groupby(keys, sort=False)["_sale_date"].ffill()
+        last_sale_prev = frame.assign(_last_sale=last_sale).groupby(keys, sort=False)["_last_sale"].shift(1)
+        frame["days_since_last_sale"] = (
+            pd.to_datetime(frame[DATE]) - pd.to_datetime(last_sale_prev)
+        ).dt.days
+        frame["days_since_last_sale"] = pd.to_numeric(frame["days_since_last_sale"], errors="coerce")
+        registry.append(
+            _registry_entry(
+                "days_since_last_sale",
+                target_column,
+                0,
+                "medium",
+                "before_prediction",
+                scope="past_target",
+            )
+        )
+        for window in intermittent_windows:
+            nonzero = _grouped_positive_count(frame, keys, TARGET, window)
+            share = (nonzero / float(window)).clip(lower=0.0, upper=1.0).fillna(0.0)
+            share_name = f"intermittent_nz_share_{window}"
+            frame[share_name] = share
+            registry.append(
+                _registry_entry(
+                    share_name,
+                    target_column,
+                    int(window),
+                    "medium",
+                    "before_prediction",
+                    scope="past_target",
+                    window_days=int(window),
+                )
+            )
+            gap_name = f"mean_inter_sale_days_{window}"
+            frame[gap_name] = float(window) / nonzero.clip(lower=1.0)
+            registry.append(
+                _registry_entry(
+                    gap_name,
+                    target_column,
+                    int(window),
+                    "medium",
+                    "before_prediction",
+                    scope="past_target",
+                    window_days=int(window),
+                )
+            )
+        croston_name = "intermittent_croston"
+        frame[croston_name] = _grouped_croston(frame, keys, date_column, TARGET, alpha).fillna(0.0)
+        registry.append(
+            _registry_entry(
+                croston_name,
+                target_column,
+                0,
+                "medium",
+                "before_prediction",
+                scope="past_target",
+            )
+        )
 
     entity_ids = [str(name) for name in config.get("entity_ids", [])]
     unknown = sorted(set(entity_ids) - set(ENTITY_KEYS))
@@ -657,23 +1014,40 @@ def build_features(
 
     promo_config = config.get("promo", {})
     if promo_config.get("enabled", True):
-        if "is_promo" in frame:
+        known_at_planning = bool(promo_config.get("known_at_planning", True))
+        available_at = "known_in_advance" if known_at_planning else "planning_assumption"
+        for name in PROMO_CATEGORICAL_COLUMNS:
+            default = "прогноз без промо-плана" if name == "promo_plan_label" else "none"
+            if name not in frame:
+                frame[name] = pd.Series(default, index=frame.index)
+            frame[name] = _promo_text(frame[name], default=default)
             registry.append(
                 _registry_entry(
-                    "is_promo",
+                    name,
                     "promo",
                     0,
-                    "medium",
-                    "planning_assumption",
+                    "low" if name == "promo_plan_label" else "medium",
+                    available_at,
                     scope="same_row",
                 )
             )
-        frame["promo_type"] = frame.get("promo_type", "none").astype("string").fillna("none")
-        frame["promo_article"] = frame.get("promo_article", "none").astype("string").fillna("none")
-        for name in ("promo_type", "promo_article"):
-            registry.append(
-                _registry_entry(name, "promo", 0, "medium", "planning_assumption", scope="same_row")
-            )
+        frame["promo_article"] = frame["promo_action_hash"]
+        for name in PROMO_TIMING_COLUMNS:
+            if name in frame.columns:
+                frame[name] = pd.to_numeric(frame[name], errors="coerce").fillna(0).astype(int)
+                registry.append(
+                    _registry_entry(
+                        name,
+                        "promo_calendar",
+                        0,
+                        "low",
+                        available_at,
+                        scope="same_row",
+                    )
+                )
+        # Бинарный флаг остаётся только в панели и артефакте, не в матрице LightGBM.
+        if "is_promo" in frame:
+            frame["is_promo"] = pd.to_numeric(frame["is_promo"], errors="coerce").fillna(0).astype(int)
 
     profile_cfg = _promo_profile_config(model_config)
     if promo_mode(model_config) == "separate_models" and str(profile_cfg.get("source", "historical")).lower() == "historical":
@@ -746,6 +1120,87 @@ def build_features(
             _registry_entry(feature, target_column, 1, "medium", "before_prediction", window_days=28)
         )
 
+    address_column = _column(horizons, "delivery_address")
+    if address_column in frame.columns:
+        frame["delivery_point"] = _promo_text(
+            frame[address_column], default="не указано"
+        )
+        registry.append(
+            _registry_entry(
+                "delivery_point",
+                address_column,
+                0,
+                "low",
+                "known_in_advance",
+                scope="entity",
+            )
+        )
+
+    context_sources = {
+        "store_format": ("store_format", "low"),
+        "channel": ("channel", "low"),
+        "region": ("region", "low"),
+        "city": ("city", "low"),
+        "legal_entity": ("legal_entity", "medium"),
+    }
+    client_column = _column(horizons, "client")
+    for feature, (source_key, risk) in context_sources.items():
+        source = _optional_column(horizons, source_key)
+        if not source or source not in frame.columns:
+            continue
+        if feature == "store_format":
+            frame[feature] = _promo_text(frame[source], default="не указано")
+            frame["store_format_group"] = _store_format_group(frame[feature])
+            registry.append(
+                _registry_entry(
+                    feature,
+                    source,
+                    0,
+                    risk,
+                    "known_in_advance",
+                    scope="context",
+                )
+            )
+            registry.append(
+                _registry_entry(
+                    "store_format_group",
+                    f"{source} -> РЦ/Розница",
+                    0,
+                    risk,
+                    "known_in_advance",
+                    scope="context",
+                )
+            )
+            continue
+        if (
+            feature == "legal_entity"
+            and client_column in frame.columns
+            and _one_to_one(frame[client_column], frame[source])
+        ):
+            frame.drop(columns=[feature], errors="ignore")
+            registry.append(
+                _registry_entry(
+                    feature,
+                    f"{source} (дублирует {client_column} 1:1)",
+                    0,
+                    "duplicate",
+                    "excluded",
+                    scope="excluded_duplicate",
+                )
+            )
+            continue
+        frame[feature] = _promo_text(frame[source], default="не указано")
+        registry.append(
+            _registry_entry(
+                feature,
+                source,
+                0,
+                risk,
+                "known_in_advance",
+                scope="context",
+            )
+        )
+
     return frame, registry
 
 
@@ -759,11 +1214,26 @@ def feature_columns(
 
 def categorical_columns(registry: list[dict[str, Any]]) -> list[str]:
     """Возвращает категориальные признаки."""
-    allowed = {"promo_type", "promo_article"}
+    allowed = {
+        "promo_type",
+        "promo_article",
+        "promo_subgroup",
+        "promo_status",
+        "promo_action_hash",
+        "promo_plan_label",
+        "delivery_point",
+        "store_format",
+        "store_format_group",
+        "channel",
+        "region",
+        "city",
+        "legal_entity",
+    }
     return [
         item["feature"]
         for item in registry
-        if item["feature"] in allowed or item.get("scope") == "entity"
+        if not str(item.get("scope", "")).startswith("excluded")
+        and (item["feature"] in allowed or item.get("scope") in {"entity", "context"})
     ]
 
 
@@ -882,22 +1352,39 @@ def extend_future_panel(
     )
     promo_cfg = model_config.get("features", {}).get("promo", {})
     future_fill = int(promo_cfg.get("future_fill", 0))
-    future_type = _future_nonpromo_value(
-        panel, "promo_type", cutoff, str(promo_cfg.get("future_type", ""))
-    )
-    future_article = _future_nonpromo_value(
-        panel, "promo_article", cutoff, str(promo_cfg.get("future_article", ""))
-    )
+    known_at_planning = bool(promo_cfg.get("known_at_planning", True))
+    if not known_at_planning and future_fill != 0:
+        raise ValueError(
+            "future_fill должен быть 0, если промо-план неизвестен на дату планирования"
+        )
+    use_profile = known_at_planning and use_profile
+    future_values = {
+        "promo_type": _future_nonpromo_value(
+            panel, "promo_type", cutoff, str(promo_cfg.get("future_type", "none"))
+        ),
+        "promo_subgroup": _future_nonpromo_value(panel, "promo_subgroup", cutoff, "none"),
+        "promo_status": _future_nonpromo_value(panel, "promo_status", cutoff, "none"),
+        "promo_action_hash": _future_nonpromo_value(panel, "promo_action_hash", cutoff, "none"),
+        "promo_article": _future_nonpromo_value(
+            panel, "promo_article", cutoff, str(promo_cfg.get("future_article", "none"))
+        ),
+    }
+    if not known_at_planning:
+        future_values = {name: "none" for name in future_values}
     for future_date in future_dates:
         chunk = last.copy()
         chunk[date_column] = future_date
         chunk[TARGET] = pd.NA
         chunk["y_promo"] = 0.0
         chunk["y_nonpromo"] = 0.0
-        chunk["promo_type"] = future_type
-        chunk["promo_article"] = future_article
+        for name, value in future_values.items():
+            chunk[name] = value
         chunk["censored"] = False
         chunk["is_promo"] = future_fill
+        chunk["promo_plan_known"] = int(known_at_planning)
+        chunk["promo_plan_label"] = (
+            "promo_plan_known" if known_at_planning else "прогноз без промо-плана"
+        )
         chunks.append(chunk)
     future = pd.concat(chunks, ignore_index=True)
     result = pd.concat([panel, future], ignore_index=True, sort=False)
@@ -913,7 +1400,7 @@ def extend_future_panel(
         rate = pd.to_numeric(result.loc[future_mask, "promo_rate_hist"], errors="coerce").fillna(0.0)
         share = pd.to_numeric(result.loc[future_mask, "promo_share_hist"], errors="coerce").fillna(0.0)
         result.loc[future_mask, "is_promo"] = ((rate >= 0.2) | (share >= 0.2)).astype(int).to_numpy()
-    return result
+    return _add_promo_timing_features(result)
 
 
 
@@ -989,6 +1476,9 @@ def feature_dataset_run(
     report_progress(progress, 74, "ML-признаки: запись Parquet")
     features_dir = str(config["paths"]["features"])
     write_parquet_atomic(f"{features_dir}/features.parquet", training)
+    promo_columns = promo_artifact_columns(training)
+    promo_frame = training[[*ENTITY_KEYS, DATE, *promo_columns]].copy()
+    promo_path = write_parquet_atomic(f"{features_dir}/promo_features.parquet", promo_frame)
     report_progress(progress, 88, "ML-признаки: запись метаданных")
     write_json_atomic(
         f"{features_dir}/feature_registry.json",
@@ -1016,6 +1506,11 @@ def feature_dataset_run(
         warnings.append(
             "Post-hoc признаки требуют аудита: " + ", ".join(posthoc)
         )
+    if not bool(config.get("features", {}).get("promo", {}).get("known_at_planning", True)):
+        warnings.append(
+            "Промо-план на дату планирования неизвестен: future_fill=0, "
+            "метка 'прогноз без промо-плана'"
+        )
     metadata = {
         "as_of": cutoff.strftime("%Y-%m-%d"),
         "metric": chosen_metric,
@@ -1026,6 +1521,7 @@ def feature_dataset_run(
         "sampling": sampling,
         "warnings": warnings,
         "output": f"{features_dir}/features.parquet",
+        "promo_features": f"{features_dir}/promo_features.parquet",
     }
     write_json_atomic(f"{features_dir}/metadata.json", metadata)
     report_progress(progress, 97, "ML-признаки: подготовка сводки")

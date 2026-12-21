@@ -94,15 +94,15 @@ class EnsembleTests(unittest.TestCase):
         self.assertAlmostEqual(float(result.loc[1, "_nonpromo"]), 50.0)
         self.assertEqual(float(result.loc[1, "_ensemble_weight"]), 0.0)
 
-    def test_select_weight_validation_uses_fold_wape(self) -> None:
-        """Вес validation считается из WAPE фолдов без утечки в горизонт."""
+    def test_select_weight_validation_uses_last_fresh_fold(self) -> None:
+        """Вес validation берётся по последнему свежему фолду, а не по среднему."""
         evaluation = {
             "rows": [
                 {
                     "модель": "lightgbm",
                     "метрика": "wape",
                     "разбиение": "fold 1",
-                    "значение": 0.4,
+                    "значение": 0.8,
                 },
                 {
                     "модель": "lightgbm",
@@ -117,7 +117,11 @@ class EnsembleTests(unittest.TestCase):
             "metric": "units",
             "as_of": "2024-01-02",
             "horizon_weeks": 6,
-            "metrics": {"wape": 0.8},
+            "metrics": {"wape": 0.5},
+            "folds": [
+                {"fold": 1, "metrics": {"wape": 0.2}},
+                {"fold": 2, "metrics": {"wape": 0.4}},
+            ],
             "forecast": _ets_rows(),
         }
         config = {
@@ -139,8 +143,92 @@ class EnsembleTests(unittest.TestCase):
                 config, "run1", {"evaluations": "data/evaluations"}, "units", "2024-01-02", 42
             )
         self.assertEqual(mode, "validation")
+        self.assertAlmostEqual(weight, 0.6 / (0.6 + 0.4))
+        self.assertTrue(any("последнему свежему фолду" in item for item in warnings_list))
+
+    def test_select_weight_auto_disables_ets_when_worse_on_last_fold(self) -> None:
+        """ETS отключается, если на последнем свежем фолде он хуже LightGBM."""
+        evaluation = {
+            "rows": [
+                {"модель": "lightgbm", "метрика": "wape", "разбиение": "fold 1", "значение": 0.4},
+                {"модель": "lightgbm", "метрика": "wape", "разбиение": "fold 2", "значение": 0.5},
+            ]
+        }
+        ets_report = {
+            "run_id": "run1",
+            "metric": "units",
+            "as_of": "2024-01-02",
+            "horizon_weeks": 6,
+            "metrics": {"wape": 0.4},
+            "folds": [
+                {"fold": 1, "metrics": {"wape": 0.3}},
+                {"fold": 2, "metrics": {"wape": 0.8}},
+            ],
+            "forecast": _ets_rows(),
+        }
+        config = {
+            "forecast": {
+                "ensemble": {
+                    "enabled": True,
+                    "weight_mode": "validation",
+                    "min_weight": 0.1,
+                    "max_weight": 0.8,
+                }
+            }
+        }
+
+        def fake_read(path: str) -> dict[str, object]:
+            return ets_report if path.endswith("_ets.json") else evaluation
+
+        with mock.patch("ml.ensemble.read_json", side_effect=fake_read):
+            weight, mode, warnings_list = select_weight(
+                config, "run1", {"evaluations": "data/evaluations"}, "units", "2024-01-02", 42
+            )
+        self.assertEqual(mode, "validation")
+        self.assertEqual(weight, 0.0)
+        self.assertTrue(any("отключён" in item.lower() for item in warnings_list))
+
+    def test_select_weight_validation_mean_scope_keeps_average(self) -> None:
+        """Явный scope mean сохраняет прежнее среднее по всем фолдам."""
+        evaluation = {
+            "rows": [
+                {"модель": "lightgbm", "метрика": "wape", "разбиение": "fold 1", "значение": 0.4},
+                {"модель": "lightgbm", "метрика": "wape", "разбиение": "fold 2", "значение": 0.6},
+            ]
+        }
+        ets_report = {
+            "run_id": "run1",
+            "metric": "units",
+            "as_of": "2024-01-02",
+            "horizon_weeks": 6,
+            "metrics": {"wape": 0.8},
+            "folds": [
+                {"fold": 1, "metrics": {"wape": 0.7}},
+                {"fold": 2, "metrics": {"wape": 0.9}},
+            ],
+            "forecast": _ets_rows(),
+        }
+        config = {
+            "forecast": {
+                "ensemble": {
+                    "enabled": True,
+                    "weight_mode": "validation",
+                    "validation_scope": "mean",
+                    "min_weight": 0.0,
+                    "max_weight": 0.8,
+                }
+            }
+        }
+
+        def fake_read(path: str) -> dict[str, object]:
+            return ets_report if path.endswith("_ets.json") else evaluation
+
+        with mock.patch("ml.ensemble.read_json", side_effect=fake_read):
+            weight, _, warnings_list = select_weight(
+                config, "run1", {"evaluations": "data/evaluations"}, "units", "2024-01-02", 42
+            )
         self.assertAlmostEqual(weight, 0.5 / 1.3)
-        self.assertTrue(warnings_list)
+        self.assertTrue(any("среднему WAPE" in item for item in warnings_list))
 
     def test_select_weight_rejects_metric_mismatch(self) -> None:
         """Несовпадение метрики ETS и модели завершается ошибкой."""

@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import warnings
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -35,6 +36,17 @@ from storage import (
 WEEK_DAYS = 7
 SEASONAL_PERIODS = 52
 MIN_SEASONAL_WEEKS = 52
+
+
+def _sufficiency_mode(config_path: str = "configs/model.yaml") -> dict[str, Any]:
+    """Возвращает режим sufficiency без повторной записи артефактов."""
+    try:
+        from src.sufficiency import run_sufficiency
+        result = run_sufficiency(config_path=config_path)
+        verdict = result.get("verdict", {})
+        return {"verdict": verdict, "warnings": list(result.get("warnings", []))}
+    except Exception:
+        return {"verdict": {}, "warnings": []}
 
 
 def _resolve_run_id(run_id: str | None, paths: dict[str, Any]) -> str:
@@ -103,18 +115,58 @@ def _fit_ets(values: np.ndarray, steps: int, seasonal: bool) -> np.ndarray:
     return np.clip(np.nan_to_num(forecast, nan=0.0), 0.0, None)
 
 
+def _croston_sba(values: np.ndarray, steps: int, alpha: float = 0.1) -> np.ndarray:
+    """Прогноз прерывистого спроса методом Croston-SBA."""
+    clean = np.nan_to_num(np.asarray(values, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
+    clean = np.clip(clean, 0.0, None)
+    if clean.size == 0:
+        return np.zeros(steps)
+    demand = clean[clean > 0]
+    if demand.size == 0:
+        return np.zeros(steps)
+    z = float(demand[0])
+    p = 1.0
+    q = 1
+    first = True
+    for value in clean:
+        if value > 0:
+            if first:
+                z = float(value)
+                p = float(max(1, q))
+                first = False
+            else:
+                z = z + alpha * (float(value) - z)
+                p = p + alpha * (q - p)
+            q = 1
+        else:
+            q += 1
+    p = max(float(p), 1e-6)
+    forecast = (z / p) * (1.0 - alpha / 2.0)
+    return np.repeat(max(float(forecast), 0.0), steps)
+
+
 def _fit_forecast(
     values: np.ndarray,
     steps: int,
+    *,
+    allow_yearly_seasonality: bool = True,
+    method: str = "ets",
 ) -> tuple[np.ndarray, str, float | None, bool, bool]:
-    """Строит ETS-прогноз без тюнинга и с детерминированным fallback."""
+    """Строит прогноз ряда ETS или Croston-SBA с детерминированным fallback."""
     clean = np.nan_to_num(np.asarray(values, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
     clean = np.clip(clean, 0.0, None)
     if len(clean) == 0:
         return np.zeros(steps), "none", 1.0, True, False
     if float(clean.sum()) == 0.0:
         return np.zeros(steps), "none", 1.0, False, False
-    seasonal = len(clean) >= MIN_SEASONAL_WEEKS
+    method_name = str(method or "ets").strip().lower()
+    if method_name in {"croston_sba", "sba", "croston"}:
+        try:
+            return _croston_sba(clean, steps), "croston_sba", None, False, False
+        except (ValueError, TypeError, RuntimeError, ZeroDivisionError):
+            naive = np.repeat(clean[-1], steps)
+            return np.clip(naive, 0.0, None), "none", 1.0, True, False
+    seasonal = allow_yearly_seasonality and len(clean) >= MIN_SEASONAL_WEEKS
     if seasonal:
         try:
             return _fit_ets(clean, steps, True), "add", None, False, False
@@ -140,21 +192,29 @@ def _worker_count() -> int:
 def _fit_many(
     values: list[np.ndarray],
     steps: int,
+    *,
+    allow_yearly_seasonality: bool = True,
+    method: str = "ets",
 ) -> list[tuple[np.ndarray, str, float | None, bool, bool]]:
-    """Считает ETS для серий параллельно с сохранением порядка."""
+    """Считает ETS/Croston для серий параллельно с сохранением порядка."""
+    fit = partial(
+        _fit_forecast,
+        steps=steps,
+        allow_yearly_seasonality=allow_yearly_seasonality,
+        method=method,
+    )
     workers = _worker_count()
     if workers <= 1 or len(values) < 2:
-        return [_fit_forecast(item, steps) for item in values]
-    tasks = [steps for _ in values]
+        return [fit(item) for item in values]
     try:
         method = os.environ.get(
             "ML_ETS_START_METHOD", "spawn" if os.name == "nt" else "fork"
         )
         context = multiprocessing.get_context(method)
         with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
-            return list(pool.map(_fit_forecast, values, tasks, chunksize=16))
+            return list(pool.map(fit, values, chunksize=16))
     except (OSError, RuntimeError, ValueError):
-        return [_fit_forecast(item, steps) for item in values]
+        return [fit(item) for item in values]
 
 
 def _series_values(matrix: pd.DataFrame, key: tuple[Any, ...]) -> np.ndarray:
@@ -189,6 +249,9 @@ def _fold_report(
     snapshot: pd.DataFrame,
     fold: dict[str, Any],
     keys: list[str],
+    *,
+    method: str = "ets",
+    allow_yearly_seasonality: bool = True,
 ) -> tuple[dict[str, Any], list[str]]:
     """Считает WAPE/MASE на одном LightGBM-фолде."""
     train, test = select_fold(snapshot, fold, DATE)
@@ -210,7 +273,12 @@ def _fold_report(
     seasonal_fallback = 0
     keys_list = list(actual_matrix.index)
     values_list = [_series_values(matrix, key) for key in keys_list]
-    fits = _fit_many(values_list, steps)
+    fits = _fit_many(
+        values_list,
+        steps,
+        allow_yearly_seasonality=allow_yearly_seasonality,
+        method=method,
+    )
     for key, values, fit in zip(keys_list, values_list, fits, strict=True):
         history = len(values)
         if history < MIN_SEASONAL_WEEKS:
@@ -338,6 +406,9 @@ def _final_forecast(
     anchor: pd.Timestamp,
     horizon_weeks: int,
     metric: str,
+    *,
+    allow_yearly_seasonality: bool = True,
+    method: str = "ets",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """Строит шестинедельный ETS-прогноз по каждой серии."""
     daily = source_daily.merge(entity_keys, on=keys, how="inner")
@@ -355,7 +426,12 @@ def _final_forecast(
     seasonal_fallback = 0
     keys_list = list(matrix.index)
     values_list = [_series_values(matrix, key) for key in keys_list]
-    fits = _fit_many(values_list, horizon_weeks)
+    fits = _fit_many(
+        values_list,
+        horizon_weeks,
+        allow_yearly_seasonality=allow_yearly_seasonality,
+        method=method,
+    )
     for key, values, fit in zip(keys_list, values_list, fits, strict=True):
         history = len(values)
         if history < MIN_SEASONAL_WEEKS:
@@ -490,13 +566,27 @@ def run_ets(
     )
     fold_reports: list[dict[str, Any]] = []
     fold_count = max(1, len(folds))
+    suff = _sufficiency_mode(config_path)
+    regime = (suff.get('verdict') or {}).get('regime', {})
+    allow_yearly = bool(regime.get('allow_ets_yearly_seasonality', True))
+    if not allow_yearly:
+        warnings_list.append('Sufficiency: годовая сезонность ETS отключена (режим weekly_only/ets_only)')
+    warnings_list.extend(suff.get('warnings', []))
+    benchmark = config.get("benchmark") or {}
+    method = str(benchmark.get("method") or (config.get("ets") or {}).get("method") or "ets").strip().lower()
     for index, fold in enumerate(folds, start=1):
         report_progress(
             progress,
             15 + 65 * (index - 1) / fold_count,
             f"ETS: фолд {index}/{fold_count}",
         )
-        report, fold_warnings = _fold_report(snapshot, fold, keys)
+        report, fold_warnings = _fold_report(
+            snapshot,
+            fold,
+            keys,
+            method=method,
+            allow_yearly_seasonality=allow_yearly,
+        )
         fold_reports.append(report)
         warnings_list.extend(fold_warnings)
     report_progress(progress, 82, "ETS: итоговый прогноз")
@@ -507,6 +597,8 @@ def run_ets(
         anchor,
         horizon_weeks,
         metric,
+        allow_yearly_seasonality=allow_yearly,
+        method=method,
     )
     warnings_list.extend(forecast_warnings)
     if metadata.get("sampling", {}).get("illustrative"):
@@ -526,6 +618,7 @@ def run_ets(
     payload = {
         "run_id": selected,
         "model": "ets",
+        "method": method,
         "role": "benchmark_fallback",
         "metric": metric,
         "as_of": anchor.strftime("%Y-%m-%d"),
@@ -535,6 +628,8 @@ def run_ets(
             "period_weeks": SEASONAL_PERIODS,
             "min_history_weeks": MIN_SEASONAL_WEEKS,
             "short_history_index": 1.0,
+            "yearly_seasonality_enabled": allow_yearly,
+            "sufficiency_mode": (suff.get('verdict') or {}).get('selected_mode'),
         },
         "folds": fold_reports,
         "metrics": overall,

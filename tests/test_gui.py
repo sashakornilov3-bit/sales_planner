@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gui import (
     App,
+    DASHBOARD_COLORS,
     DASHBOARD_TABS,
     FIELD_HINTS,
     ML_BUTTON_HINTS,
@@ -26,6 +27,7 @@ from gui import (
     shift_slice_text,
 )
 from planner import build_parser
+from src import dashboard_view
 from storage import load_config
 
 
@@ -68,20 +70,26 @@ class GuiTests(unittest.TestCase):
             "В горизонт",
             "Метод дезагрегации",
             "Формат экспорта",
-            "ML-файл",
-            "ML-метрика",
-            "ML-горизонт",
-            "ML-уровень",
-            "ML-run ID",
-            "ML-output",
-            "ML-срез (as-of)",
-            "ML-seed",
-            "ML-сегменты",
-            "ML-проверки",
-            "ML-конфиг",
+            "Файл данных",
+            "Что считать",
+            "Горизонт прогноза",
+            "Уровень прогноза",
+            "Номер запуска (run ID)",
+            "Куда сохранить Excel",
+            "Дата среза (as-of)",
+            "Seed (повторяемость)",
+            "Сегменты качества",
+            "Проверки утечек",
+            "Режим работы",
+            "Файл настроек (конфиг)",
             "Режим промо",
             "Источник промо-профиля",
             "Окно профиля, дней",
+            "Коррекция смещения",
+            "Окно коррекции, фолдов",
+            "Макс. коррекция",
+            "Ансамбль ETS",
+            "Вес ETS (фикс.)",
         }
         self.assertEqual(set(FIELD_HINTS), expected)
         self.assertTrue(all(text.strip() for text in FIELD_HINTS.values()))
@@ -89,19 +97,42 @@ class GuiTests(unittest.TestCase):
     def test_ml_button_hints_cover_command_buttons(self) -> None:
         """У ML-кнопок есть краткие непустые пояснения для наведения."""
         expected = {
+            "Обзор…",
+            "Получить прогноз",
+            "Сохранить в Excel",
+            "Проверить план на месяц (<5%)",
+            "Показать расширенные настройки",
             "Обзор ML",
-            "ML-признаки",
-            "ML-обучение",
-            "ML-ETS",
-            "ML-оценка",
-            "ML-прогноз",
-            "ML-аудит",
-            "ML-экспорт",
-            "Без промо",
-            "С промо D1",
+            "1. Подготовить данные",
+            "2. Обучить модель",
+            "3. Сравнить с ETS",
+            "4. Проверить качество",
+            "5. KPI портфель×месяц",
+            "6. Сделать прогноз",
+            "7. Проверить утечки",
+            "8. Выгрузить в Excel",
+            "Смещение после среза",
+            "Не учитывать промо",
+            "Учитывать промо по истории",
         }
         self.assertEqual(set(ML_BUTTON_HINTS), expected)
         self.assertTrue(all(text.strip() for text in ML_BUTTON_HINTS.values()))
+
+    def test_ml_config_preset_sync_and_apply(self) -> None:
+        """Профиль ML-конфига переключает путь и синхронизируется с ручным вводом."""
+        app = App.__new__(App)
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_config_preset_var = fake_var("")
+
+        app._sync_ml_config_preset()
+        app.ml_config_preset_var.set.assert_called_once_with("Старый дневной режим")
+
+        app.ml_config_preset_var = fake_var("Обычный режим (рекомендуется)")
+        app.ml_config_var = fake_var("")
+        app._sync_ml_config_preset = Mock()
+        app._on_ml_config_preset()
+        app.ml_config_var.set.assert_called_once_with("configs/model_hierarchical.yaml")
+        app._sync_ml_config_preset.assert_called_once_with()
 
     def test_promo_preset_buttons_switch_without_running(self) -> None:
         """Кнопки промо меняют режим и профиль, но не запускают ML."""
@@ -111,16 +142,16 @@ class GuiTests(unittest.TestCase):
         app._run_ml_command = Mock()
 
         app._set_ml_promo_preset("legacy")
-        app.ml_promo_mode_var.set.assert_called_once_with("Одна модель (legacy)")
-        app.ml_promo_profile_var.set.assert_called_once_with("Отключён")
+        app.ml_promo_mode_var.set.assert_called_once_with("Обычный расчёт (без отдельного учёта промо)")
+        app.ml_promo_profile_var.set.assert_called_once_with("Не использовать промо-профиль")
 
         app.ml_promo_mode_var.reset_mock()
         app.ml_promo_profile_var.reset_mock()
         app._set_ml_promo_preset("separate_models")
         app.ml_promo_mode_var.set.assert_called_once_with(
-            "Раздельные promo/non-promo (D1)"
+            "Учитывать промо отдельно (по истории)"
         )
-        app.ml_promo_profile_var.set.assert_called_once_with("Исторический")
+        app.ml_promo_profile_var.set.assert_called_once_with("Брать промо из истории")
         app._run_ml_command.assert_not_called()
 
     def test_choose_theme_prefers_native_windows(self) -> None:
@@ -154,7 +185,7 @@ class GuiTests(unittest.TestCase):
         self.assertIn("ПРЕДУПРЕЖДЕНИЕ: мало данных", text)
 
     def test_dashboard_sections_cover_all_static_tabs(self) -> None:
-        """Нативный дашборд повторяет все шесть разделов HTML-снимка."""
+        """Нативный дашборд повторяет разделы HTML-снимка и добавляет обзор."""
         context = {
             "runs": [{"run_id": "abc123", "acceptance": "PASS", "sampled": "да"}],
             "run": {
@@ -216,12 +247,21 @@ class GuiTests(unittest.TestCase):
         }
         tabs = dashboard_sections(context)
         self.assertEqual([tab["title"] for tab in tabs], list(DASHBOARD_TABS))
+        self.assertEqual(tabs[0]["title"], "Обзор")
+        self.assertTrue(
+            any(section.get("chart", {}).get("rows") for section in tabs[0]["sections"]),
+            "первая вкладка должна открываться с графиками",
+        )
         titles = {
             section["title"]
             for tab in tabs
             for section in tab["sections"]
         }
         for title in (
+            "Сводка запуска",
+            "Почему WAPE высокий",
+            "Прогноз по датам",
+            "Качество по фолдам",
             "Запуски",
             "Средние метрики",
             "Фолды",
@@ -251,8 +291,40 @@ class GuiTests(unittest.TestCase):
             if section["title"] == "Покрытие интервалов"
         )
         self.assertEqual(coverage_section["chart"]["rows"][0]["width"], 80.0)
+        cause_section = next(
+            section
+            for tab in tabs
+            for section in tab["sections"]
+            if section["title"] == "Почему WAPE высокий"
+        )
+        self.assertTrue(cause_section["rows"])
+        self.assertIn("Причина", cause_section["rows"][0])
         self.assertIn("abc123", dashboard_summary(context))
         self.assertIn("PASS", dashboard_summary(context))
+
+    def test_dashboard_light_theme_and_line_charts(self) -> None:
+        """Дашборд использует светлую палитру и линейный график прогноза."""
+        self.assertEqual(DASHBOARD_COLORS["bg"], "#f4f7fb")
+        self.assertEqual(DASHBOARD_COLORS["ink"], "#1b1b1b")
+        self.assertEqual(DASHBOARD_COLORS["card"], "#ffffff")
+        chart = dashboard_view.forecast_volume_chart(
+            {"by_date": [{"date": "2026-01-05", "forecast": 12}]}
+        )
+        self.assertEqual(chart["kind"], "line")
+        self.assertEqual(chart["rows"][0]["y"], 12)
+
+    def test_dashboard_chart_dispatch(self) -> None:
+        """Тип графика выбирает подходящий метод отрисовки."""
+        app = App.__new__(App)
+        canvas = Mock()
+        with (
+            patch.object(app, "_draw_dashboard_line") as line,
+            patch.object(app, "_draw_dashboard_bars") as bars,
+        ):
+            app._draw_dashboard_chart(canvas, {"kind": "line"}, 640)
+            app._draw_dashboard_chart(canvas, {"kind": "bar"}, 640)
+        line.assert_called_once_with(canvas, {"kind": "line"}, 640)
+        bars.assert_called_once_with(canvas, {"kind": "bar"}, 640)
 
     def test_refresh_dashboard_logs_unexpected_render_error(self) -> None:
         """Неожиданная ошибка отрисовки не оставляет статус «Загрузка...»."""
@@ -418,8 +490,8 @@ class GuiTests(unittest.TestCase):
         app.ml_checks_var = fake_var(
             "Данные на момент прогноза, Пересечение групп"
         )
-        app.ml_promo_mode_var = fake_var("Раздельные promo/non-promo (D1)")
-        app.ml_promo_profile_var = fake_var("Нулевой (без промо)")
+        app.ml_promo_mode_var = fake_var("Учитывать промо отдельно (по истории)")
+        app.ml_promo_profile_var = fake_var("Считать будущие промо нулевыми")
         params = app._collect_ml_params()
         self.assertEqual(params["metric"], "kg")
         self.assertEqual(params["horizon"], "3w")
@@ -431,7 +503,7 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(params["overrides"]["promo_profile_source"], "zero")
 
     def test_ml_commands_are_registered(self) -> None:
-        """В GUI зарегистрированы все семь отдельных ML-кнопок."""
+        """В GUI зарегистрированы все отдельные ML-кнопки."""
         self.assertEqual(
             [name for name, _ in ML_COMMANDS],
             [
@@ -439,6 +511,7 @@ class GuiTests(unittest.TestCase):
                 "ml-train",
                 "ml-ets",
                 "ml-evaluate",
+                "ml-monthly-backtest",
                 "ml-predict",
                 "ml-audit",
                 "ml-export",
@@ -477,10 +550,46 @@ class GuiTests(unittest.TestCase):
                 "promo_mode": "separate_models",
                 "promo_profile_source": "historical",
                 "promo_profile_window_days": 56,
+                "bias_correction_enabled": False,
+                "bias_correction_folds": 2,
+                "bias_correction_clip_max": 1.3,
+                "ensemble_enabled": True,
+                "ensemble_weight_mode": "fixed",
+                "ensemble_fixed_weight": 0.35,
             },
         )
         app.ml_run_id_var.set.assert_called_once_with("abc123")
         self.assertIn("ML-обучение", app._append_log.call_args.args[0])
+
+    def test_run_ml_quick_forecast_uses_workflow_and_fills_run_id(self) -> None:
+        """Быстрая кнопка обучает модель и строит прогноз одним действием."""
+        app = App.__new__(App)
+        app.ml_input_var = fake_var("data/sales.xlsx")
+        app.ml_config_var = fake_var("configs/model_hierarchical.yaml")
+        app.ml_metric_var = fake_var("units")
+        app.ml_horizon_var = fake_var("6w")
+        app.ml_level_var = fake_var("sku,client,delivery_point")
+        app.ml_run_id_var = fake_var("")
+        app.ml_output_var = fake_var("")
+        app.ml_as_of_var = fake_var("")
+        app.ml_seed_var = fake_var("42")
+        app.ml_segments_var = fake_var("client")
+        app.ml_checks_var = fake_var("target")
+        app.ml_promo_mode_var = fake_var("Учитывать промо отдельно (по истории)")
+        app.ml_promo_profile_var = fake_var("Брать промо из истории")
+        app.ml_promo_window_var = fake_var("56")
+        app.status_var = Mock()
+        app.update_idletasks = Mock()
+        app._append_log = Mock()
+        app._log_error = Mock()
+        app._set_busy = Mock()
+        app._set_progress = Mock()
+        app._start_ml_job = Mock()
+        app._run_ml_quick_forecast()
+        app._start_ml_job.assert_called_once()
+        args = app._start_ml_job.call_args.args
+        self.assertEqual(args[0], "ml-quick-forecast")
+        self.assertEqual(args[1], "Получение прогноза")
 
     def test_run_ml_ets_uses_workflow_and_fills_run_id(self) -> None:
         """Кнопка ML-ETS вызывает workflow и заполняет run_id для продолжения."""
@@ -555,7 +664,7 @@ class GuiTests(unittest.TestCase):
         self.assertIn(37.0, values)
         self.assertEqual(values[-1], 100.0)
         self.assertEqual(
-            app.progress_text_var.set.call_args.args[0], "ML-обучение: готово"
+            app.progress_text_var.set.call_args.args[0], "2. Обучить модель: готово"
         )
         self.assertIsNone(app._ml_queue)
 
@@ -632,9 +741,48 @@ class GuiTests(unittest.TestCase):
                 "promo_mode": "separate_models",
                 "promo_profile_source": "historical",
                 "promo_profile_window_days": 56,
+                "bias_correction_enabled": False,
+                "bias_correction_folds": 2,
+                "bias_correction_clip_max": 1.3,
+                "ensemble_enabled": True,
+                "ensemble_weight_mode": "fixed",
+                "ensemble_fixed_weight": 0.35,
             },
         )
         self.assertIn("ML-экспорт", app._append_log.call_args.args[0])
+
+    def test_run_ml_monthly_backtest_ignores_run_id(self) -> None:
+        """KPI портфель×месяц считается по факту и не привязан к запуску."""
+        app = App.__new__(App)
+        app.ml_input_var = fake_var("")
+        app.ml_config_var = fake_var("configs/model.yaml")
+        app.ml_metric_var = fake_var("units")
+        app.ml_horizon_var = fake_var("6w")
+        app.ml_level_var = fake_var("sku,client")
+        app.ml_run_id_var = fake_var("abc123")
+        app.ml_output_var = fake_var("")
+        app.ml_as_of_var = fake_var("")
+        app.ml_seed_var = fake_var("42")
+        app.ml_segments_var = fake_var("client")
+        app.ml_checks_var = fake_var("")
+        app.status_var = Mock()
+        app.update_idletasks = Mock()
+        app._append_log = Mock()
+        payload = {
+            "title": "Monthly backtest",
+            "rows": [{"уровень": "портфель × месяц", "Статус": "PASS"}],
+            "warnings": [],
+            "notes": ["Отчёт: data/evaluations/monthly_aggregate_monthly.json"],
+        }
+        with patch("gui.run_ml_monthly_backtest", return_value=payload) as run:
+            run_ml_sync(app, "ml-monthly-backtest")
+        run.assert_called_once_with(
+            "configs/model_monthly.yaml",
+            None,
+            0.05,
+            progress=ANY,
+        )
+        self.assertIn("Monthly backtest", app._append_log.call_args.args[0])
 
     def test_build_parser_registers_gui_command(self) -> None:
         """Подкоманда gui доступна в CLI."""

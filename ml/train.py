@@ -8,6 +8,7 @@ import json
 import math
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,7 @@ from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
     ENTITY_KEYS,
+    PROMO_CATEGORICAL_COLUMNS,
     TARGET,
     add_nonpromo_demand,
     build_features,
@@ -33,9 +35,11 @@ from ml.features import (
     make_feature_matrix,
     parse_as_of,
     prepare_panel,
+    primary_target_name,
     promo_mode,
     promo_scenario,
     resolve_metric_column,
+    return_policy,
 )
 from ml.objectives import resolve_objective
 from ml.splits import inner_tuning_folds, rolling_origin_folds, select_fold
@@ -102,9 +106,14 @@ def _candidate_params(config: dict[str, Any], seed: int) -> list[dict[str, Any]]
     return candidates[:max_candidates]
 
 
-def _native_params(config: dict[str, Any], params: dict[str, Any], seed: int) -> tuple[dict[str, Any], int]:
+def _native_params(
+    params: dict[str, Any],
+    seed: int,
+    config: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], int]:
     """Переводит sklearn-подобные имена в нативные параметры LightGBM."""
     source = dict(params)
+    config = config or {}
     rounds = int(source.pop("n_estimators", 100))
     mapping = {
         "subsample": "bagging_fraction",
@@ -131,6 +140,96 @@ def _native_params(config: dict[str, Any], params: dict[str, Any], seed: int) ->
     return result, rounds
 
 
+def _validate_target(values: np.ndarray, target_name: str, objective: str) -> np.ndarray:
+    """Проверяет целевую переменную перед обучением."""
+    clean = pd.to_numeric(pd.Series(values), errors="coerce")
+    if clean.isna().any():
+        bad = int(clean.isna().sum())
+        raise ValueError(f"Целевая переменная {target_name} содержит {bad} пустых значений")
+    array = clean.to_numpy(dtype=float)
+    if objective == "tweedie" and np.any(array < 0):
+        bad = int((array < 0).sum())
+        minimum = float(array.min())
+        raise ValueError(
+            f"Целевая переменная {target_name} содержит отрицательные значения "
+            f"({bad} шт., min={minimum:.6g}); Tweedie требует target >= 0. "
+            "Проверьте ML-файл/ingest: исключите возвраты или очистите метрику."
+        )
+    if not np.all(np.isfinite(array)):
+        bad = int((~np.isfinite(array)).sum())
+        raise ValueError(f"Целевая переменная {target_name} содержит нечисловые значения: {bad}")
+    return array
+
+
+def _sample_weight_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Возвращает настройки весов наблюдений для обучения."""
+    raw = ((config or {}).get("model") or {}).get("sample_weight") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    mode = str(raw.get("mode", "time_decay")).strip().lower()
+    half_life_weeks = float(raw.get("half_life_weeks", 52))
+    min_weight = float(raw.get("min_weight", 0.1))
+    if half_life_weeks <= 0:
+        raise ValueError("model.sample_weight.half_life_weeks должен быть > 0")
+    if not math.isfinite(min_weight) or min_weight <= 0 or min_weight > 1:
+        raise ValueError("model.sample_weight.min_weight должен быть в (0, 1]")
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "mode": mode,
+        "half_life_weeks": half_life_weeks,
+        "min_weight": min_weight,
+    }
+
+def _hurdle_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    """Возвращает настройки hurdle-классификатора (порог нулевого спроса)."""
+    raw = ((config or {}).get("model") or {}).get("hurdle") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    tau = float(raw.get("tau", 0.35))
+    if not math.isfinite(tau) or tau < 0.0 or tau > 1.0:
+        raise ValueError("model.hurdle.tau должен быть в [0, 1]")
+    min_positive_rows = int(raw.get("min_positive_rows", 100))
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "tau": tau,
+        "min_positive_rows": max(10, min_positive_rows),
+        "calibrate": bool(raw.get("calibrate", False)),
+    }
+
+
+
+def _time_decay_weights(
+    frame: pd.DataFrame,
+    config: dict[str, Any] | None,
+    reference_date: pd.Timestamp | None = None,
+) -> np.ndarray | None:
+    """Строит веса свежести: новые строки важнее старых.
+
+    Вес зависит только от даты наблюдения относительно конца train-окна,
+    поэтому не использует будущую информацию.
+    """
+    settings = _sample_weight_config(config)
+    if not settings["enabled"]:
+        return None
+    if settings["mode"] != "time_decay":
+        raise ValueError(f"Неизвестный model.sample_weight.mode: {settings['mode']}")
+    if DATE not in frame or frame.empty:
+        return None
+    dates = pd.to_datetime(frame[DATE], errors="coerce")
+    if dates.isna().all():
+        return None
+    ref = pd.Timestamp(reference_date) if reference_date is not None else pd.Timestamp(dates.max())
+    if pd.isna(ref):
+        ref = pd.Timestamp(dates.max())
+    age_days = (ref - dates).dt.days.clip(lower=0).fillna(0).to_numpy(dtype=float)
+    half_life_days = float(settings["half_life_weeks"]) * 7.0
+    weights = np.power(0.5, age_days / half_life_days)
+    weights = np.clip(weights, float(settings["min_weight"]), 1.0)
+    if not np.all(np.isfinite(weights)):
+        return None
+    return weights.astype(float)
+
+
 def _fit_model(
     train: pd.DataFrame,
     columns: list[str],
@@ -139,25 +238,97 @@ def _fit_model(
     seed: int,
     target_name: str = TARGET,
     config: dict[str, Any] | None = None,
+    sample_weight: np.ndarray | None = None,
 ) -> Any:
     """Обучает нативный LightGBM Booster на готовой матрице признаков."""
     import lightgbm as lgb
 
     matrix = make_feature_matrix(train, columns, categorical)
-    native, rounds = _native_params(config or {}, params, seed)
+    native, rounds = _native_params(params, seed, config)
+    label = _validate_target(
+        pd.to_numeric(train[target_name], errors="coerce").to_numpy(),
+        target_name,
+        str(native.get("objective", "")),
+    )
+    weight = _time_decay_weights(train, config) if sample_weight is None else sample_weight
     dataset = lgb.Dataset(
         matrix,
-        label=pd.to_numeric(train[target_name], errors="coerce").fillna(0).to_numpy(),
+        label=label,
+        weight=weight,
         categorical_feature=[name for name in categorical if name in matrix],
         free_raw_data=False,
     )
     return lgb.train(native, dataset, num_boost_round=rounds)
 
 
-def _predict_model(model: Any, frame: pd.DataFrame, columns: list[str], categorical: list[str]) -> np.ndarray:
-    """Предсказывает и обрезает отрицательные отгрузки."""
+def _fit_hurdle_model(
+    train: pd.DataFrame,
+    columns: list[str],
+    categorical: list[str],
+    params: dict[str, Any],
+    seed: int,
+    target_name: str,
+    config: dict[str, Any] | None = None,
+) -> Any | None:
+    """Обучает binary LightGBM для вероятности ненулевого спроса (hurdle)."""
+    import lightgbm as lgb
+
+    y = pd.to_numeric(train[target_name], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+    label = (y > 0).astype(int)
+    positive = int(label.sum())
+    negative = int(len(label) - positive)
+    if positive < 10 or negative < 10:
+        return None
+    matrix = make_feature_matrix(train, columns, categorical)
+    native, rounds = _native_params(params, seed, config)
+    native = dict(native)
+    native.update({"objective": "binary", "metric": "binary_logloss"})
+    native.pop("alpha", None)
+    native.pop("tweedie_variance_power", None)
+    weight = _time_decay_weights(train, config)
+    dataset = lgb.Dataset(
+        matrix,
+        label=label,
+        weight=weight,
+        categorical_feature=[name for name in categorical if name in matrix],
+        free_raw_data=False,
+    )
+    return lgb.train(native, dataset, num_boost_round=min(int(rounds), 300))
+
+
+def _predict_model(
+    model: Any,
+    frame: pd.DataFrame,
+    columns: list[str],
+    categorical: list[str],
+    *,
+    clip_negative: bool = True,
+) -> tuple[np.ndarray, dict[str, float]]:
+    """Предсказывает и при необходимости обрезает отрицательные значения."""
     matrix = make_feature_matrix(frame, columns, categorical)
-    return np.clip(model.predict(matrix), 0.0, None)
+    raw = np.asarray(model.predict(matrix), dtype=float)
+    clipped = np.clip(raw, 0.0, None) if clip_negative else raw
+    loss = float(np.sum(np.maximum(-raw, 0.0))) if clip_negative else 0.0
+    return clipped, {
+        "clipped_rows": int(np.sum(raw < 0)) if clip_negative else 0,
+        "clipping_loss_sum": loss,
+        "clipping_loss_share": float(loss / max(float(np.sum(np.abs(raw))), 1e-9)) if clip_negative else 0.0,
+    }
+
+
+def _sum_metric(values: np.ndarray) -> float:
+    return float(np.nansum(np.asarray(values, dtype=float)))
+
+
+def _policy_metrics(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray) -> dict[str, float]:
+    return {
+        "wape": wape(actual, predicted),
+        "mae": mae(actual, predicted),
+        "denominator_abs_sum": _sum_metric(np.abs(actual)),
+        "actual_sum": _sum_metric(actual),
+        "predicted_sum": _sum_metric(predicted),
+        "baseline_sum": _sum_metric(baseline),
+    }
 
 
 def _tune(
@@ -196,7 +367,13 @@ def _tune(
                     target_name=target_name,
                     config=config,
                 )
-                predicted = _predict_model(model, inner_test, columns, categorical)
+                predicted, _ = _predict_model(
+                    model,
+                    inner_test,
+                    columns,
+                    categorical,
+                    clip_negative=return_policy(config) != "net",
+                )
                 actual = (
                     pd.to_numeric(inner_test[target_name], errors="coerce")
                     .fillna(0)
@@ -386,11 +563,26 @@ def train_run(
         ValueError: данных или истории недостаточно для rolling-origin.
     """
     report_progress(progress, 0, "ML-обучение: подготовка")
+    warnings: list[str] = []
     horizons = load_config()
     config = load_yaml_config(
         config_path,
         required=("data", "target", "validation", "model", "features", "paths"),
     )
+    from src.sufficiency import run_sufficiency, apply_sufficiency_to_model_config
+    suff = run_sufficiency(input_path or str(config.get('data', {}).get('input') or config['paths'].get('input')), config_path)
+    verdict = suff.get('verdict', {})
+    config = apply_sufficiency_to_model_config(config, verdict)
+    mode = verdict.get('selected_mode')
+    warnings.append(f"Sufficiency: режим выбран автоматически: {mode} (days={verdict.get('calendar_days')})")
+    warnings.extend(list(suff.get('warnings', [])))
+    if verdict.get('override', {}).get('applied'):
+        warnings.append(f"Sufficiency: применён override из registry.decisions ({verdict.get('override',{}).get('mode')})")
+    if not verdict.get('regime', {}).get('ml_allowed', True):
+        raise ValueError(
+            '[НЕДОСТАТОЧНО ДАННЫХ] ML заблокирован режимом sufficiency=ets_only '
+            f"(calendar_days={verdict.get('calendar_days')}); используйте ETS/базовый режим"
+        )
     if as_of is not None and str(as_of).strip():
         config["data"]["as_of"] = str(as_of).strip()
     chosen_metric = metric or str(config["data"].get("metric", "units"))
@@ -399,11 +591,23 @@ def train_run(
     from ml.features import read_ml_fact
 
     report_progress(progress, 5, "ML-обучение: чтение факта")
-    frame = read_ml_fact(source, horizons, config, chosen_metric)
     requested_as_of = config["data"].get("as_of")
-    as_of = parse_as_of(requested_as_of) if requested_as_of else frame[DATE].max().normalize()
+    from src.ingest import prepare_fact
+
+    prepared = prepare_fact(source, requested_as_of or "auto")
+    source = str(prepared.get("cleaned_fact") or source)
+    frame = read_ml_fact(source, horizons, config, chosen_metric)
+    as_of = parse_as_of(requested_as_of) if requested_as_of and str(requested_as_of).strip() else (
+        parse_as_of(prepared["as_of"]) if prepared.get("as_of") else frame[DATE].max().normalize()
+    )
     max_date = frame[DATE].max().normalize()
-    warnings: list[str] = []
+    if prepared.get("rows_excluded") is not None:
+        exclusions = prepared.get("exclusions", {})
+        warnings.append(
+            "Перед обучением выполнен ingest: "
+            f"kept={prepared.get('rows_kept')}, excluded={prepared.get('rows_excluded')}, "
+            f"returns={exclusions.get('returns_rows', 0)}, duplicates={exclusions.get('дубль', 0)}"
+        )
     if as_of > max_date:
         raise ValueError(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
@@ -418,10 +622,15 @@ def train_run(
     report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
     panel = prepare_panel(frame, horizons, config, chosen_metric, as_of)
     scenario = promo_scenario(config)
+    policy = return_policy(config)
+    target_name = primary_target_name(config)
+    if target_name not in panel:
+        raise ValueError(f"В панели отсутствует целевая переменная для policy={policy}: {target_name}")
+    panel["_target_actual"] = panel[target_name].copy()
+    panel[TARGET] = pd.to_numeric(panel[target_name], errors="coerce").fillna(0.0)
     if scenario == "none" and not (
         hierarchical and not smooth_nonpromo_demand(config)
     ):
-        panel["_target_actual"] = panel[TARGET]
         panel[TARGET] = add_nonpromo_demand(panel, config)
     training_full, registry = build_features(panel, horizons, config, chosen_metric)
     cutoff = as_of - pd.Timedelta(days=int(config["target"].get("censoring_days", 7)))
@@ -436,6 +645,8 @@ def train_run(
         training = training[training["y_nonpromo"].notna()].reset_index(drop=True)
     else:
         training = training[training[TARGET].notna()].reset_index(drop=True)
+    if policy == "net" and str(config.get("model", {}).get("objective", config.get("model", {}).get("params", {}).get("objective", "regression_l1"))).lower() == "tweedie":
+        raise ValueError("Tweedie запрещён при target.return_policy=net (возможен y < 0)")
     columns = feature_columns(training, registry)
     categorical = categorical_columns(registry)
     if training.empty:
@@ -457,6 +668,31 @@ def train_run(
             )
     keys = list(ENTITY_KEYS)
     date_column = DATE
+    train_start_cfg = config.get("data", {}).get("train_start")
+    if train_start_cfg:
+        train_start = pd.Timestamp(str(train_start_cfg)).normalize()
+        before = len(training)
+        training = training[pd.to_datetime(training[date_column], errors="coerce") >= train_start].copy()
+        warnings.append(
+            f"Окно обучения ограничено снизу: train_start={train_start.date()} "
+            f"(строк {before} -> {len(training)})"
+        )
+    max_train_weeks = config.get("data", {}).get("max_train_weeks")
+    if max_train_weeks is not None and str(max_train_weeks).strip() != "":
+        max_train_weeks_int = int(max_train_weeks)
+        if max_train_weeks_int < 1:
+            raise ValueError("data.max_train_weeks должен быть >= 1")
+        max_date = pd.to_datetime(training[date_column], errors="coerce").max()
+        if pd.notna(max_date):
+            min_date = max_date - pd.Timedelta(days=max_train_weeks_int * 7 - 1)
+            before = len(training)
+            training = training[pd.to_datetime(training[date_column], errors="coerce") >= min_date].copy()
+            warnings.append(
+                f"Окно обучения ограничено по длине: max_train_weeks={max_train_weeks_int} "
+                f"(с {min_date.date()}, строк {before} -> {len(training)})"
+            )
+    if training.empty:
+        raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] после ограничения окна обучения не осталось строк")
     hash_target = "_target_actual" if "_target_actual" in training else TARGET
     data_hash = _hash_frame(
         training[[*keys, date_column, hash_target]].sort_values([*keys, date_column])
@@ -478,6 +714,16 @@ def train_run(
     residual_low, residual_high = -1.0, 1.0
     fold_count = max(1, len(folds))
     fold_span = 52.0 / fold_count
+    clip_negative = policy != "net"
+    if policy == "net":
+        warnings.append("return_policy=net: прогноз может быть отрицательным; clipping отключён")
+    weight_cfg = _sample_weight_config(config)
+    if weight_cfg["enabled"]:
+        warnings.append(
+            "Включены веса свежести наблюдений: "
+            f"mode={weight_cfg['mode']}, half_life_weeks={weight_cfg['half_life_weeks']}, "
+            f"min_weight={weight_cfg['min_weight']}"
+        )
     for fold_index, fold in enumerate(folds, 1):
         fold_start = time.perf_counter()
         percent_start = 22.0 + (fold_index - 1) * fold_span
@@ -502,24 +748,37 @@ def train_run(
         )
         best_params = params
         tuning_details.append({"fold": fold["fold"], "candidates": details})
-        if mode == "separate_models":
+        pred_gross = pred_return = None
+        clip_stats: dict[str, float] = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
+        if policy == "separate":
+            model_gross = _fit_model(train_part, columns, categorical, params, seed, target_name="y_gross", config=config)
+            model_return = _fit_model(train_part, columns, categorical, params, seed, target_name="y_return", config=config)
+            pred_gross, _ = _predict_model(model_gross, test_part, columns, categorical, clip_negative=True)
+            pred_return, _ = _predict_model(model_return, test_part, columns, categorical, clip_negative=True)
+            raw_predicted = pred_gross - pred_return
+            predicted = np.clip(raw_predicted, 0.0, None)
+            pred_nonpromo = pred_promo = None
+        elif mode == "separate_models":
             model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
-            pred_nonpromo = _predict_model(model_nonpromo, test_part, columns, categorical)
+            pred_nonpromo, clip_stats = _predict_model(model_nonpromo, test_part, columns, categorical, clip_negative=clip_negative)
             if scenario == "none":
                 pred_promo = None
-                predicted = np.clip(pred_nonpromo, 0.0, None)
+                predicted = pred_nonpromo.copy()
             else:
                 model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo", config=config)
-                pred_promo = _predict_model(model_promo, test_part, columns, categorical)
-                predicted = np.clip(pred_nonpromo + pred_promo, 0.0, None)
+                pred_promo, _ = _predict_model(model_promo, test_part, columns, categorical, clip_negative=True)
+                predicted = pred_nonpromo + pred_promo
+            raw_predicted = np.asarray(predicted, dtype=float)
+            if clip_negative:
+                predicted = np.clip(predicted, 0.0, None)
         else:
             model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET, config=config)
-            predicted = _predict_model(model, test_part, columns, categorical)
+            predicted, clip_stats = _predict_model(model, test_part, columns, categorical, clip_negative=clip_negative)
             pred_nonpromo = None
             pred_promo = None
-        raw_predicted = np.asarray(predicted, dtype=float)
+            raw_predicted = np.asarray(predicted, dtype=float)
         reconciled = False
-        if scenario == "none":
+        if scenario == "none" and policy != "separate":
             predicted, reconciled = _reconcile_predictions(
                 predicted, train_part, test_part, config
             )
@@ -528,17 +787,37 @@ def train_run(
                 pred_promo = None
         actual_column = "y_nonpromo" if scenario == "none" else TARGET
         actual = pd.to_numeric(test_part[actual_column], errors="coerce").fillna(0).to_numpy()
+        actual_gross = pd.to_numeric(test_part.get("y_gross", actual), errors="coerce").fillna(0).to_numpy()
+        actual_return = pd.to_numeric(
+            test_part.get("y_return", pd.Series(0.0, index=test_part.index)),
+            errors="coerce",
+        ).fillna(0).to_numpy()
+        actual_net = pd.to_numeric(test_part.get("y_net", actual_gross), errors="coerce").fillna(0).to_numpy()
         baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
         baseline = (
             pd.to_numeric(test_part.get(baseline_column, 0), errors="coerce")
             .fillna(0)
-            .clip(lower=0)
             .to_numpy()
         )
+        if clip_negative:
+            baseline = np.clip(baseline, 0.0, None)
         output = test_part[[*keys, date_column]].copy()
+        if "is_promo" in test_part:
+            output["is_promo"] = (
+                pd.to_numeric(test_part["is_promo"], errors="coerce")
+                .fillna(0)
+                .astype(int)
+                .to_numpy()
+            )
+        for name in PROMO_CATEGORICAL_COLUMNS:
+            if name in test_part:
+                output[name] = test_part[name].to_numpy()
         output["y_true"] = pd.to_numeric(
             test_part.get("_target_actual", test_part[TARGET]), errors="coerce"
         ).fillna(0.0).to_numpy()
+        output["y_true_gross"] = actual_gross
+        output["y_true_return"] = actual_return
+        output["y_true_net"] = actual_net
         if "y_nonpromo" in test_part:
             output["y_true_nonpromo"] = pd.to_numeric(
                 test_part["y_nonpromo"], errors="coerce"
@@ -548,20 +827,33 @@ def train_run(
                 output[name] = test_part[name].to_numpy()
         output["y_pred_raw"] = raw_predicted
         output["y_pred"] = predicted
+        output["y_pred_net"] = (pred_gross - pred_return) if pred_gross is not None and pred_return is not None else predicted
+        if pred_gross is not None:
+            output["y_pred_gross"] = pred_gross
+        if pred_return is not None:
+            output["y_pred_return"] = pred_return
         if pred_nonpromo is not None:
             output["y_pred_nonpromo"] = pred_nonpromo
             output["y_pred_nonpromo_raw"] = raw_predicted
-            output["y_lower_nonpromo"] = np.clip(pred_nonpromo + residual_low, 0, None)
-            output["y_upper_nonpromo"] = np.clip(pred_nonpromo + residual_high, 0, None)
+            output["y_lower_nonpromo"] = pred_nonpromo + residual_low
+            output["y_upper_nonpromo"] = pred_nonpromo + residual_high
+            if clip_negative:
+                output["y_lower_nonpromo"] = np.clip(output["y_lower_nonpromo"], 0, None)
+                output["y_upper_nonpromo"] = np.clip(output["y_upper_nonpromo"], 0, None)
         if pred_promo is not None:
             output["y_pred_promo"] = pred_promo
         output["y_baseline"] = baseline
-        output["y_lower"] = np.clip(predicted + residual_low, 0, None)
-        output["y_upper"] = np.clip(predicted + residual_high, 0, None)
+        output["y_lower"] = predicted + residual_low
+        output["y_upper"] = predicted + residual_high
+        if clip_negative:
+            output["y_lower"] = np.clip(output["y_lower"], 0, None)
+            output["y_upper"] = np.clip(output["y_upper"], 0, None)
         output["fold"] = int(fold["fold"])
         output["_reconciled"] = bool(reconciled)
         fold_predictions.append(output)
         score = wape(actual, predicted)
+        gross_metrics = _policy_metrics(actual_gross, pred_gross if pred_gross is not None else predicted, baseline)
+        net_metrics = _policy_metrics(actual_net, output["y_pred_net"].to_numpy(), baseline)
         fold_metrics.append(
             {
                 "fold": int(fold["fold"]),
@@ -573,6 +865,11 @@ def train_run(
                 "mae": mae(actual, predicted),
                 "rows": int(len(output)),
                 "params": params,
+                "return_policy": policy,
+                "gross": gross_metrics,
+                "net": net_metrics,
+                "clipping": clip_stats,
+                "wape_denominator": "abs_sum_actual",
             }
         )
         ets = _ets_total(train_part, test_part, config)
@@ -588,7 +885,12 @@ def train_run(
     all_predictions = pd.concat(fold_predictions, ignore_index=True)
     report_progress(progress, 76, "ML-обучение: финальная модель")
     promo_model_path = None
-    if mode == "separate_models":
+    return_model_path = None
+    if policy == "separate":
+        final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_gross", config=config)
+        final_return_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_return", config=config)
+        final_promo_model = None
+    elif mode == "separate_models":
         final_model = _fit_model(training, columns, categorical, best_params, seed, target_name="y_nonpromo", config=config)
         final_promo_model = None
         if scenario != "none":
@@ -596,16 +898,49 @@ def train_run(
     else:
         final_model = _fit_model(training, columns, categorical, best_params, seed, target_name=TARGET, config=config)
         final_promo_model = None
+    hurdle_cfg = _hurdle_config(config)
+    final_hurdle_model = None
+    hurdle_target = "y_gross" if policy == "separate" else ("y_nonpromo" if scenario == "none" or mode == "separate_models" else TARGET)
+    if hurdle_cfg["enabled"]:
+        final_hurdle_model = _fit_hurdle_model(
+            training, columns, categorical, best_params, seed, target_name=hurdle_target, config=config
+        )
+        if final_hurdle_model is None:
+            warnings.append("Hurdle включён, но не обучен: недостаточно положительных/нулевых примеров")
+        else:
+            warnings.append(
+                f"Обучен hurdle-классификатор (P(y>0), target={hurdle_target}, tau={hurdle_cfg['tau']})"
+            )
     report_progress(progress, 86, "ML-обучение: сохранение артефактов")
     level_values = category_levels(training, categorical)
     run_dir = f"{config['paths']['models']}/{run_id}"
     model_path = resolve_writable(f"{run_dir}/model.txt")
     model_path.parent.mkdir(parents=True, exist_ok=True)
     final_model.save_model(str(model_path))
+    if policy == "separate":
+        gross_dir = resolve_writable(f"{run_dir}/gross")
+        return_dir = resolve_writable(f"{run_dir}/return")
+        gross_dir.mkdir(parents=True, exist_ok=True)
+        return_dir.mkdir(parents=True, exist_ok=True)
+        gross_path = gross_dir / "model.txt"
+        return_model_path = return_dir / "model.txt"
+        final_model.save_model(str(gross_path))
+        final_return_model.save_model(str(return_model_path))
+        # совместимость со старым путём
+        compat_return = resolve_writable(f"{run_dir}/model_return.txt")
+        final_return_model.save_model(str(compat_return))
+        return_model_path = return_model_path
     if final_promo_model is not None:
         promo_model_path = resolve_writable(f"{run_dir}/model_promo.txt")
         final_promo_model.save_model(str(promo_model_path))
-    snapshot = training[[*keys, date_column, *[c for c in ("y_promo", "y_nonpromo") if c in training], *dimensions]].copy()
+    hurdle_model_path = None
+    if final_hurdle_model is not None:
+        hurdle_model_path = resolve_writable(f"{run_dir}/model_hurdle.txt")
+        final_hurdle_model.save_model(str(hurdle_model_path))
+    feature_cols = [c for c in columns if c in training.columns]
+    snapshot_cols = [*keys, date_column, *[c for c in ("y_promo", "y_nonpromo", "y_gross", "y_return", "y_net") if c in training], *dimensions, *feature_cols]
+    snapshot_cols = list(dict.fromkeys(snapshot_cols))
+    snapshot = training[snapshot_cols].copy()
     snapshot[TARGET] = pd.to_numeric(
         training.get("_target_actual", training[TARGET]), errors="coerce"
     ).fillna(0.0).to_numpy()
@@ -650,6 +985,7 @@ def train_run(
         "categorical_features": categorical,
         "category_levels": level_values,
         "folds": folds,
+        "fold_scheme": str(config["validation"].get("scheme", "rolling_origin")),
         "fold_metrics": fold_metrics,
         "ets_total": ets_metrics,
         "fold_train_seconds": train_seconds,
@@ -661,9 +997,24 @@ def train_run(
         "promo_mode": mode,
         "promo_scenario": promo_scenario(config),
         "hierarchical": bool(is_hierarchical(config)),
+        "return_policy": policy,
+        "target_name": target_name,
+        "sample_weight": weight_cfg,
+        "train_window": {
+            "train_start": str(config.get("data", {}).get("train_start") or ""),
+            "max_train_weeks": config.get("data", {}).get("max_train_weeks"),
+        },
+        "hurdle": {
+            "enabled": bool(hurdle_cfg.get("enabled", False)),
+            "tau": float(hurdle_cfg.get("tau", 0.35)),
+            "target_name": hurdle_target,
+            "model_file": "model_hurdle.txt" if hurdle_model_path else None,
+        },
         "model_files": {
             "total": "model.txt",
             "promo": "model_promo.txt" if promo_model_path else None,
+            "return": "model_return.txt" if return_model_path else None,
+            "gross": "model.txt" if policy == "separate" else None,
         },
     }
     write_json_atomic(f"{run_dir}/metadata.json", metadata)

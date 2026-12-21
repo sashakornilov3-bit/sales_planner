@@ -17,6 +17,8 @@ APIs, external model services, telemetry endpoints, or cloud storage at runtime.
 | Plotly | MIT | Self-contained interactive charts in local HTML reports; no CDN |
 | Streamlit | Apache-2.0 | Local dashboard at `127.0.0.1`; telemetry disabled |
 | pytest | MIT | Test runner only |
+| PyInstaller | GPL-2.0-or-later with bootloader exception | Windows build-time packaging only; not used at runtime |
+| NSIS | zlib/libpng license | Windows installer build-time tool and generated installer stub only |
 
 The authoritative license text and copyright notices for each package are
 distributed inside the corresponding installed package metadata. When producing

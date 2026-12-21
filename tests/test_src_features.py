@@ -92,6 +92,33 @@ class SrcFeatureTests(unittest.TestCase):
         self.assertEqual(values, sorted(values))
         self.assertTrue(all(0 <= percent <= 100 for percent in values))
 
+    def test_promo_artifact_has_categorical_columns(self) -> None:
+        """promo_features.parquet содержит категориальные признаки и тайминг."""
+        frame = make_sales_frame(
+            days=120, clients=1, skus=1, nonpromo_marker=""
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "input.parquet"
+            frame.to_parquet(source, index=False)
+            with patch("storage.data_root", return_value=root):
+                payload = run_features(source, frame["Дата"].max())
+            promo = pd.read_parquet(root / "data/features/promo_features.parquet")
+
+        for name in (
+            "promo_type",
+            "promo_subgroup",
+            "promo_status",
+            "promo_action_hash",
+            "promo_duration_days",
+            "promo_days_since_start",
+            "promo_days_to_end",
+            "promo_plan_known",
+            "promo_plan_label",
+        ):
+            self.assertIn(name, promo.columns)
+        self.assertEqual(payload["metadata"]["promo_features"], "data/features/promo_features.parquet")
+
     def test_lag_uses_only_previous_day(self) -> None:
         """lag_7 для даты T равен target за T-7."""
         frame = make_sales_frame(days=120, clients=1, skus=1)

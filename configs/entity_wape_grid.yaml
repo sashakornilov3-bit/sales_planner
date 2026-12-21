@@ -1,0 +1,67 @@
+# Сетка экспериментов по снижению WAPE на уровне клиент × SKU × неделя.
+# Все фолды, grain и definition метрики сохраняются из базового P3-конфига.
+base_config: configs/model_hierarchical_exp_r3.yaml
+as_of: '2023-11-21'
+target_wape: 0.15
+max_fold_wape: 0.20
+bias_limit: 0.03
+aggregate_degradation_limit: 0.01
+bootstrap_iterations: 1000
+bootstrap_seed: 42
+seeds:
+- 42
+- 7
+- 123
+allocation_window_weeks: 12
+allocation_prior_weight: 50.0
+variants:
+- name: rebase_tweedie_1_3
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.3
+- name: tweedie_1_1
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.1
+- name: tweedie_1_2
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.2
+- name: tweedie_1_4
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.4
+- name: quantile_0_55
+  overrides:
+    model:
+      objective: quantile
+      objective_params:
+        alpha: 0.55
+- name: tweedie_1_3_depth4
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.3
+      params:
+        max_depth: 4
+        num_leaves: 15
+- name: tweedie_1_3_intermittency
+  overrides:
+    model:
+      objective: tweedie
+      objective_params:
+        tweedie_variance_power: 1.3
+    features:
+      intermittency:
+        enabled: true
+        windows: [4, 8, 12]
+        alpha: 0.2

@@ -2222,6 +2222,7 @@ def build_dashboard_context(
         "manifest_path": UNVERIFIED,
         "limitations": [],
         "questions": [],
+        "wape_causes": [],
         "charts": {
             "has_charts": False,
             "reason": "Запуск не выбран",
@@ -2272,6 +2273,11 @@ def build_dashboard_context(
                 ),
             }
         )
+        evals = str(paths.get('evaluations', 'data/evaluations'))
+        dust_path = storage.resolve_writable(f'{evals}/{selected}_dust.json')
+        bias_path = storage.resolve_writable(f'{evals}/{selected}_bias_after_asof.json')
+        context['dust'] = storage.read_json(str(dust_path)) if dust_path.is_file() else {}
+        context['bias_after'] = storage.read_json(str(bias_path)) if bias_path.is_file() else {}
         if include_charts:
             context["charts"] = _charts(
                 paths,
@@ -2283,6 +2289,10 @@ def build_dashboard_context(
                 built["feature_importance"],
                 artifacts["ets"],
             )
+    else:
+        context['dust'] = {}
+        context['bias_after'] = {}
+    context["wape_causes"] = dashboard_view.wape_cause_rows(context)
     context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
     return context
 

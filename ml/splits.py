@@ -51,6 +51,9 @@ def rolling_origin_folds(
         ValueError: истории недостаточно для 52 недель или 4 фолдов.
     """
     validation = model_config["validation"]
+    scheme = str(validation.get("scheme", "rolling_origin")).strip().lower()
+    if scheme == "rolling_origin_monthly":
+        return rolling_origin_monthly_folds(frame, model_config, date_column)
     min_train_days = int(validation.get("min_train_weeks", 52)) * 7
     test_days = int(validation.get("test_window_weeks", 1)) * 7
     step_days = int(validation.get("step_weeks", 1)) * 7
@@ -101,6 +104,107 @@ def rolling_origin_folds(
     if len(folds) < 4:
         raise ValueError(
             f"[НЕДОСТАТОЧНО ДАННЫХ] получено {len(folds)} фолдов, требуется 4"
+        )
+    return folds
+
+
+def rolling_origin_monthly_folds(
+    frame: pd.DataFrame,
+    model_config: dict[str, Any],
+    date_column: str = DATE,
+) -> list[dict[str, Any]]:
+    """Строит rolling-origin фолды с календарным месяцем в тесте.
+
+    Args:
+        frame: признаки с датой и целевой переменной.
+        model_config: конфигурация validation.
+        date_column: имя колонки даты.
+
+    Returns:
+        Список фолдов с границами train/test.
+
+    Raises:
+        ValueError: истории недостаточно для месячного backtest.
+    """
+    validation = model_config["validation"]
+    test_months = int(validation.get("test_window_months", 1))
+    step_months = int(validation.get("step_months", 1))
+    n_folds = int(validation.get("n_folds", 6))
+    min_train_months = int(validation.get("min_train_months", 18))
+    embargo_days = int(validation.get("embargo_days", 7))
+    keys = list(validation.get("group_key", ["Клиент", "Номенклатура", "Адрес доставки"]))
+    if test_months < 1 or step_months < 1 or n_folds < 1 or min_train_months < 1:
+        raise ValueError("Параметры месячного backtest должны быть положительными")
+    dates = pd.to_datetime(frame[date_column], errors="coerce").dropna()
+    if dates.empty:
+        raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] нет валидных дат")
+    minimum = dates.min().normalize()
+    maximum = dates.max().normalize()
+    # Неполный последний месяц не годится как KPI-месяц: используем только
+    # календарные месяцы, полностью покрытые историей.
+    last_full_period = maximum.to_period("M")
+    if maximum.day != maximum.days_in_month:
+        last_full_period -= 1
+    candidates = pd.period_range(minimum.to_period("M"), last_full_period, freq="M")
+    if len(candidates) < min_train_months + test_months:
+        raise ValueError(
+            "[НЕДОСТАТОЧНО ДАННЫХ] нужно минимум "
+            f"{min_train_months} месяцев обучения и {test_months} тестовых; "
+            f"доступно {len(candidates)}"
+        )
+    folds: list[dict[str, Any]] = []
+    # Строим окна от самых поздних к ранним, затем разворачиваем в хронологию.
+    last_test_start_index = len(candidates) - test_months
+    selected_indexes: list[int] = []
+    for index in range(n_folds):
+        test_start_index = last_test_start_index - index * step_months
+        train_months_count = test_start_index
+        if train_months_count < min_train_months:
+            raise ValueError(
+                f"[НЕДОСТАТОЧНО ДАННЫХ] фолд {index + 1}: обучение меньше "
+                f"{min_train_months} месяцев"
+            )
+        selected_indexes.append(test_start_index)
+    for fold_number, test_start_index in enumerate(reversed(selected_indexes), 1):
+        test_start = candidates[test_start_index].to_timestamp(how="start").normalize()
+        test_end_month = candidates[test_start_index + test_months - 1]
+        test_end = test_end_month.to_timestamp(how="end").normalize()
+        if test_end > maximum:
+            # Неполный последний месяц нельзя использовать как KPI-месяц.
+            raise ValueError(
+                "[НЕДОСТАТОЧНО ДАННЫХ] последний тестовый месяц неполный: "
+                f"{test_end_month}"
+            )
+        train_start = minimum
+        train_end = test_start - pd.Timedelta(days=embargo_days + 1)
+        if train_end < train_start:
+            raise ValueError(
+                f"[НЕДОСТАТОЧНО ДАННЫХ] фолд {fold_number}: пустое окно обучения"
+            )
+        train = frame[
+            (frame[date_column] >= train_start) & (frame[date_column] <= train_end)
+        ]
+        test = frame[
+            (frame[date_column] >= test_start) & (frame[date_column] <= test_end)
+        ]
+        assert_no_entity_date_overlap(train, test, keys, date_column)
+        if train.empty or test.empty:
+            continue
+        folds.append(
+            {
+                "fold": len(folds) + 1,
+                "scheme": "rolling_origin_monthly",
+                "train_start": train_start.strftime("%Y-%m-%d"),
+                "train_end": train_end.strftime("%Y-%m-%d"),
+                "test_start": test_start.strftime("%Y-%m-%d"),
+                "test_end": test_end.strftime("%Y-%m-%d"),
+                "test_month": str(candidates[test_start_index]),
+                "embargo_days": embargo_days,
+            }
+        )
+    if len(folds) < n_folds:
+        raise ValueError(
+            f"[НЕДОСТАТОЧНО ДАННЫХ] получено {len(folds)} месячных фолдов, требуется {n_folds}"
         )
     return folds
 
