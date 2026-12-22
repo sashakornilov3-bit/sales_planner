@@ -1,0 +1,145 @@
+{
+  "base": "523fd779c764",
+  "new": "45810d1cbf19",
+  "generated_at_utc": "2026-12-22T12:50:40+00:00",
+  "formula": {
+    "wape_pct": "sum(|y-yhat|)/sum(|y|)*100",
+    "bias_pct": "sum(yhat-y)/sum(|y|)*100",
+    "delta_wape_pp_new_minus_base": "wape_new_nonpromo_pct - wape_base_pct (same panel, same horizon slice)",
+    "all_1_6_aggregation": "pooled_over_rows (NOT mean of horizon deltas/WAPEs)",
+    "denominator": "sum(|y|) per slice on selected panel",
+    "actual_col": "y_true_nonpromo",
+    "pred_col_base": "y_pred_nonpromo_raw",
+    "pred_col_new": "y_pred_nonpromo_raw"
+  },
+  "panel": {
+    "panel_mode": "base_keys_all_rows",
+    "description": "Base rows (all) and new rows restricted to base keys (all rows on those keys).",
+    "base_rows": 9587,
+    "new_rows": 9587
+  },
+  "provenance": {
+    "run_ids": {
+      "base": "523fd779c764",
+      "new": "45810d1cbf19"
+    },
+    "base_fold_predictions": "/mnt/c/sales_planner/data/models/523fd779c764/fold_predictions.parquet",
+    "new_fold_predictions": "/mnt/c/sales_planner/data/models/45810d1cbf19/fold_predictions.parquet",
+    "base_folds": "/mnt/c/sales_planner/data/models/523fd779c764/folds.json",
+    "new_folds": "/mnt/c/sales_planner/data/models/45810d1cbf19/folds.json",
+    "key_columns": [
+      "Клиент",
+      "Номенклатура",
+      "Адрес доставки",
+      "Дата",
+      "fold"
+    ],
+    "panel_mode": "base_keys_all_rows",
+    "denominator": "sum_abs_y",
+    "aggregation": "pooled_over_rows",
+    "seed": null,
+    "bootstrap": null,
+    "code_version": "git_not_resolved_in_script"
+  },
+  "rows": [
+    {
+      "horizon_week": "1",
+      "n_base": 1591,
+      "n_new": 1591,
+      "wape_base_pct": 58.8124241586427,
+      "wape_new_nonpromo_pct": 104.95941828918806,
+      "delta_wape_pp_new_minus_base": 46.146994130545366,
+      "bias_base_pct": -31.17628241509741,
+      "bias_new_pct": 28.656361208846327,
+      "sum_y_base": 2978877.0,
+      "sum_y_new": 2978877.0,
+      "denominator_sum_abs_y_base": 2978877.0,
+      "denominator_sum_abs_y_new": 2978877.0
+    },
+    {
+      "horizon_week": "2",
+      "n_base": 1594,
+      "n_new": 1594,
+      "wape_base_pct": 60.81971505348013,
+      "wape_new_nonpromo_pct": 97.82696317425707,
+      "delta_wape_pp_new_minus_base": 37.00724812077694,
+      "bias_base_pct": -37.77154987312441,
+      "bias_new_pct": 13.679225704814929,
+      "sum_y_base": 3406294.0,
+      "sum_y_new": 3406294.0,
+      "denominator_sum_abs_y_base": 3406294.0,
+      "denominator_sum_abs_y_new": 3406294.0
+    },
+    {
+      "horizon_week": "3",
+      "n_base": 1596,
+      "n_new": 1596,
+      "wape_base_pct": 64.7856711175811,
+      "wape_new_nonpromo_pct": 96.825864698176,
+      "delta_wape_pp_new_minus_base": 32.0401935805949,
+      "bias_base_pct": -40.716517234693974,
+      "bias_new_pct": 3.36223928322847,
+      "sum_y_base": 3838981.0,
+      "sum_y_new": 3838981.0,
+      "denominator_sum_abs_y_base": 3838981.0,
+      "denominator_sum_abs_y_new": 3838981.0
+    },
+    {
+      "horizon_week": "4",
+      "n_base": 1599,
+      "n_new": 1599,
+      "wape_base_pct": 62.627688786823455,
+      "wape_new_nonpromo_pct": 99.73039352038083,
+      "delta_wape_pp_new_minus_base": 37.102704733557374,
+      "bias_base_pct": -35.98681183566966,
+      "bias_new_pct": 10.92778342730297,
+      "sum_y_base": 3812696.0,
+      "sum_y_new": 3812696.0,
+      "denominator_sum_abs_y_base": 3812696.0,
+      "denominator_sum_abs_y_new": 3812696.0
+    },
+    {
+      "horizon_week": "5",
+      "n_base": 1601,
+      "n_new": 1601,
+      "wape_base_pct": 61.76592004085938,
+      "wape_new_nonpromo_pct": 103.88808729696115,
+      "delta_wape_pp_new_minus_base": 42.12216725610177,
+      "bias_base_pct": -35.7958006464187,
+      "bias_new_pct": 10.27047625098085,
+      "sum_y_base": 4008028.0,
+      "sum_y_new": 4008028.0,
+      "denominator_sum_abs_y_base": 4008028.0,
+      "denominator_sum_abs_y_new": 4008028.0
+    },
+    {
+      "horizon_week": "6",
+      "n_base": 1606,
+      "n_new": 1606,
+      "wape_base_pct": 64.38729000356142,
+      "wape_new_nonpromo_pct": 108.2236046022804,
+      "delta_wape_pp_new_minus_base": 43.836314598718985,
+      "bias_base_pct": -33.33018772315208,
+      "bias_new_pct": 9.19889614646815,
+      "sum_y_base": 4199523.0,
+      "sum_y_new": 4199523.0,
+      "denominator_sum_abs_y_base": 4199523.0,
+      "denominator_sum_abs_y_new": 4199523.0
+    },
+    {
+      "horizon_week": "ALL_1_6",
+      "n_base": 9587,
+      "n_new": 9587,
+      "wape_base_pct": 62.389258049874265,
+      "wape_new_nonpromo_pct": 101.99047416543065,
+      "delta_wape_pp_new_minus_base": 39.60121611555639,
+      "bias_base_pct": -35.89620403478173,
+      "bias_new_pct": 11.972742485358404,
+      "sum_y_base": 22244399.0,
+      "sum_y_new": 22244399.0,
+      "denominator_sum_abs_y_base": 22244399.0,
+      "denominator_sum_abs_y_new": 22244399.0
+    }
+  ],
+  "note": "Apples-to-apples on NONPROMO target fields when actual_col/pred_col are y_true_nonpromo/y_pred_nonpromo_raw. Panel is explicit; promo-row composition may still differ unless panel_mode excludes them."
+}

@@ -1,0 +1,260 @@
+acceptance:
+  coverage_min: 0.7
+  hierarchy_tolerance: 0.005
+  mase_max: 1.5
+  min_folds: 4
+  wape_max: 0.35
+data:
+  as_of: null
+  frequency: W
+  input: data/cleaned_fact.parquet
+  max_rows_in_memory: 2000000
+  max_train_weeks: null
+  metric: units
+  train_start: null
+features:
+  allow_yearly_lag: false
+  calendar: true
+  entity_ids:
+  - Клиент
+  - Номенклатура
+  forbidden:
+  - Сумма с НДС
+  hierarchy_levels:
+  - Группа
+  - Категория
+  - Торговая марка
+  holidays_country: RU
+  intermittency:
+    alpha: 0.2
+    enabled: false
+    windows:
+    - 4
+    - 8
+    - 12
+  lags:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 6
+  - 8
+  - 12
+  no_global_aggregates: true
+  post_hoc:
+    enabled: false
+    require_audit: true
+    return_amount: Доля согласованного возврата, руб. с НДС
+    shelf_life: Остаточный срок годности %
+    shortfall_qty: Недогруз шт
+    unit_price: true
+  promo:
+    enabled: true
+    future_article: ''
+    future_fill: 0
+    future_source: none
+    future_type: ''
+    known_at_planning: true
+  rolling_windows:
+  - 4
+  - 8
+  - 12
+  - 26
+  spike:
+    enabled: false
+    windows:
+    - 4
+    - 8
+    - 12
+    - 26
+forecast:
+  bias_correction:
+    clip_max: 1.3
+    clip_min: 0.7
+    enabled: false
+    folds: 2
+    min_actual: 1.0
+    mode: global_multiplicative
+    source: validation_folds
+  ensemble:
+    enabled: false
+    fixed_weight: 0.35
+    max_weight: 0.8
+    min_weight: 0.0
+    weight_mode: validation
+  hierarchical:
+    address_share_window_days: 84
+    enabled: true
+    frequency: W
+    min_address_share: 0.0
+    smooth_nonpromo_demand: false
+    week_anchor: W-TUE
+  history_window_days: 120
+  interval_level: 0.8
+  promo_scenario: none
+  residual_quantiles:
+  - 0.1
+  - 0.9
+  status: draft
+  sum_control:
+    enabled: false
+    fallback_window_weeks: 26
+    history_weeks: 104
+    max_ratio: 2.5
+    method: ets
+    min_history_weeks: 52
+    mode: reconcile
+horizon:
+  step: week
+  weeks: 6
+metric_columns:
+  amount: Сумма без НДС
+  kg: Отгружено кг
+  units: Отгружено шт
+metrics:
+  bootstrap_iterations: 1000
+  bootstrap_seed: 42
+  interval_coverage: 0.8
+  primary: wape
+  secondary:
+  - mase
+  - mae
+  - rmse
+model:
+  candidate: lightgbm
+  deterministic: true
+  hurdle:
+    calibrate: false
+    enabled: false
+    min_positive_rows: 100
+    tau: 0.35
+  include_promo: true
+  num_threads: 1
+  params:
+    colsample_bytree: 0.8
+    learning_rate: 0.02
+    max_depth: -1
+    min_child_samples: 10
+    n_estimators: 600
+    num_leaves: 31
+    objective: tweedie
+    subsample: 0.8
+    tweedie_variance_power: 1.3
+  promo_mode: separate_models
+  promo_profile:
+    fallback: category_dow_month
+    min_history_days: 28
+    source: historical
+    window_days: 56
+  sample_weight:
+    enabled: false
+    half_life_weeks: 52
+    min_weight: 0.1
+    mode: time_decay
+  sampling:
+    fraction: 1.0
+    stratify_by: Категория
+  seed: 42
+  tuning:
+    enabled: false
+    grid:
+      colsample_bytree:
+      - 0.8
+      learning_rate:
+      - 0.05
+      - 0.1
+      max_depth:
+      - 4
+      - 6
+      min_child_samples:
+      - 20
+      n_estimators:
+      - 200
+      - 300
+      num_leaves:
+      - 15
+      - 31
+      subsample:
+      - 0.8
+    inner_splits: 2
+    max_candidates: 4
+paths:
+  audits: data/audits
+  cleaned_fact: data/cleaned_fact.parquet
+  data: data
+  evaluations: data/evaluations
+  excluded_rows: data/excluded_rows.parquet
+  experiments: data/experiments.json
+  features: data/features
+  features_schema: data/features/features_schema.json
+  forecasts: data/forecasts
+  ingest_log: data/ingest_log.json
+  input: data/cleaned_fact.parquet
+  latest_forecast: data/forecasts/latest.json
+  latest_model: data/models/latest.json
+  manifests: data/manifests
+  models: data/models
+  registry: data/registry.sqlite
+  report: data/validation_report.json
+  reports: data/reports
+runtime:
+  allow_network: false
+  allow_paid_apis: false
+  allow_telemetry: false
+segments:
+- Супер Категория
+- Категория
+- Канал продаж
+- ФорматТТ
+- Область
+- zero_share
+target:
+  aggregation: sum
+  assumptions:
+  - Целевая переменная = валовая отгрузка
+  - Возвраты и недогрузы не вычитаются
+  - Промо-строки входят в ML как бинарный признак
+  - Последние 7 дней перед срезом исключаются из обучения
+  censoring_days: 7
+  column: Отгружено шт
+  exclude_promo: true
+  exclusions:
+    row_pattern: test|тест|пример|шаблон
+    service_markers:
+    - итого
+    - итог
+    - сумма
+    - всего
+    - всего по компании
+    - подытог
+    - общий итог
+    - —
+    - '-'
+    - ''
+  grain:
+  - Клиент
+  - Номенклатура
+  - Адрес доставки
+  - Дата
+  note_column: Примечание
+  return_policy: exclude_gross
+  source_column: Отгружено, шт
+validation:
+  embargo_days: 7
+  group_key:
+  - Клиент
+  - Номенклатура
+  - Адрес доставки
+  horizon_weeks:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  min_train_weeks: 52
+  n_folds: 4
+  schema_id: validation_schema_v2_horizon_weeks_1_6
+  scheme: rolling_origin
+  step_weeks: 1
+  test_window_weeks: 6

@@ -506,6 +506,15 @@ def _bias_diagnostics(predictions: pd.DataFrame, metadata: dict[str, Any], keys:
     return {"stages": [name for name, _ in stages], "rows": rows, "warnings": warnings}
 
 
+def fill_rate(actual: np.ndarray, predicted: np.ndarray) -> float:
+    """Доля покрытия спроса: min(1, Σŷ/Σy)*100%."""
+    a = float(np.nansum(np.asarray(actual, dtype=float)))
+    p = float(np.nansum(np.asarray(predicted, dtype=float)))
+    if a == 0:
+        return math.nan
+    return min(1.0, p / a) * 100.0
+
+
 def _metric_set(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray) -> dict[str, float]:
     """Считает набор метрик."""
     return {
@@ -516,6 +525,7 @@ def _metric_set(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray)
         "bias": bias(actual, predicted),
         "over_share": over_forecast_share(actual, predicted),
         "under_share": under_forecast_share(actual, predicted),
+        "fill_rate": fill_rate(actual, predicted),
     }
 
 
@@ -1096,6 +1106,24 @@ def _contribution_rows(
     return rows
 
 
+def _relative_horizon_week(frame: pd.DataFrame, date_col: str = "Дата") -> pd.Series:
+    """Номер недели горизонта внутри fold (1..N) относительно начала test-окна."""
+    if date_col not in frame.columns or "fold" not in frame.columns:
+        return pd.Series(["unknown"] * len(frame), index=frame.index)
+    dates = pd.to_datetime(frame[date_col], errors="coerce")
+    out = pd.Series(["unknown"] * len(frame), index=frame.index, dtype=object)
+    for fold, idx in frame.groupby("fold").groups.items():
+        fold_dates = dates.loc[idx]
+        valid = fold_dates.dropna()
+        if valid.empty:
+            continue
+        start = valid.min().normalize()
+        week = ((fold_dates.dt.normalize() - start).dt.days // 7 + 1).astype("Int64")
+        out.loc[idx] = week.astype(str)
+        out.loc[fold_dates[fold_dates.isna()].index] = "unknown"
+    return out
+
+
 def _error_contribution_report(
     predictions: pd.DataFrame,
     actual_col: str,
@@ -1111,11 +1139,8 @@ def _error_contribution_report(
     total_abs_actual = float(np.abs(frame[actual_col].to_numpy(dtype=float)).sum())
     total_abs_err = float(np.abs(frame[actual_col].to_numpy(dtype=float) - frame[pred_col].to_numpy(dtype=float)).sum())
     total_wape = (total_abs_err / total_abs_actual) if total_abs_actual > 0 else math.nan
-    # Horizon week bucket.
-    if "Дата" in frame.columns:
-        dates = pd.to_datetime(frame["Дата"], errors="coerce")
-        frame["_horizon_week"] = dates.dt.to_period("W-MON").astype(str)
-        frame.loc[dates.isna(), "_horizon_week"] = "unknown"
+    # Horizon week bucket (relative to fold test start, 1..N).
+    frame["_horizon_week"] = _relative_horizon_week(frame, "Дата")
 
     dimensions: list[dict[str, Any]] = []
     specs: list[tuple[str, str]] = [("fold", "fold"), ("week", "_horizon_week")]
@@ -1496,6 +1521,37 @@ def evaluate_run(
     acceptance_wape = float(
         model_config.get("acceptance", {}).get("wape_max", 0.35)
     )
+    # Метрики по неделям горизонта (1..N) относительно начала test-окна fold.
+    pred_hw = predictions.copy()
+    pred_hw["_horizon_week_num"] = _relative_horizon_week(pred_hw, "Дата")
+    hw_rows: list[dict[str, Any]] = []
+    for hw, part in pred_hw.groupby("_horizon_week_num", dropna=False):
+        actual = pd.to_numeric(part[actual_col], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        predv = pd.to_numeric(part[pred_col], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        a_sum = float(np.abs(actual).sum())
+        p_sum = float(predv.sum())
+        hw_rows.append({
+            "run_id": selected,
+            "horizon_week": str(hw),
+            "rows": int(len(part)),
+            "sum_actual": float(actual.sum()),
+            "sum_pred": p_sum,
+            "wape": float(np.abs(actual - predv).sum() / a_sum) if a_sum else math.nan,
+            "bias": float((p_sum - float(actual.sum())) / a_sum) if a_sum else math.nan,
+            "fill_rate": float(min(1.0, p_sum / a_sum) * 100.0) if a_sum else math.nan,
+        })
+    hw_rows.sort(key=lambda r: (999 if r["horizon_week"] == "unknown" else int(r["horizon_week"])))
+    report["metrics_by_horizon_week"] = hw_rows
+    report["validation_schema"] = {
+        "schema_id": "validation_schema_v2_horizon_weeks_1_6",
+        "test_window_weeks": int(model_config.get("validation", {}).get("test_window_weeks", 1)),
+        "horizon_week_definition": "relative to fold test start (1..N)",
+        "note": "Схемы с test_window_weeks=1 несравнимы с v2 (horizon 1..6).",
+    }
+    hw_path = Path(f"{paths['evaluations']}/{selected}_metrics_by_horizon_week.csv")
+    write_text_atomic(str(hw_path), pd.DataFrame(hw_rows).to_csv(index=False))
+    report["metrics_by_horizon_week_path"] = str(hw_path)
+
     report_progress(progress, 96, "ML-оценка: вклад в ошибку")
     error_contribution = _error_contribution_report(
         predictions,

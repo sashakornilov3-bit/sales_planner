@@ -1,0 +1,46 @@
+{
+  "run_id": "94046e52179a",
+  "proxy_rub_per_unit": 72.91,
+  "price_source": "per-SKU median from train rows (qty>0) in each fold; fallback=category train median; no global fallback used (0 rows).",
+  "price_coverage": {
+    "sku_train_median": 1511,
+    "category_train_median_fallback": 76
+  },
+  "price_used_stats": {
+    "min": 16.40909336419753,
+    "p25": 54.027277777777776,
+    "median": 68.35,
+    "p75": 103.41818627450981,
+    "max": 704.2199999999999,
+    "mean": 122.75278560362337
+  },
+  "discrepancy": {
+    "0.0": {
+      "net_units": -633633.8486536527,
+      "net_rub_proxy": -46198243.90533782,
+      "net_rub_per_sku": -29956976.869082294,
+      "delta_rub": 16241267.036255524,
+      "delta_pct_vs_proxy": 35.155593943212594
+    },
+    "0.237238": {
+      "net_units": -150323.3068665477,
+      "net_rub_proxy": -10960072.303639993,
+      "net_rub_per_sku": 12301355.858864421,
+      "delta_rub": 23261428.162504412,
+      "delta_pct_vs_proxy": 212.23790790849955
+    },
+    "0.310998": {
+      "net_units": -56.54706324101426,
+      "net_rub_proxy": -4122.84638090235,
+      "net_rub_per_sku": 25439953.478189107,
+      "delta_rub": 25444076.324570008,
+      "delta_pct_vs_proxy": 617148.2993504398
+    },
+    "0.237238_note": "k=1-F/A partial deficit closure; NOT min WAPE (WAPE=58.79% > base 55.04%)",
+    "0.310998_note": "grid point k=0.310998; volume_uplift_curve uses k=0.311 (net_units=-52.47). Same conclusion: unit BIAS~0 != money neutral."
+  },
+  "corrections": {
+    "k_0_237_label": "НЕ min WAPE. WAPE(0.237238)=58.79% > WAPE(0)=55.04%. k=0.237238 = 1-F/A (частичное закрытие дефицита по штукам). Grid-min WAPE по uplift = k=0.0.",
+    "k_0_311_net_units_reconciliation": "volume_uplift_curve.json uses k=0.311 => net_units=-52.47, net_rub_proxy=-3826; monetization curve uses k=0.310998 => net_units=-56.55, net_rub_proxy=-4123. Difference is grid step (0.311 vs 0.310998), not data error."
+  }
+}

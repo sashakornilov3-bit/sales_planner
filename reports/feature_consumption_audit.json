@@ -1,0 +1,298 @@
+{
+  "run_id": "5605b4cdab3c",
+  "validation_schema": "validation_schema_v2_horizon_weeks_1_6",
+  "sign_convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement",
+  "weekofyear_cat_diagnosis": {
+    "feature": "weekofyear_cat",
+    "present_in_model_features": true,
+    "declared_as_categorical": true,
+    "dtype_train": "category",
+    "dtype_test": "category (aligned to train categories)",
+    "name_match": "weekofyear_cat (new) vs weekofyear (existing numeric) — different names",
+    "gain_mean": 0.0,
+    "splits_sum": 0,
+    "folds": 4,
+    "effect_delta_wape_pp_new_minus_base_mean": 0.00018806135463899596,
+    "effect_ci": [
+      -0.009849934983262233,
+      0.01117632227975017
+    ],
+    "verdict": "NOT_CONSUMED",
+    "reason": "gain=0, splits=0 во всех 4 фолдах при корректном объявлении categorical и совпадении имени. Нулевой/околонулевой эффект (CI почти нулевой) объясняется тем, что признак не был использован деревьями (дублирует weekofyear numeric / не дал разбиений)."
+  },
+  "coverage_lag52_yoy": {
+    "by_horizon_week": [
+      {
+        "column": "lag_52",
+        "horizon_week": 1,
+        "non_null_share_mean": 0.8313009735666842,
+        "n_mean": 391.25
+      },
+      {
+        "column": "lag_52",
+        "horizon_week": 2,
+        "non_null_share_mean": 0.8324856538652885,
+        "n_mean": 392.5
+      },
+      {
+        "column": "lag_52",
+        "horizon_week": 3,
+        "non_null_share_mean": 0.8341852880392664,
+        "n_mean": 393.5
+      },
+      {
+        "column": "lag_52",
+        "horizon_week": 4,
+        "non_null_share_mean": 0.8358666423991922,
+        "n_mean": 394.5
+      },
+      {
+        "column": "lag_52",
+        "horizon_week": 5,
+        "non_null_share_mean": 0.8371101046081963,
+        "n_mean": 396.0
+      },
+      {
+        "column": "lag_52",
+        "horizon_week": 6,
+        "non_null_share_mean": 0.8399423035777276,
+        "n_mean": 396.75
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 1,
+        "non_null_share_mean": 0.5405848794367245,
+        "n_mean": 391.25
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 2,
+        "non_null_share_mean": 0.53630867041368,
+        "n_mean": 392.5
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 3,
+        "non_null_share_mean": 0.5317908809093257,
+        "n_mean": 393.5
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 4,
+        "non_null_share_mean": 0.5317006933191382,
+        "n_mean": 394.5
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 5,
+        "non_null_share_mean": 0.5302905815357313,
+        "n_mean": 396.0
+      },
+      {
+        "column": "yoy_ratio",
+        "horizon_week": 6,
+        "non_null_share_mean": 0.5311683882910267,
+        "n_mean": 396.75
+      }
+    ],
+    "overall_mean": [
+      {
+        "column": "lag_52",
+        "non_null_share_mean": 0.8351484943427258
+      },
+      {
+        "column": "yoy_ratio",
+        "non_null_share_mean": 0.5336406823176044
+      }
+    ],
+    "threshold_50pct": {
+      "lag_52": "PASS (83.1-84.0% non-null) — тест не маломощный по покрытию",
+      "yoy_ratio": "BORDERLINE (53.0-54.1% non-null, >50% но близко) — мощность ограничена; рычаг не закрывать только по этому тесту"
+    }
+  },
+  "feature_consumption": [
+    {
+      "ablation": "+cat_iso_week_mean",
+      "feature": "cat_iso_week_mean",
+      "gain_mean": 0.0,
+      "gain_sum": 0.0,
+      "splits_mean": 0.0,
+      "splits_sum": 0,
+      "folds": 4
+    },
+    {
+      "ablation": "+cat_iso_week_median",
+      "feature": "cat_iso_week_median",
+      "gain_mean": 0.0,
+      "gain_sum": 0.0,
+      "splits_mean": 0.0,
+      "splits_sum": 0,
+      "folds": 4
+    },
+    {
+      "ablation": "+grp_iso_week_median",
+      "feature": "grp_iso_week_median",
+      "gain_mean": 0.0,
+      "gain_sum": 0.0,
+      "splits_mean": 0.0,
+      "splits_sum": 0,
+      "folds": 4
+    },
+    {
+      "ablation": "+lag_52",
+      "feature": "lag_52",
+      "gain_mean": 8251.073727607727,
+      "gain_sum": 33004.29491043091,
+      "splits_mean": 491.0,
+      "splits_sum": 1964,
+      "folds": 4
+    },
+    {
+      "ablation": "+weekofyear_cat",
+      "feature": "weekofyear_cat",
+      "gain_mean": 0.0,
+      "gain_sum": 0.0,
+      "splits_mean": 0.0,
+      "splits_sum": 0,
+      "folds": 4
+    },
+    {
+      "ablation": "+yoy_ratio",
+      "feature": "yoy_ratio",
+      "gain_mean": 10208.192083239555,
+      "gain_sum": 40832.76833295822,
+      "splits_mean": 663.25,
+      "splits_sum": 2653,
+      "folds": 4
+    }
+  ],
+  "cat_horizon_week_consumption": [
+    {
+      "ablation": "+cat_horizon_week_median",
+      "fold": 1,
+      "feature": "cat_horizon_week_median",
+      "gain": 0.0,
+      "splits": 0,
+      "note": "test mapped from past folds only; train filled with global prior (no horizon_week in train)"
+    },
+    {
+      "ablation": "+cat_horizon_week_median",
+      "fold": 2,
+      "feature": "cat_horizon_week_median",
+      "gain": 0.0,
+      "splits": 0,
+      "note": "test mapped from past folds only; train filled with global prior (no horizon_week in train)"
+    },
+    {
+      "ablation": "+cat_horizon_week_median",
+      "fold": 3,
+      "feature": "cat_horizon_week_median",
+      "gain": 0.0,
+      "splits": 0,
+      "note": "test mapped from past folds only; train filled with global prior (no horizon_week in train)"
+    },
+    {
+      "ablation": "+cat_horizon_week_median",
+      "fold": 4,
+      "feature": "cat_horizon_week_median",
+      "gain": 0.0,
+      "splits": 0,
+      "note": "test mapped from past folds only; train filled with global prior (no horizon_week in train)"
+    }
+  ],
+  "pooled_ablation_ci_overall": [
+    {
+      "ablation": "+weekofyear_cat",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+lag_52",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.68342688950771,
+      "delta_wape_pp_mean_new_minus_base": 0.4225728951815049,
+      "delta_wape_pp_p025": -0.06050477799841283,
+      "delta_wape_pp_p975": 0.9189630938272648,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+yoy_ratio",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.69016781121387,
+      "delta_wape_pp_mean_new_minus_base": 0.4278687178313026,
+      "delta_wape_pp_p025": -0.06164870205866878,
+      "delta_wape_pp_p975": 0.8730626475547966,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+cat_iso_week_median",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+cat_iso_week_mean",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+grp_iso_week_median",
+      "horizon_week": "ALL_1_6",
+      "n": 9576,
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    }
+  ],
+  "cat_horizon_week_ci_overall": [
+    {
+      "ablation": "baseline",
+      "horizon_week": "ALL_1_6",
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    },
+    {
+      "ablation": "+cat_horizon_week_median",
+      "horizon_week": "ALL_1_6",
+      "wape_base_pct": 56.256952108001435,
+      "wape_new_pct": 56.256952108001435,
+      "delta_wape_pp_mean_new_minus_base": 0.00018806135463899596,
+      "delta_wape_pp_p025": -0.009849934983262233,
+      "delta_wape_pp_p975": 0.01117632227975017,
+      "ci_excludes_zero": false
+    }
+  ],
+  "conclusion": {
+    "entity_level_seasonality": "Ранее (seasonality_ablation.md): entity×ISO-week median как признак/маршрут не дал выигрыша; lag_52/yoy_ratio потреблялись моделью (gain>0) но не улучшили WAPE (CI включает 0).",
+    "pooled_level_seasonality": "Pooled (категория×ISO-week median/mean, группа×ISO-week median, категория×неделя-горизонта past-folds) — не потреблены (gain=0, splits=0) и эффекта нет.",
+    "lever_closed": "NO. lag_52/yoy_ratio не закрывать (потреблены, покрытие lag_52 достаточное; yoy_ratio borderline). Pooled/calendar features не потреблены — сначала обеспечить реальное потребление/конструкцию признака."
+  }
+}

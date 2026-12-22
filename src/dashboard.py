@@ -451,6 +451,71 @@ def _page_metrics(payload: dict[str, Any]) -> None:
     st.dataframe(pd.DataFrame(causes), width="stretch", hide_index=True)
     st.caption("Выводы построены по артефактам выбранного запуска и не меняют прогноз.")
 
+    st.subheader("Горизонт (v2 passport)")
+    hp = context.get("horizon_passport") or {}
+    hp_rows = hp.get("rows") or []
+    if hp_rows:
+        st.dataframe(pd.DataFrame(hp_rows), use_container_width=True)
+        st.caption(hp.get("identity","WAPE_pct = nonzero_component_pp + zero_component_pp"))
+    else:
+        st.caption("Паспорт горизонта не найден для выбранного run.")
+
+    st.subheader("Пол/шум WAPE (M1–M3, proxy)")
+    nf = context.get("noise_floor") or {}
+    if nf.get("run_id"):
+        m1=nf.get("m1") or {}; m2=nf.get("m2") or {}; m3=nf.get("m3") or {}
+        rows=[
+            {"Метод":"M1 Реплики entity×ISO-week (>=2 лет)","Тип":"lower-bound proxy","Значение %":m1.get("wape_total_pct"),"Детали":f"coverage {m1.get('coverage_pct')}%"},
+            {"Метод":"M2 Realized q50","Тип":"realized model error","Значение %":m2.get("realized_q50_wape_pct"),"Детали":"|y-q50|/A"},
+            {"Метод":"M2 Coverage q50 (raw)","Тип":"quantile diagnostic","Значение %":m2.get("realized_q50_wape_pct"),"Детали":"realized q50 WAPE; coverage/PIT см. JSON"},
+            {"Метод":"M3 Tweedie median (reference)","Тип":"upper-bound proxy","Значение %":m3.get("reference_m3_total_pct"),"Детали":f"zero_share {m3.get('zero_share_pct')}%"},
+            {"Метод":"Алгебраический пол WAPE-|BIAS|","Тип":"algebraic","Значение %":nf.get("algebraic_floor_wape_minus_abs_bias_pct"),"Детали":f"WAPE {nf.get('wape_pct')}% BIAS {nf.get('bias_pct')}%"},
+        ]
+        st.dataframe(pd.DataFrame(rows), use_container_width=True)
+        v=nf.get("verdict") or {}
+        st.info(f"Достижимость 35%: {v.get('achievability_35pct','')} — {v.get('text','')}")
+        st.caption("Диагностика proxy. Не меняет модель/метрику. M2 integral не является realized floor.")
+    else:
+        st.caption("Отчёт не найден. Запустите «Пол WAPE (диагностика)» в блоке ML.")
+
+    st.subheader("Вклад в ошибку")
+    ec = context.get("error_contribution") or {}
+    st.caption(
+        "contribution_pp(bucket) = (Σ|y|_bucket/Σ|y|_total)·WAPE_bucket·100; "
+        "приоритет по вкладу в п.п., не по WAPE бакета. Сумма вкладов = WAPE_total (невязка < 1e-9)."
+    )
+    cA, cB = st.columns(2)
+    cA.metric("WAPE total, п.п.", _fmt_num(ec.get("WAPE_total_pp")))
+    cB.metric("Порог acceptance, п.п.", _fmt_num(ec.get("acceptance_wape_pp")))
+    ranking = ec.get("priority_ranking") or []
+    if ranking:
+        st.dataframe(pd.DataFrame([{
+            "Приоритет": r.get("priority_by_pp"),
+            "Разрез": r.get("dimension"),
+            "Бакет": r.get("bucket"),
+            "Вклад, п.п.": r.get("contribution_pp"),
+            "Доля ошибки, %": r.get("share_of_total_error_pct"),
+            "WAPE бакета, %": r.get("WAPE_bucket_pp"),
+            "Нужный WAPE для acceptance, %": r.get("WAPE_needed_for_acceptance_pp"),
+            "N": r.get("rows"),
+            "Σy": r.get("sum_y"),
+        } for r in ranking[:20]]), width="stretch", hide_index=True)
+        for dim in ec.get("dimensions") or []:
+            with st.expander(f"Разрез: {dim.get('dimension')} (невязка { _fmt_num(dim.get('residual_pp')) } п.п.)", expanded=False):
+                st.dataframe(pd.DataFrame([{
+                    "Приоритет": row.get("priority_by_pp"),
+                    "Бакет": row.get("bucket"),
+                    "N": row.get("rows"),
+                    "Σy": row.get("sum_y"),
+                    "Доля факта, %": (float(row.get("weight_share_of_actual")) * 100.0) if row.get("weight_share_of_actual") is not None else None,
+                    "WAPE бакета, %": (float(row.get("WAPE_bucket")) * 100.0) if row.get("WAPE_bucket") is not None else None,
+                    "Вклад, п.п.": row.get("contribution_pp"),
+                    "Доля ошибки, %": row.get("share_of_total_error_pct"),
+                    "Нужный WAPE для acceptance, %": row.get("WAPE_needed_for_acceptance_pp"),
+                } for row in dim.get("rows") or []]), width="stretch", hide_index=True)
+    else:
+        st.info("Разрез вклада не рассчитан (запустите ml-evaluate).")
+
     c1, c2 = st.columns(2)
     with c1:
         fig = _fold_chart(payload)

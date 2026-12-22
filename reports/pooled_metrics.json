@@ -1,0 +1,219 @@
+{
+  "primary_definition": "POOLED_WAPE = sum(|y-yhat|) / sum(|y|) over all rows in slice (all folds concatenated).",
+  "secondary_definition": "unweighted_mean_fold_wape = mean(fold_wape) — SECONDARY, not primary.",
+  "bootstrap": "paired row bootstrap over slice rows (resample rows keeping y,yhat together), B=1000, seed=42, percentile CI 2.5/97.5.",
+  "runs": {
+    "523fd779c764": {
+      "primary_pooled": [
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "1",
+          "n": 1591,
+          "sum_y": 2978877.0,
+          "sum_yhat": 2050173.8936816184,
+          "F_over_A": 0.6882371758490258,
+          "WAPE_pooled_pct": 58.8124241586427,
+          "BIAS_pct": -31.176282415097422,
+          "nonzero_component_pp": 54.50314855584188,
+          "dust_component_pp": 4.309275602800822,
+          "identity_residual_pp": 7.105427357601002e-15,
+          "bootstrap_wape_p025": 52.94740874174976,
+          "bootstrap_wape_p975": 65.10867128219655,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "2",
+          "n": 1594,
+          "sum_y": 3406294.0,
+          "sum_yhat": 2119683.9629647555,
+          "F_over_A": 0.6222845012687559,
+          "WAPE_pooled_pct": 60.81971505348013,
+          "BIAS_pct": -37.771549873124414,
+          "nonzero_component_pp": 57.31987081674179,
+          "dust_component_pp": 3.4998442367383307,
+          "identity_residual_pp": -7.105427357601002e-15,
+          "bootstrap_wape_p025": 54.5658675339724,
+          "bootstrap_wape_p975": 66.92215505737607,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "3",
+          "n": 1596,
+          "sum_y": 3838981.0,
+          "sum_yhat": 2275881.6394983726,
+          "F_over_A": 0.5928348276530602,
+          "WAPE_pooled_pct": 64.7856711175811,
+          "BIAS_pct": -40.71651723469398,
+          "nonzero_component_pp": 61.51913780687895,
+          "dust_component_pp": 3.2665333107021355,
+          "identity_residual_pp": -1.4210854715202004e-14,
+          "bootstrap_wape_p025": 58.26058441559387,
+          "bootstrap_wape_p975": 70.79829044906516,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "4",
+          "n": 1599,
+          "sum_y": 3812696.0,
+          "sum_yhat": 2440628.264613896,
+          "F_over_A": 0.6401318816433034,
+          "WAPE_pooled_pct": 62.627688786823455,
+          "BIAS_pct": -35.98681183566966,
+          "nonzero_component_pp": 59.01923149903998,
+          "dust_component_pp": 3.608457287783484,
+          "identity_residual_pp": 1.4210854715202004e-14,
+          "bootstrap_wape_p025": 56.08552771041614,
+          "bootstrap_wape_p975": 68.79623545760948,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "5",
+          "n": 1601,
+          "sum_y": 4008028.0,
+          "sum_yhat": 2573322.2872673576,
+          "F_over_A": 0.642041993535813,
+          "WAPE_pooled_pct": 61.76592004085938,
+          "BIAS_pct": -35.7958006464187,
+          "nonzero_component_pp": 57.83835819970823,
+          "dust_component_pp": 3.9275618411511517,
+          "identity_residual_pp": 7.105427357601002e-15,
+          "bootstrap_wape_p025": 55.36014739497452,
+          "bootstrap_wape_p975": 68.35754639722285,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "6",
+          "n": 1606,
+          "sum_y": 4199523.0,
+          "sum_yhat": 2799814.1006230516,
+          "F_over_A": 0.6666981227684791,
+          "WAPE_pooled_pct": 64.38729000356142,
+          "BIAS_pct": -33.330187723152086,
+          "nonzero_component_pp": 58.9478704492653,
+          "dust_component_pp": 5.439419554296099,
+          "identity_residual_pp": -1.4210854715202004e-14,
+          "bootstrap_wape_p025": 58.06546004266859,
+          "bootstrap_wape_p975": 70.8739827214539,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "523fd779c764",
+          "horizon_week": "ALL_1_6",
+          "n": 9587,
+          "sum_y": 22244399.0,
+          "sum_yhat": 14259504.148649052,
+          "F_over_A": 0.6410379596521827,
+          "WAPE_pooled_pct": 62.389258049874265,
+          "BIAS_pct": -35.89620403478174,
+          "nonzero_component_pp": 58.359427630840784,
+          "dust_component_pp": 4.029830419033482,
+          "identity_residual_pp": 0.0,
+          "bootstrap_wape_p025": 59.59594858303747,
+          "bootstrap_wape_p975": 65.0241741118318,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        }
+      ],
+      "secondary_fold_unweighted": {
+        "mean_wape_pct": 62.32390561339659,
+        "folds": [
+          {
+            "fold": 1,
+            "WAPE_pct": 61.7330685194131,
+            "BIAS_pct": -36.12132226787175,
+            "sum_y": 5067975.0
+          },
+          {
+            "fold": 2,
+            "WAPE_pct": 61.2567374024992,
+            "BIAS_pct": -34.95506512968954,
+            "sum_y": 5280658.0
+          },
+          {
+            "fold": 3,
+            "WAPE_pct": 62.56913255830408,
+            "BIAS_pct": -35.88493590817553,
+            "sum_y": 5757911.0
+          },
+          {
+            "fold": 4,
+            "WAPE_pct": 63.736683973369956,
+            "BIAS_pct": -36.5305982948412,
+            "sum_y": 6137855.0
+          }
+        ],
+        "label": "SECONDARY (not primary)"
+      }
+    },
+    "94046e52179a": {
+      "primary_pooled": [
+        {
+          "run_id": "94046e52179a",
+          "horizon_week": "1",
+          "n": 1587,
+          "sum_y": 2670873.0,
+          "sum_yhat": 2037239.1513463475,
+          "F_over_A": 0.7627615208010068,
+          "WAPE_pooled_pct": 55.04474592020849,
+          "BIAS_pct": -23.723847919899317,
+          "nonzero_component_pp": 49.39644716645094,
+          "dust_component_pp": 5.648298753757546,
+          "identity_residual_pp": -7.105427357601002e-15,
+          "bootstrap_wape_p025": 48.83263457346232,
+          "bootstrap_wape_p975": 61.71805030751723,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        },
+        {
+          "run_id": "94046e52179a",
+          "horizon_week": "ALL_1_6",
+          "n": 1587,
+          "sum_y": 2670873.0,
+          "sum_yhat": 2037239.1513463475,
+          "F_over_A": 0.7627615208010068,
+          "WAPE_pooled_pct": 55.04474592020849,
+          "BIAS_pct": -23.723847919899317,
+          "nonzero_component_pp": 49.39644716645094,
+          "dust_component_pp": 5.648298753757546,
+          "identity_residual_pp": -7.105427357601002e-15,
+          "bootstrap_wape_p025": 48.83263457346232,
+          "bootstrap_wape_p975": 61.71805030751723,
+          "primary": "POOLED_WAPE = sum|e|/sum|y| (all folds concatenated)"
+        }
+      ],
+      "secondary_fold_unweighted": {
+        "mean_wape_pct": 54.39245098085964,
+        "folds": [
+          {
+            "fold": 1,
+            "WAPE_pct": 52.87906310169286,
+            "BIAS_pct": -12.469423967550785,
+            "sum_y": 608274.0
+          },
+          {
+            "fold": 2,
+            "WAPE_pct": 54.387719915491395,
+            "BIAS_pct": -16.945715758474762,
+            "sum_y": 594637.0
+          },
+          {
+            "fold": 3,
+            "WAPE_pct": 47.36576482032598,
+            "BIAS_pct": -21.172460472050425,
+            "sum_y": 634357.0
+          },
+          {
+            "fold": 4,
+            "WAPE_pct": 62.93725608592834,
+            "BIAS_pct": -38.712712113994776,
+            "sum_y": 833605.0
+          }
+        ],
+        "label": "SECONDARY (not primary)"
+      }
+    }
+  }
+}

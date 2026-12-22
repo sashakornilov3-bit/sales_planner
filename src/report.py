@@ -2223,6 +2223,7 @@ def build_dashboard_context(
         "limitations": [],
         "questions": [],
         "wape_causes": [],
+        "error_contribution": {"dimensions": [], "priority_ranking": [], "WAPE_total_pp": math.nan, "acceptance_wape_pp": math.nan},
         "charts": {
             "has_charts": False,
             "reason": "Запуск не выбран",
@@ -2276,8 +2277,35 @@ def build_dashboard_context(
         evals = str(paths.get('evaluations', 'data/evaluations'))
         dust_path = storage.resolve_writable(f'{evals}/{selected}_dust.json')
         bias_path = storage.resolve_writable(f'{evals}/{selected}_bias_after_asof.json')
+        ec_path = storage.resolve_writable(f'{evals}/{selected}_error_contribution.json')
         context['dust'] = storage.read_json(str(dust_path)) if dust_path.is_file() else {}
         context['bias_after'] = storage.read_json(str(bias_path)) if bias_path.is_file() else {}
+        error_contribution = (
+            storage.read_json(str(ec_path)) if ec_path.is_file() else {}
+        )
+        if not error_contribution:
+            evaluation = artifacts.get("evaluation") or {}
+            embedded = evaluation.get("error_contribution")
+            if isinstance(embedded, dict):
+                error_contribution = embedded
+        context['error_contribution'] = error_contribution or {"dimensions": [], "priority_ranking": [], "WAPE_total_pp": math.nan, "acceptance_wape_pp": math.nan}
+
+    # Horizon passport (v2)
+    context['horizon_passport'] = {"rows": [], "identity": "", "schema": None}
+    if selected:
+        hp_path = storage.resolve_writable(f"{evals}/{selected}_horizon_passport.json")
+        hp = None
+        if hp_path.is_file():
+            hp = storage.read_json(str(hp_path))
+        else:
+            # fallback to known report location
+            for cand in [storage.resolve_writable(f"reports/{selected}/baseline_v2_passport.json"), storage.resolve_writable("reports/baseline_v2_passport.json")]:
+                if cand.is_file():
+                    hp = storage.read_json(str(cand))
+                    break
+        if isinstance(hp, dict):
+            context['horizon_passport'] = hp
+
         if include_charts:
             context["charts"] = _charts(
                 paths,
@@ -2293,6 +2321,21 @@ def build_dashboard_context(
         context['dust'] = {}
         context['bias_after'] = {}
     context["wape_causes"] = dashboard_view.wape_cause_rows(context)
+
+    # Noise floor diagnostic (M1/M2/M3 proxy) - read-only
+    context["noise_floor"] = {}
+    if selected:
+        nf_path = storage.resolve_writable(f"{evals}/{selected}_noise_floor_v3.json")
+        nf = None
+        if nf_path.is_file():
+            nf = storage.read_json(str(nf_path))
+        else:
+            for cand in [storage.resolve_writable(f"reports/{selected}/noise_floor_v3.json"), storage.resolve_writable("reports/noise_floor_v3.json")]:
+                if cand.is_file():
+                    nf = storage.read_json(str(cand))
+                    break
+        if isinstance(nf, dict):
+            context["noise_floor"] = nf
     context["reports"] = str(output_dir or paths.get("reports", DEFAULT_REPORTS))
     return context
 

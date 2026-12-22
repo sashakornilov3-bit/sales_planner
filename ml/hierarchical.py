@@ -73,9 +73,14 @@ def aggregate_weekly_frame(
     metric: str,
     as_of: object,
 ) -> pd.DataFrame:
-    """Агрегирует факт до недель ``client×SKU`` с адресом ``Все``."""
-    if promo_scenario(config) != "none":
-        raise ValueError("Иерархический режим поддерживает только forecast.promo_scenario=none")
+    """Агрегирует факт до недель ``client×SKU`` с адресом ``Все``.
+
+    При ``promo_scenario=none`` (по умолчанию) промо-строки исключаются —
+    поведение совместимо с P3 baseline. При других сценариях промо-строки
+    сохраняются; группировка разделяет promo/non-promo внутри недели, чтобы
+    ``prepare_panel`` корректно посчитал ``y_promo``/``y_nonpromo``.
+    """
+    scenario = promo_scenario(config)
     if panel_frequency(config) != "W":
         raise ValueError("Для иерархического режима нужен data.frequency=W")
     columns = _columns(horizons)
@@ -86,10 +91,20 @@ def aggregate_weekly_frame(
     work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
     cutoff = pd.Timestamp(as_of).normalize()
     work = work[(work[date_column].notna()) & (work[date_column] <= cutoff)].copy()
-    if columns["promo"] in work:
-        work = work[~_promo_mask(work[columns["promo"]])].copy()
+    promo_col = columns["promo"]
+    keep_promo = scenario != "none"
+    if promo_col in work:
+        work["_is_promo_row"] = _promo_mask(work[promo_col])
+        if not keep_promo:
+            work = work[~work["_is_promo_row"]].copy()
+    else:
+        work["_is_promo_row"] = False
+        if not keep_promo:
+            # no promo column means no promo rows to drop
+            pass
     if work.empty:
-        raise ValueError("Нет non-promo строк для недельной иерархической панели")
+        label = "строк" if keep_promo else "non-promo строк"
+        raise ValueError(f"Нет {label} для недельной иерархической панели")
     for name in (target_column, columns["qty"], columns["kg"], columns["amount"]):
         if name not in work:
             raise ValueError(f"Для недельной панели отсутствует колонка: {name}")
@@ -100,7 +115,7 @@ def aggregate_weekly_frame(
     for name in dimension_columns(horizons):
         if name in work:
             work[name] = work[name].astype("string").fillna("не указано")
-    aggregations: dict[str, str] = {
+    aggregations: dict[str, str | callable] = {
         target_column: "sum",
         columns["qty"]: "sum",
         columns["kg"]: "sum",
@@ -109,19 +124,34 @@ def aggregate_weekly_frame(
     for name in dimension_columns(horizons):
         if name in work:
             aggregations[name] = "first"
+    # promo attrs: keep first non-empty among rows in group
+    promo_keys = ("promo", "promo_type", "promo_article")
+    for pkey in promo_keys:
+        col = columns.get(pkey)
+        if col and col in work and col not in aggregations:
+            aggregations[col] = "first"
+    # optional promo columns configured in horizons (subgroup/status/action_id)
+    promo_cfg = (horizons.get("promo_columns") or {})
+    for cfg_key, col in promo_cfg.items():
+        name = str(col)
+        if name and name in work and name not in aggregations:
+            aggregations[name] = "first"
+    group_keys = [*keys, "_week_end"]
+    if keep_promo:
+        group_keys = [*keys, "_week_end", "_is_promo_row"]
     weekly = (
-        work.groupby([*keys, "_week_end"], sort=False, dropna=False)
+        work.groupby(group_keys, sort=False, dropna=False)
         .agg(aggregations)
         .reset_index()
         .rename(columns={"_week_end": date_column})
     )
     weekly[ENTITY_KEYS[2]] = "Все"
-    if columns["promo"] in work:
-        weekly[columns["promo"]] = ""
-    if columns["promo_type"] in work:
-        weekly[columns["promo_type"]] = ""
-    if columns["promo_article"] in work:
-        weekly[columns["promo_article"]] = ""
+    if not keep_promo:
+        for pkey in ("promo", "promo_type", "promo_article"):
+            col = columns.get(pkey)
+            if col and col in weekly.columns:
+                weekly[col] = ""
+    weekly = weekly.drop(columns=["_is_promo_row"], errors="ignore")
     weekly = weekly.sort_values([*ENTITY_KEYS, date_column]).reset_index(drop=True)
     return weekly
 

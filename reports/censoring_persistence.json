@@ -1,0 +1,20 @@
+{
+  "run_id": "523fd779c764",
+  "as_of": "2024-12-30",
+  "censoring_days": 7,
+  "cutoff_rule": "Дата > (as_of - censoring_days)",
+  "WAPE_total_pooled_pct": 62.389258049874265,
+  "rows": [
+    {
+      "is_censored": false,
+      "rows": 9587,
+      "sum_y": 22244399.0,
+      "sum_yhat": 14259504.148649052,
+      "share_actual_pct": 100.0,
+      "WAPE_pct": 62.389258049874265,
+      "BIAS_pct": -35.89620403478174,
+      "contribution_pp": 62.389258049874265
+    }
+  ],
+  "note": "Backfilled deterministically from as_of/censoring_days; no model retrain."
+}

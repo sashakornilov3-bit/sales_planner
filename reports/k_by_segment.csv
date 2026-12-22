@@ -1,0 +1,143 @@
+scheme,fold,segment,k,n_train,n_test,sum_y_train,sum_yhat_train,leakage
+global_diagnostic_leaky,ALL,ALL,1.0053506487921577,1587,1587,2670873.0,2037239.1513463475,YES
+global_by_past_folds,1,ALL,1.0,0,395,,,NO
+global_by_past_folds,2,ALL,0.9428504923556655,395,396,608274.0,532425.7360556201,NO
+global_by_past_folds,3,ALL,1.026488062198582,791,398,1202911.0,1026297.2402408987,NO
+global_by_past_folds,4,ALL,1.0262838512321386,1189,398,1837268.0,1526345.2551642137,NO
+by_abc_past_folds,1,A,1.0,0,79,,,NO
+by_abc_past_folds,1,B,1.0,0,117,,,NO
+by_abc_past_folds,1,C,1.0,0,199,,,NO
+by_abc_past_folds,2,A,0.9428504923556655,79,79,,,NO
+by_abc_past_folds,2,B,0.9437179505778973,117,119,,,NO
+by_abc_past_folds,2,C,1.1179953248986982,199,198,,,NO
+by_abc_past_folds,3,A,0.9428504923556655,158,79,,,NO
+by_abc_past_folds,3,B,1.0986314117223135,236,119,,,NO
+by_abc_past_folds,3,C,1.1921512791532987,397,200,,,NO
+by_abc_past_folds,4,A,0.9744736425937699,237,80,,,NO
+by_abc_past_folds,4,B,1.1469669515701413,355,118,,,NO
+by_abc_past_folds,4,C,1.2223274467916583,597,200,,,NO
+by_zero_share_past_folds,1,30-60%,1.0,0,76,,,NO
+by_zero_share_past_folds,1,<=30%,1.0,0,162,,,NO
+by_zero_share_past_folds,1,>60%,1.0,0,157,,,NO
+by_zero_share_past_folds,2,30-60%,1.2302041879543701,76,75,,,NO
+by_zero_share_past_folds,2,<=30%,0.9428504923556655,162,164,,,NO
+by_zero_share_past_folds,2,>60%,0.3944277988413191,157,157,,,NO
+by_zero_share_past_folds,3,30-60%,0.464614888619141,151,74,,,NO
+by_zero_share_past_folds,3,<=30%,1.026488062198582,326,165,,,NO
+by_zero_share_past_folds,3,>60%,0.3944277988413191,314,159,,,NO
+by_zero_share_past_folds,4,30-60%,0.9069659605687874,225,72,,,NO
+by_zero_share_past_folds,4,<=30%,1.0099687861453588,491,165,,,NO
+by_zero_share_past_folds,4,>60%,2.1853718920908394,473,161,,,NO
+by_channel_past_folds,1,Дистрибьютор,1.0,0,166,,,NO
+by_channel_past_folds,1,Сеть национальная,1.0,0,229,,,NO
+by_channel_past_folds,2,Дистрибьютор,0.8555411201929115,166,167,,,NO
+by_channel_past_folds,2,Сеть национальная,0.9428504923556655,229,229,,,NO
+by_channel_past_folds,3,Дистрибьютор,1.0318960588482382,333,167,,,NO
+by_channel_past_folds,3,Сеть национальная,1.026488062198582,458,231,,,NO
+by_channel_past_folds,4,Дистрибьютор,0.9011148499325913,500,167,,,NO
+by_channel_past_folds,4,Сеть национальная,1.026488062198582,689,231,,,NO
+by_format_past_folds,1,Гипермаркет,1.0,0,18,,,NO
+by_format_past_folds,1,Опт - дистрибьютор,1.0,0,166,,,NO
+by_format_past_folds,1,Распределительный центр,1.0,0,211,,,NO
+by_format_past_folds,2,Гипермаркет,0.11322387928730782,18,11,,,NO
+by_format_past_folds,2,Опт - дистрибьютор,0.8555411201929115,166,167,,,NO
+by_format_past_folds,2,Распределительный центр,0.9428504923556655,211,218,,,NO
+by_format_past_folds,3,Гипермаркет,0.11322387928730782,29,11,,,NO
+by_format_past_folds,3,Опт - дистрибьютор,1.0318960588482382,333,167,,,NO
+by_format_past_folds,3,Распределительный центр,1.026488062198582,429,220,,,NO
+by_format_past_folds,4,Гипермаркет,0.11322387928730782,40,9,,,NO
+by_format_past_folds,4,Опт - дистрибьютор,0.9011148499325913,500,167,,,NO
+by_format_past_folds,4,Распределительный центр,1.026488062198582,649,222,,,NO
+by_horizon_week_past_folds,1,1,1.0,0,395,,,NO
+by_horizon_week_past_folds,2,1,0.9428504923556655,395,396,,,NO
+by_horizon_week_past_folds,3,1,1.026488062198582,791,398,,,NO
+by_horizon_week_past_folds,4,1,1.0262838512321386,1189,398,,,NO
+by_fold_past_folds,1,1,1.0,0,395,,,NO
+by_fold_past_folds,2,2,1.0,0,396,,,NO
+by_fold_past_folds,3,3,1.0,0,398,,,NO
+by_fold_past_folds,4,4,1.0,0,398,,,NO
+by_abc_zero_share_past_folds,1,A|30-60%,1.0,0,17,,,NO
+by_abc_zero_share_past_folds,1,A|<=30%,1.0,0,56,,,NO
+by_abc_zero_share_past_folds,1,A|>60%,1.0,0,6,,,NO
+by_abc_zero_share_past_folds,1,B|30-60%,1.0,0,26,,,NO
+by_abc_zero_share_past_folds,1,B|<=30%,1.0,0,73,,,NO
+by_abc_zero_share_past_folds,1,B|>60%,1.0,0,18,,,NO
+by_abc_zero_share_past_folds,1,C|30-60%,1.0,0,33,,,NO
+by_abc_zero_share_past_folds,1,C|<=30%,1.0,0,33,,,NO
+by_abc_zero_share_past_folds,1,C|>60%,1.0,0,133,,,NO
+by_abc_zero_share_past_folds,2,A|30-60%,4.504121211162278,17,18,,,NO
+by_abc_zero_share_past_folds,2,A|<=30%,0.9428504923556655,56,55,,,NO
+by_abc_zero_share_past_folds,2,A|>60%,1.0,6,6,,,NO
+by_abc_zero_share_past_folds,2,B|30-60%,1.0986314117223135,26,26,,,NO
+by_abc_zero_share_past_folds,2,B|<=30%,0.9437179505778973,73,75,,,NO
+by_abc_zero_share_past_folds,2,B|>60%,0.3944277988413191,18,18,,,NO
+by_abc_zero_share_past_folds,2,C|30-60%,1.0,33,31,,,NO
+by_abc_zero_share_past_folds,2,C|<=30%,1.1921512791532987,33,34,,,NO
+by_abc_zero_share_past_folds,2,C|>60%,1.1179953248986982,133,133,,,NO
+by_abc_zero_share_past_folds,3,A|30-60%,0.464614888619141,35,18,,,NO
+by_abc_zero_share_past_folds,3,A|<=30%,1.026488062198582,111,56,,,NO
+by_abc_zero_share_past_folds,3,A|>60%,1.0,12,5,,,NO
+by_abc_zero_share_past_folds,3,B|30-60%,1.2738600391735861,52,25,,,NO
+by_abc_zero_share_past_folds,3,B|<=30%,1.0969076523025754,148,76,,,NO
+by_abc_zero_share_past_folds,3,B|>60%,0.3944277988413191,36,18,,,NO
+by_abc_zero_share_past_folds,3,C|30-60%,0.8659911792616528,64,31,,,NO
+by_abc_zero_share_past_folds,3,C|<=30%,1.2063499107291251,67,33,,,NO
+by_abc_zero_share_past_folds,3,C|>60%,6.205723117864617,266,136,,,NO
+by_abc_zero_share_past_folds,4,A|30-60%,0.464614888619141,53,18,,,NO
+by_abc_zero_share_past_folds,4,A|<=30%,0.9744736425937699,167,56,,,NO
+by_abc_zero_share_past_folds,4,A|>60%,1.0,17,6,,,NO
+by_abc_zero_share_past_folds,4,B|30-60%,1.2929871069689312,77,24,,,NO
+by_abc_zero_share_past_folds,4,B|<=30%,1.1341736170052328,224,76,,,NO
+by_abc_zero_share_past_folds,4,B|>60%,4.110186308049816,54,18,,,NO
+by_abc_zero_share_past_folds,4,C|30-60%,0.8659911792616528,95,30,,,NO
+by_abc_zero_share_past_folds,4,C|<=30%,1.2793889068168969,100,33,,,NO
+by_abc_zero_share_past_folds,4,C|>60%,1.1912133568399006,402,137,,,NO
+by_channel_format_past_folds,1,Дистрибьютор|Опт - дистрибьютор,1.0,0,166,,,NO
+by_channel_format_past_folds,1,Сеть национальная|Гипермаркет,1.0,0,18,,,NO
+by_channel_format_past_folds,1,Сеть национальная|Распределительный центр,1.0,0,211,,,NO
+by_channel_format_past_folds,2,Дистрибьютор|Опт - дистрибьютор,0.8555411201929115,166,167,,,NO
+by_channel_format_past_folds,2,Сеть национальная|Гипермаркет,0.11322387928730782,18,11,,,NO
+by_channel_format_past_folds,2,Сеть национальная|Распределительный центр,0.9428504923556655,211,218,,,NO
+by_channel_format_past_folds,3,Дистрибьютор|Опт - дистрибьютор,1.0318960588482382,333,167,,,NO
+by_channel_format_past_folds,3,Сеть национальная|Гипермаркет,0.11322387928730782,29,11,,,NO
+by_channel_format_past_folds,3,Сеть национальная|Распределительный центр,1.026488062198582,429,220,,,NO
+by_channel_format_past_folds,4,Дистрибьютор|Опт - дистрибьютор,0.9011148499325913,500,167,,,NO
+by_channel_format_past_folds,4,Сеть национальная|Гипермаркет,0.11322387928730782,40,9,,,NO
+by_channel_format_past_folds,4,Сеть национальная|Распределительный центр,1.026488062198582,649,222,,,NO
+by_abc_zero_share_horizon_past_folds,1,A|30-60%|1,1.0,0,17,,,NO
+by_abc_zero_share_horizon_past_folds,1,A|<=30%|1,1.0,0,56,,,NO
+by_abc_zero_share_horizon_past_folds,1,A|>60%|1,1.0,0,6,,,NO
+by_abc_zero_share_horizon_past_folds,1,B|30-60%|1,1.0,0,26,,,NO
+by_abc_zero_share_horizon_past_folds,1,B|<=30%|1,1.0,0,73,,,NO
+by_abc_zero_share_horizon_past_folds,1,B|>60%|1,1.0,0,18,,,NO
+by_abc_zero_share_horizon_past_folds,1,C|30-60%|1,1.0,0,33,,,NO
+by_abc_zero_share_horizon_past_folds,1,C|<=30%|1,1.0,0,33,,,NO
+by_abc_zero_share_horizon_past_folds,1,C|>60%|1,1.0,0,133,,,NO
+by_abc_zero_share_horizon_past_folds,2,A|30-60%|1,4.504121211162278,17,18,,,NO
+by_abc_zero_share_horizon_past_folds,2,A|<=30%|1,0.9428504923556655,56,55,,,NO
+by_abc_zero_share_horizon_past_folds,2,A|>60%|1,1.0,6,6,,,NO
+by_abc_zero_share_horizon_past_folds,2,B|30-60%|1,1.0986314117223135,26,26,,,NO
+by_abc_zero_share_horizon_past_folds,2,B|<=30%|1,0.9437179505778973,73,75,,,NO
+by_abc_zero_share_horizon_past_folds,2,B|>60%|1,0.3944277988413191,18,18,,,NO
+by_abc_zero_share_horizon_past_folds,2,C|30-60%|1,1.0,33,31,,,NO
+by_abc_zero_share_horizon_past_folds,2,C|<=30%|1,1.1921512791532987,33,34,,,NO
+by_abc_zero_share_horizon_past_folds,2,C|>60%|1,1.1179953248986982,133,133,,,NO
+by_abc_zero_share_horizon_past_folds,3,A|30-60%|1,0.464614888619141,35,18,,,NO
+by_abc_zero_share_horizon_past_folds,3,A|<=30%|1,1.026488062198582,111,56,,,NO
+by_abc_zero_share_horizon_past_folds,3,A|>60%|1,1.0,12,5,,,NO
+by_abc_zero_share_horizon_past_folds,3,B|30-60%|1,1.2738600391735861,52,25,,,NO
+by_abc_zero_share_horizon_past_folds,3,B|<=30%|1,1.0969076523025754,148,76,,,NO
+by_abc_zero_share_horizon_past_folds,3,B|>60%|1,0.3944277988413191,36,18,,,NO
+by_abc_zero_share_horizon_past_folds,3,C|30-60%|1,0.8659911792616528,64,31,,,NO
+by_abc_zero_share_horizon_past_folds,3,C|<=30%|1,1.2063499107291251,67,33,,,NO
+by_abc_zero_share_horizon_past_folds,3,C|>60%|1,6.205723117864617,266,136,,,NO
+by_abc_zero_share_horizon_past_folds,4,A|30-60%|1,0.464614888619141,53,18,,,NO
+by_abc_zero_share_horizon_past_folds,4,A|<=30%|1,0.9744736425937699,167,56,,,NO
+by_abc_zero_share_horizon_past_folds,4,A|>60%|1,1.0,17,6,,,NO
+by_abc_zero_share_horizon_past_folds,4,B|30-60%|1,1.2929871069689312,77,24,,,NO
+by_abc_zero_share_horizon_past_folds,4,B|<=30%|1,1.1341736170052328,224,76,,,NO
+by_abc_zero_share_horizon_past_folds,4,B|>60%|1,4.110186308049816,54,18,,,NO
+by_abc_zero_share_horizon_past_folds,4,C|30-60%|1,0.8659911792616528,95,30,,,NO
+by_abc_zero_share_horizon_past_folds,4,C|<=30%|1,1.2793889068168969,100,33,,,NO
+by_abc_zero_share_horizon_past_folds,4,C|>60%|1,1.1912133568399006,402,137,,,NO
+global_wape_minimizer_leaky_diagnostic,ALL,ALL,1.0,1587,1587,2670873.0,2037239.1513463475,YES

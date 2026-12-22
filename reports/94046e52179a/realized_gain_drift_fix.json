@@ -1,0 +1,68 @@
+{
+  "run_id": "94046e52179a",
+  "schema": "validation_schema_v1_horizon_week_1 (несравнимо с v2)",
+  "purpose": "drift_fix detrend ratio (linear/ETS-trend level 1)",
+  "sign_convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement",
+  "seed": 42,
+  "bootstrap_n": 1000,
+  "overall": {
+    "stored_l1": {
+      "wape_pct": 55.04474592020849,
+      "bias_pct": -23.723847919899317,
+      "F_over_A": 0.7627615208010068
+    },
+    "retrain_l1_control": {
+      "wape_pct": 55.190885700766465,
+      "bias_pct": -24.870954024382954,
+      "F_over_A": 0.7512904597561705
+    },
+    "detrend_linear": {
+      "wape_pct": 55.1927374337168,
+      "bias_pct": -22.91769293858473,
+      "F_over_A": 0.7708230706141527
+    },
+    "ets_trend_level1": {
+      "wape_pct": 54.53444224892041,
+      "bias_pct": -21.42056259969128,
+      "F_over_A": 0.7857943740030872
+    }
+  },
+  "delta_wape_pp_new_minus_base": {
+    "detrend_linear_vs_stored": {
+      "mean": 0.15072180409141472,
+      "p025": -0.5842466587861772,
+      "p975": 0.8640164720387847,
+      "ci_excludes_zero": false
+    },
+    "detrend_linear_vs_retrain_control": {
+      "mean": 0.0033284784976323426,
+      "p025": -0.7964965429126508,
+      "p975": 0.7453116237576007,
+      "ci_excludes_zero": false
+    },
+    "ets_trend_vs_stored": {
+      "mean": -0.5265826454460761,
+      "p025": -2.0692467257126443,
+      "p975": 0.8759768180614044,
+      "ci_excludes_zero": false
+    }
+  },
+  "drift": {
+    "stored_fold1_bias_pct": -12.469423967550785,
+    "stored_fold4_bias_pct": -38.712712113994776,
+    "stored_drift_fold4_minus_fold1_pp": -26.24328814644399,
+    "detrend_fold1_bias_pct": -11.690084206378813,
+    "detrend_fold4_bias_pct": -38.823074265148556,
+    "detrend_drift_fold4_minus_fold1_pp": -27.132990058769742,
+    "drift_removed_pp": -0.8897019123257515,
+    "drift_removed_share_pct": -3.390207459373979,
+    "reference_overall_minus_fold1_pp": -11.254423952348532
+  },
+  "dod": {
+    "fold4_wape_decreased": false,
+    "all_folds_F_over_A_in_0_95_1_05": false,
+    "ci_excludes_zero_for_improvement": false,
+    "verdict": "NOT_ACHIEVED"
+  },
+  "note": "Восстановлено из trend_fix_report.md (оригинальный realized_gain.json был перезаписан последующим экспериментом). Конвенция знака нормализована: delta_wape_pp = WAPE_new - WAPE_base (отрицательное=улучшение)."
+}

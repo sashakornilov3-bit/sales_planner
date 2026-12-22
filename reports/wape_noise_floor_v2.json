@@ -1,0 +1,115 @@
+> **Схема валидации v1 (test_window_weeks=1, horizon=1 неделя, run 94046e52179a).** Эти цифры НЕСРАВНИМЫ с validation_schema_v2 (horizon 1..6 недель, run 5605b4cdab3c). См. `reports/validation_schema_v2.json` и `reports/metrics_by_horizon_week.csv`.
+
+{
+  "run_id": "94046e52179a",
+  "purpose": "Noise floor v2: E|y - conditional median| тремя способами; вывод о достижимости 35% только по этой оценке.",
+  "current": {
+    "WAPE_total_pct": 55.04474592020849,
+    "WAPE_nonzero_component_pct": 49.39644716645094,
+    "dust_zero_component_pct": 5.648298753757546,
+    "acceptance_wape_pct": 35.0,
+    "gap_to_acceptance_pp": 20.04474592020849
+  },
+  "entity_median_benchmark_NOT_FLOOR": {
+    "value_pct": 56.68828132224931,
+    "label": "BENCHMARK_НЕ_ПОЛ",
+    "reason": "Наивная per-entity train median; модель уже лучше на 7.29 п.п. (49.40% < 56.69%). Не использовать как нижнюю границу достижимости."
+  },
+  "method1_replicas": {
+    "description": "Реплики по годам: сущность×ISO-неделя, медиана/MAD между годами (>=2 лет истории). Оценка на validation rows с найденной репликой.",
+    "matched_rows": 1333,
+    "matched_nonzero_rows": 511,
+    "coverage_rows_pct": 83.99495904221801,
+    "coverage_nonzero_pct": 83.08943089430895,
+    "floor_nonzero_component_pct": 29.84269562798381,
+    "mad_nonzero_component_pct": 27.47569178067745,
+    "floor_nonzero_wape_on_matched_pct": 38.56682150287899,
+    "mad_nonzero_wape_on_matched_pct": 35.50785471202077,
+    "note": "Оценка использует исторические реплики (не прогноз). При неполном покрытии — нижняя/локальная оценка шума для покрытых ячеек. НИЖНЯЯ proxy-оценка (покрытие 83%, без ошибки оценки медианы, без full-coverage).",
+    "label": "LOWER_BOUND_PROXY"
+  },
+  "method2_quantiles": {
+    "description": "Quantile LightGBM на сетке alpha; E|Y-q0.5| = ∫|q_alpha-q_0.5|dalpha (trapezoid, sorted quantiles). Те же 4 фолда/49 признаков, 600 rounds.",
+    "alphas": [
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      0.95
+    ],
+    "WAPE_q50_pct": 55.70301408557113,
+    "EabsY_minus_q50_integral_total_pct": 34.985226033973085,
+    "EabsY_minus_q50_integral_nonzero_component_pct": 28.127238075491633,
+    "realized_abs_y_minus_q50_nonzero_component_pct": 50.058962278838194,
+    "realized_abs_y_minus_q50_total_pct": 55.70301408557113,
+    "sum_y": 2670873.0,
+    "note_not_floor": "НЕ ПОЛ (нижняя proxy-оценка условной дисперсии модели). Integral E|Y-q0.5|=34.99% total включает 6.86 п.п. на zero-actual строках (модельная масса), а не фактический dust 5.65 п.п.; nonzero-компонент 28.13 п.п. + фактический dust 5.65 п.п. = 33.78 п.п. (если dust не улучшать). Realized q50 WAPE = 55.70% (nonzero 50.06 п.п.) — реализуемая ошибка q50-модели, существенно выше integral. Quantile-integral недо-оценивает floor из-за недо-дисперсии/кроссинга квантилей и ошибки оценки условной медианы.",
+    "integral_nonzero_plus_actual_dust_pct": 33.77553682924918,
+    "integral_total_includes_model_zero_mass_pct": 34.985226033973085,
+    "actual_dust_pct": 5.648298753757546,
+    "label": "MODEL_CONDITIONAL_DISPERSION_PROXY_NOT_FLOOR"
+  },
+  "method3_tweedie_distribution": {
+    "description": "Tweedie compound Poisson-Gamma (p=1.3) с mean=pred_tweedie_mean; phi оценена по residuals на validation rows (proxy). E|Y-median| численно Monte Carlo (B=2000, seed=42) на строку.",
+    "p": 1.3,
+    "phi_est": 1941.525656698506,
+    "overall": {
+      "EabsY_minus_median_sum_over_A_pct": 85.00064012582348,
+      "EabsY_minus_median_nonzero_actual_component_pct": 74.87176179318956,
+      "EabsY_minus_median_zero_actual_component_pct": 10.128878332633914,
+      "WAPE_tweedie_median_pct": 83.74253013006742,
+      "WAPE_tweedie_mean_pct": 58.899530393078834,
+      "median_is_zero_share": 0.9817265280403277
+    },
+    "label": "UPPER_BOUND_PROXY_MEDIAN_OBJECTIVE",
+    "note": "ВЕРХНЯЯ proxy-оценка для строго median-цели при intermittency: медиана Tweedie=0 в 98.2% строк; завышает floor для mean/service-целей."
+  },
+  "floor_total_pct_floor_nonzero_plus_min_dust": {
+    "formula": "floor_total = floor_nonzero_component + minimally_achievable_dust",
+    "min_dust_assumption_oracle": 0.0,
+    "min_dust_assumption_current": 5.648298753757546,
+    "method1_floor_plus_oracle_dust": 29.84269562798381,
+    "method1_floor_plus_current_dust": 35.49099438174136,
+    "method2_integral_floor_plus_oracle_dust": 28.127238075491633,
+    "method2_integral_floor_plus_current_dust": 33.77553682924918,
+    "method2_realized_q50_total_pct": 55.70301408557113,
+    "method3_floor_plus_oracle_dust": 74.87176179318956,
+    "method3_floor_plus_current_dust": 80.52006054694711,
+    "method2_integral_nonzero_plus_actual_dust_pct": 33.77553682924918,
+    "method2_integral_total_model_includes_zero_mass_pct": 34.985226033973085,
+    "note": "Для M2 использовать 28.13 (nonzero) + 5.65 (actual dust) = 33.78% при неизменном dust; 34.99% — total интеграла с модельной массой на zero-actual строках (не то же самое). M2 integral — НЕ ПОЛ."
+  },
+  "disagreement": {
+    "floor_nonzero_component_pct": {
+      "method1_replicas_median": 29.84269562798381,
+      "method1_replicas_mad": 27.47569178067745,
+      "method2_quantile_integral": 28.127238075491633,
+      "method2_realized_q50": 50.058962278838194,
+      "method3_tweedie_median": 74.87176179318956
+    },
+    "spread_pp": 47.39607001251211,
+    "comment": "Расхождение большое (27.5–74.9 п.п. nonzero-компонент). M1 (реплики, LOWER BOUND proxy) — нижняя оценка шума для наблюдавшихся entity×week (83% покрытия), не включает ошибку оценки медианы. M2 integral (28.13 п.п. nonzero; + actual dust 5.65 = 33.78%; total integral 34.99% включает модельную массу на zero-actual) — MODEL CONDITIONAL DISPERSION PROXY, НЕ ПОЛ: недо-дисперсия/кроссинг квантилей; realized q50 nonzero = 50.06 п.п. M3 (Tweedie median почти всегда 0 при intermittency, 98.2%, UPPER BOUND proxy для median-цели) даёт 74.87 п.п.",
+    "m2_integral_nonzero_plus_actual_dust_pct": 33.77553682924918,
+    "m2_integral_total_pct": 34.985226033973085
+  },
+  "achievability_35pct": {
+    "based_on_v2_only": true,
+    "acceptance_pct": 35.0,
+    "method1_oracle_dust_total_floor_pct": 29.84269562798381,
+    "method2_integral_oracle_dust_total_floor_pct": 28.127238075491633,
+    "method2_realized_q50_total_pct": 55.70301408557113,
+    "method3_oracle_dust_total_floor_pct": 74.87176179318956,
+    "verdict": "NOT_PROVEN_ACHIEVABLE_AND_NOT_PROVEN_IMPOSSIBLE",
+    "explanation": "Вывод по v2 (три оценки): достижимость 35% НЕ ДОКАЗАНА и НЕ ОПРОВЕРГНУТА одной оценкой. M1 реплики (LOWER BOUND proxy): 29.84 п.п. nonzero + 5.65 actual dust = 35.49% (или 29.84% при oracle dust=0); покрытие 83%, без ошибки оценки медианы. M2 quantile-integral (НЕ ПОЛ, model dispersion proxy): 28.13% nonzero + 5.65 actual dust = 33.78% (total integral 34.99% включает модельную массу на zero-actual); но realized q50 WAPE = 55.70% (nonzero 50.06 п.п.) — реализуемая модельная медиана далеко от 35%. M3 Tweedie (UPPER BOUND proxy для median-цели): 74.87% + 0 = 74.87% (медиана 0 в 98.2% строк) — для строго median-цели на intermittency 35% недостижимо. Практический вывод: 35% на этом grain (entity×week) при текущей постановке median/WAPE не доказан как достижимый; M2-integral не является доказательством достижимости. Требуется изменение grain/агрегации/целевой функции/бизнес-метрики или отдельное доказательство.",
+    "entity_median_benchmark_label": "BENCHMARK_НЕ_ПОЛ",
+    "method2_integral_nonzero_plus_actual_dust_pct": 33.77553682924918,
+    "method2_integral_total_pct_model": 34.985226033973085,
+    "correction_note": "M2: 28.13+5.65=33.78% (nonzero+dust). Ранее рядом фигурировало 34.99% — это total интеграла (включает модельную массу на zero-actual строках), не та же сумма. M2 помечен как НЕ ПОЛ."
+  }
+}

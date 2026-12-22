@@ -157,6 +157,21 @@ class HierarchicalTests(unittest.TestCase):
         gaps = panel.sort_values(DATE).groupby(list(ENTITY_KEYS))[DATE].diff().dropna()
         self.assertTrue(gaps.dt.days.eq(7).all())
 
+    def test_weekly_aggregation_keeps_promo_rows_when_historical(self) -> None:
+        """Исторический promo-scenario сохраняет промо-строки в недельной панели."""
+        frame = _frame()
+        config = _config()
+        config["forecast"]["promo_scenario"] = "historical"
+        weekly = aggregate_weekly_frame(frame, self.horizons, config, "units", "2024-02-20")
+        panel = prepare_panel(weekly, self.horizons, config, "units", "2024-02-20")
+        self.assertTrue(weekly[ENTITY_KEYS[2]].eq("Все").all())
+        self.assertGreater(float(panel["is_promo"].sum()), 0.0)
+        self.assertGreater(float(panel["y_promo"].sum()), 0.0)
+        # promo rows were included, so total should match full non-empty frame sum
+        # (3 promo rows * 1.0 each were previously dropped)
+        weekly_none = aggregate_weekly_frame(frame, self.horizons, _config(), "units", "2024-02-20")
+        self.assertGreater(float(weekly["Отгружено шт"].sum()), float(weekly_none["Отгружено шт"].sum()))
+
 
 if __name__ == "__main__":
     unittest.main()

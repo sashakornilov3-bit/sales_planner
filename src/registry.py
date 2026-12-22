@@ -268,17 +268,38 @@ def add_artifact(
     sha256: str | None = None,
     size: int | None = None,
     db_relative: str = DEFAULT_DB,
+    overwrite: bool = False,
+    revision: str | None = None,
 ) -> dict[str, Any]:
-    """Регистрирует существующий артефакт и его SHA-256."""
+    """Регистрирует существующий артефакт и его SHA-256.
+
+    По умолчанию перезапись запрещена: если (run_id, kind, path) уже существует
+    с другим sha256/размером, выбрасывается ошибка. Для новой версии укажите
+    revision=... (kind станет kind@revision) или новый run-scoped путь.
+    Идемпотентная повторная регистрация того же содержимого возвращает status=exists.
+    """
     target = _local_path(path)
     if target is None:
         raise ValueError(f"Артефакт не найден: {path}")
     digest = sha256 or _sha256_file(target)
     byte_count = int(size if size is not None else target.stat().st_size)
+    kind_eff = f"{kind}@{revision}" if revision else kind
     with _connect(db_relative) as connection:
         _upsert_run(connection, run_id, {})
-        _insert_artifact(connection, run_id, kind, str(path), digest, byte_count)
-    return {"run_id": run_id, "kind": kind, "path": str(path), "sha256": digest, "bytes": byte_count}
+        existing = connection.execute(
+            "SELECT kind, path, sha256, bytes FROM artifacts WHERE run_id = ? AND kind = ? AND path = ?",
+            (run_id, kind_eff, str(path)),
+        ).fetchone()
+        if existing and not overwrite:
+            if existing["sha256"] != digest or (existing["bytes"] is not None and byte_count is not None and int(existing["bytes"]) != byte_count):
+                raise ValueError(
+                    f"Артефакт уже существует и отличается (overwrite запрещён): "
+                    f"run={run_id} kind={kind_eff} path={path}. "
+                    f"Укажите revision или новый run-scoped путь."
+                )
+            return {"run_id": run_id, "kind": kind_eff, "path": str(path), "sha256": digest, "bytes": byte_count, "status": "exists"}
+        _insert_artifact(connection, run_id, kind_eff, str(path), digest, byte_count)
+    return {"run_id": run_id, "kind": kind_eff, "path": str(path), "sha256": digest, "bytes": byte_count}
 
 
 def add_metric(
@@ -550,6 +571,7 @@ def _artifact_candidates(
         ("fold_predictions", f"{models}/{run_id}/fold_predictions.parquet", None),
         ("feature_importance", f"{models}/{run_id}/feature_importance.csv", None),
         ("config_snapshot", f"{models}/{run_id}/config_snapshot.yaml", None),
+        ("resolved_config", f"{models}/{run_id}/resolved_config.yaml", None),
         ("evaluation", f"{evaluations}/{run_id}.json", None),
         ("ets", f"{evaluations}/{run_id}_ets.json", None),
         ("audit", f"{audits}/{run_id}_leakage.json", None),

@@ -466,6 +466,62 @@ def run_ml_evaluate(
     )
 
 
+def run_ml_promo_split_report(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> Result:
+    """Считает WAPE/BIAS раздельно для promo и nonpromo строк (канон B)."""
+    import pandas as pd
+
+    from storage import read_json, read_parquet, read_yaml_config, resolve_writable
+
+    model_config = read_yaml_config(prepare_ml_config(config_path, overrides))
+    paths = model_config["paths"]
+    selected = str(run_id or read_json(paths["latest_model"])["run_id"]).strip()
+    pred = read_parquet(resolve_writable(f"{paths['models']}/{selected}/fold_predictions.parquet"))
+
+    def _wape(actual: pd.Series, pred_col: pd.Series) -> float | None:
+        y = pd.to_numeric(actual, errors="coerce").fillna(0.0)
+        yh = pd.to_numeric(pred_col, errors="coerce").fillna(0.0)
+        denom = float(y.abs().sum())
+        return None if denom == 0 else float((y - yh).abs().sum() / denom * 100.0)
+
+    def _bias(actual: pd.Series, pred_col: pd.Series) -> float | None:
+        y = pd.to_numeric(actual, errors="coerce").fillna(0.0)
+        yh = pd.to_numeric(pred_col, errors="coerce").fillna(0.0)
+        denom = float(y.abs().sum())
+        return None if denom == 0 else float((yh - y).sum() / denom * 100.0)
+
+    rows = []
+    for name, part in (
+        ("all_rows", pred),
+        ("nonpromo_rows", pred[pred.get("is_promo", 0).fillna(0).astype(int) == 0]),
+        ("promo_rows", pred[pred.get("is_promo", 0).fillna(0).astype(int) == 1]),
+    ):
+        if part.empty:
+            continue
+        rows.append(
+            {
+                "slice": name,
+                "rows": int(len(part)),
+                "sum_y_true": float(pd.to_numeric(part["y_true"], errors="coerce").fillna(0).sum()),
+                "gross_wape_pct": _wape(part["y_true"], part["y_pred"]),
+                "gross_bias_pct": _bias(part["y_true"], part["y_pred"]),
+                "nonpromo_wape_pct": _wape(part["y_true_nonpromo"], part["y_pred_nonpromo"]) if "y_true_nonpromo" in part and "y_pred_nonpromo" in part else None,
+                "nonpromo_bias_pct": _bias(part["y_true_nonpromo"], part["y_pred_nonpromo"]) if "y_true_nonpromo" in part and "y_pred_nonpromo" in part else None,
+            }
+        )
+    return make_result(
+        "ML-качество promo/nonpromo",
+        rows,
+        [],
+        [f"Run: {selected}", "Раздельная отчётность promo/nonpromo (решение B)."],
+        run_id=selected,
+        config_path=prepare_ml_config(config_path, overrides),
+    )
+
+
 def run_ml_bias_report(
     config_path: str = "configs/model.yaml",
     run_id: str | None = None,
@@ -504,6 +560,70 @@ def run_ml_bias_report(
         run_id=report.get("run_id"),
         output=report.get("output"),
     )
+
+def run_ml_noise_floor(
+    config_path: str = "configs/model.yaml",
+    run_id: str | None = None,
+    progress: ProgressCallback | None = None,
+) -> Result:
+    """Диагностика шума/пола WAPE (M1/M2/M3 proxy). Не меняет модель/метрику."""
+    from ml.noise_floor import run_noise_floor
+    from src import registry
+
+    report = run_noise_floor(run_id=run_id, config=config_path, progress=progress)
+    selected = str(report.get("run_id") or "")
+    # register artifacts (best-effort, local)
+    try:
+        db = "data/registry.sqlite"
+        for kind, path in [
+            ("noise_floor_v3_json", f"reports/{selected}/noise_floor_v3.json"),
+            ("noise_floor_v3_md", f"reports/{selected}/noise_floor_v3.md"),
+        ]:
+            if resolve_writable(path).is_file():
+                registry.add_artifact(selected, kind, path, db_relative=db)
+        existing = registry._decisions(selected, db)
+        if not any(d.get("decision") == "noise_floor_diagnostic_proxy" for d in existing):
+            registry.add_decision(
+                selected,
+                "noise_floor_diagnostic_proxy",
+                "codex",
+                "Noise-floor diagnostic (M1/M2/M3 proxy) computed locally; no model/metric/threshold change. Achievability 35%: NOT_PROVEN_EITHER_WAY.",
+                db_relative=db,
+            )
+    except Exception:
+        pass
+    m1 = report.get("m1", {})
+    m2 = report.get("m2", {})
+    m3 = report.get("m3", {})
+    rows = [
+        {"метрика": "WAPE %", "значение": report.get("wape_pct")},
+        {"метрика": "BIAS %", "значение": report.get("bias_pct")},
+        {"метрика": "Алгебраический пол (WAPE-|BIAS|) %", "значение": report.get("algebraic_floor_wape_minus_abs_bias_pct")},
+        {"метрика": "M1 replica total % (seasonal proxy)", "значение": m1.get("wape_total_pct")},
+        {"метрика": "M1 coverage %", "значение": m1.get("coverage_pct")},
+        {"метрика": "M2 realized q50 %", "значение": m2.get("realized_q50_wape_pct")},
+        {"метрика": "M2 coverage/PIT (см. JSON)", "значение": (m2.get("coverage") or [{}])[1].get("empirical") if isinstance(m2.get("coverage"), list) and len(m2.get("coverage"))>1 else None},
+        {"метрика": "M3 reference total % (upper proxy, если есть)", "значение": m3.get("reference_m3_total_pct")},
+    ]
+    notes = [
+        "Диагностика proxy: не доказано достижимо / не доказано недостижимо (35%).",
+        f"JSON: {report.get('out_json')}",
+        f"MD: {report.get('out_md')}",
+    ]
+    warnings = []
+    if m1.get("status") != "ok":
+        warnings.append(f"M1: {m1.get('status')} ({m1.get('reason','')})")
+    if m2.get("status") != "ok":
+        warnings.append(f"M2: {m2.get('status')} ({m2.get('reason','')})")
+    return make_result(
+        "Диагностика шума/пола WAPE (M1–M3)",
+        rows,
+        warnings,
+        notes,
+        run_id=selected,
+        output=report.get("out_json"),
+    )
+
 
 
 def run_ml_dust_report(

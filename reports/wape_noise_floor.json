@@ -1,0 +1,101 @@
+> **Схема валидации v1 (test_window_weeks=1, horizon=1 неделя, run 94046e52179a).** Эти цифры НЕСРАВНИМЫ с validation_schema_v2 (horizon 1..6 недель, run 5605b4cdab3c). См. `reports/validation_schema_v2.json` и `reports/metrics_by_horizon_week.csv`.
+
+{
+  "run_id": "94046e52179a",
+  "definition": {
+    "metric": "WAPE = Σ|y - m| / Σ|y|",
+    "m": "in-sample (train) entity median, оценка условной медианы без leakage",
+    "nonzero_cells": "строки валидации с y_true_nonpromo > 0",
+    "aggregation": "Σ|y-m| на выбранной маске / Σ|y| на всей валидации (тот же знаменатель, сопоставимо с WAPE_total)",
+    "note": "Это прокси нижней границы/шума вокруг медианы. Он не является оракулом: entity-week oracle на валидации тривиален (1 наблюдение на сущность/неделю)."
+  },
+  "current": {
+    "wape_total_pct": 55.04474592020849,
+    "wape_nonzero_component_pct": 49.39644716645094,
+    "wape_zero_component_pct": 5.648298753757546,
+    "acceptance_wape_pct": 35.0,
+    "gap_to_acceptance_pp": 20.04474592020849
+  },
+  "noise_floor_proxy": {
+    "primary_name": "in_sample_train_entity_median_nonzero_MAD_on_validation_nonzero_cells",
+    "primary_description": "Медиана считается по train nonzero (in-sample, no leakage), ошибка считается на nonzero validation rows, знаменатель = Σ|y| всей валидации.",
+    "primary_floor_nonzero_component_pct": 56.68828132224931,
+    "primary_floor_total_pct_if_zero_component_unchanged": 62.336580076006854,
+    "comparison": {
+      "current_nonzero_component_pct": 49.39644716645094,
+      "floor_nonzero_component_pct": 56.68828132224931,
+      "gap_current_minus_floor_pp": -7.2918341557983695,
+      "model_better_than_entity_median_floor": true,
+      "note": "Бенчмарк, не пол. Модель лучше бенчмарка на 7.29 п.п. по nonzero-компоненту."
+    },
+    "train_in_sample_mad_nonzero_pct": 51.85785408532739,
+    "train_in_sample_mad_all_rows_pct": 72.23591206658902
+  },
+  "all_proxies": {
+    "entity_train_median_all_on_validation_total_pct": 86.5989322592276,
+    "entity_train_median_nonzero_on_validation_total_pct": 145.49063171479887,
+    "entity_train_median_all_on_validation_nonzero_component_pct": 62.81614663070839,
+    "entity_train_median_nonzero_on_validation_nonzero_component_pct": 56.68828132224931,
+    "train_insample_mad_all_rows_pct": 72.23591206658902,
+    "train_insample_mad_nonzero_rows_pct": 51.85785408532739
+  },
+  "by_fold_train_mad": [
+    {
+      "fold": 1,
+      "train_rows": 40832,
+      "train_nonzero_rows": 20893,
+      "train_mad_all_sum_abs_err": 56867664.0,
+      "train_sum_abs_y_all": 78858844.0,
+      "train_mad_all_over_sumy_pct": 72.1132356441847,
+      "train_mad_nonzero_sum_abs_err": 40897255.0,
+      "train_sum_abs_y_nonzero": 78858844.0,
+      "train_mad_nonzero_over_sumy_pct": 51.861342273797476
+    },
+    {
+      "fold": 2,
+      "train_rows": 41227,
+      "train_nonzero_rows": 21060,
+      "train_mad_all_sum_abs_err": 57465927.0,
+      "train_sum_abs_y_all": 79590518.0,
+      "train_mad_all_over_sumy_pct": 72.20197637110492,
+      "train_mad_nonzero_sum_abs_err": 41267627.0,
+      "train_sum_abs_y_nonzero": 79590518.0,
+      "train_mad_nonzero_over_sumy_pct": 51.84992890736054
+    },
+    {
+      "fold": 3,
+      "train_rows": 41622,
+      "train_nonzero_rows": 21208,
+      "train_mad_all_sum_abs_err": 57941575.0,
+      "train_sum_abs_y_all": 80198792.0,
+      "train_mad_all_over_sumy_pct": 72.24744108365122,
+      "train_mad_nonzero_sum_abs_err": 41581171.0,
+      "train_sum_abs_y_nonzero": 80198792.0,
+      "train_mad_nonzero_over_sumy_pct": 51.8476275802259
+    },
+    {
+      "fold": 4,
+      "train_rows": 42018,
+      "train_nonzero_rows": 21366,
+      "train_mad_all_sum_abs_err": 58476375.0,
+      "train_sum_abs_y_all": 80793429.0,
+      "train_mad_all_over_sumy_pct": 72.37763729523103,
+      "train_mad_nonzero_sum_abs_err": 41909497.0,
+      "train_sum_abs_y_nonzero": 80793429.0,
+      "train_mad_nonzero_over_sumy_pct": 51.87240784148423
+    }
+  ],
+  "achievability": {
+    "acceptance_wape_pct": 35.0,
+    "current_wape_pct": 55.04474592020849,
+    "nonzero_floor_component_pct": 56.68828132224931,
+    "zero_component_current_pct": 5.648298753757546,
+    "floor_total_if_zero_unchanged_pct": 62.336580076006854,
+    "achievable_if_nonzero_floor_and_zero_unchanged": false,
+    "achievable_by_median_improvement_only_note": "[НЕ ДОКАЗАН КАК НЕДОСТИЖИМОСТЬ] Entity-median 56.69 п.п. — бенчмарк, не нижний пол: текущая модель уже лучше на 7.29 п.п. (49.40% < 56.69%). floor_total_if_zero_unchanged_pct=62.34% — это уровень наивного entity-median бенчмарка, не доказанная нижняя граница. PIS/net=0 не сервисная метрика. Решение человек принимает отдельно."
+  },
+  "correction_notice": {
+    "status": "REQUIRES_CORRECTION",
+    "message": "Вывод о недостижимости порога 35% НЕ ДОКАЗАН. Entity-median floor — бенчмарк, не нижний пол: модель уже лучше на 7.29 п.п. (nonzero 49.40% < 56.69%). Порог может быть недостижим при данной постановке, но это не доказано этим бенчмарком."
+  }
+}

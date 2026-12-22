@@ -1,0 +1,515 @@
+{
+  "generated_at_utc": "2026-12-22T12:32:38+00:00",
+  "base_run": "523fd779c764",
+  "new_run": "45810d1cbf19",
+  "inputs": {
+    "base_fold_predictions": "/mnt/c/sales_planner/data/models/523fd779c764/fold_predictions.parquet",
+    "new_fold_predictions": "/mnt/c/sales_planner/data/models/45810d1cbf19/fold_predictions.parquet",
+    "ab_json": "/mnt/c/sales_planner/reports/523fd779c764/ab_hier_promo_vs_none.json",
+    "pooled_metrics_fixed": "/mnt/c/sales_planner/reports/523fd779c764/pooled_metrics_fixed.json",
+    "config_base": "/mnt/c/sales_planner/configs/model_hierarchical.yaml",
+    "config_new": "/mnt/c/sales_planner/configs/exp_523_hier_promo.yaml"
+  },
+  "config_keys_fact": {
+    "base": {
+      "forecast.promo_scenario": "none",
+      "target.return_policy": "exclude_gross",
+      "target.column": "Отгружено шт",
+      "model.include_promo": true,
+      "model.promo_mode": "separate_models"
+    },
+    "new": {
+      "forecast.promo_scenario": "historical",
+      "target.return_policy": "exclude_gross",
+      "target.column": "Отгружено шт",
+      "model.include_promo": true,
+      "model.promo_mode": "separate_models"
+    },
+    "source": "configs/model_hierarchical.yaml, configs/exp_523_hier_promo.yaml (read factually)"
+  },
+  "promo_mass": {
+    "new_full_promo_rows_count": 1074,
+    "new_full_nonpromo_rows_count": 8847,
+    "new_full_sum_y_true_promo_rows": 32874757.0,
+    "new_full_sum_y_true_nonpromo_rows": 14894181.0,
+    "new_full_sum_y_true_nonpromo_field_promo_rows": 7353074.0,
+    "new_full_sum_y_true_nonpromo_field_nonpromo_rows": 14894181.0
+  },
+  "coverage": {
+    "key_columns": [
+      "Клиент",
+      "Номенклатура",
+      "Адрес доставки",
+      "Дата",
+      "fold"
+    ],
+    "base_rows": 9587,
+    "new_rows": 9921,
+    "base_unique_keys": 9587,
+    "new_unique_keys": 9921,
+    "key_counts": {
+      "both": 9587,
+      "base_only": 0,
+      "new_only": 334
+    },
+    "new_total_promo_rows": 1074,
+    "new_total_nonpromo_rows": 8847,
+    "base_total_promo_rows": 0,
+    "base_total_nonpromo_rows": 9587,
+    "new_rows_on_base_keys_total": 9587,
+    "new_rows_on_base_keys_promo": 1048,
+    "new_rows_on_base_keys_nonpromo": 8539,
+    "new_rows_not_in_base_keys_total": 334,
+    "new_rows_not_in_base_keys_promo": 26,
+    "new_rows_not_in_base_keys_nonpromo": 308,
+    "base_rows_not_in_new_keys": 0
+  },
+  "value_match_on_common_keys": {
+    "matched_rows": 9587,
+    "y_true_nonpromo_max_abs_diff": 0.0,
+    "y_true_nonpromo_sum_diff_new_minus_base": 0.0,
+    "y_true_nonpromo_exact_match": true,
+    "y_true_max_abs_diff": 356512.0,
+    "y_true_sum_diff_new_minus_base": 25308659.0,
+    "y_true_exact_match": false
+  },
+  "metrics": {
+    "base_nonpromo_target_full": {
+      "slice": "base_all_rows_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 9587,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "sum_yhat": 14259504.148649052,
+      "sum_abs_error": 13878115.49375365,
+      "sum_bias_num_yhat_minus_y": -7984894.851350947,
+      "wape_pct": 62.389258049874265,
+      "bias_pct": -35.89620403478173,
+      "denominator_zero": false
+    },
+    "base_raw_target_full": {
+      "slice": "base_full_panel_raw_target_y_true_y_pred",
+      "actual_col": "y_true",
+      "pred_col": "y_pred",
+      "rows": 9587,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "sum_yhat": 14259504.148649052,
+      "sum_abs_error": 13878115.49375365,
+      "sum_bias_num_yhat_minus_y": -7984894.851350947,
+      "wape_pct": 62.389258049874265,
+      "bias_pct": -35.89620403478173,
+      "denominator_zero": false
+    },
+    "new_nonpromo_target_full": {
+      "slice": "new_full_panel_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 9921,
+      "sum_y": 22247255.0,
+      "sum_abs_y": 22247255.0,
+      "sum_yhat": 25047311.164308388,
+      "sum_abs_error": 22824697.98157665,
+      "sum_bias_num_yhat_minus_y": 2800056.164308387,
+      "wape_pct": 102.59556957286034,
+      "bias_pct": 12.586074840731529,
+      "denominator_zero": false
+    },
+    "new_raw_target_full": {
+      "slice": "new_full_panel_raw_target_y_true_y_pred",
+      "actual_col": "y_true",
+      "pred_col": "y_pred",
+      "rows": 9921,
+      "sum_y": 47768938.0,
+      "sum_abs_y": 47768938.0,
+      "sum_yhat": 25047311.164308388,
+      "sum_abs_error": 28786304.434880584,
+      "sum_bias_num_yhat_minus_y": -22721626.835691612,
+      "wape_pct": 60.261554139806464,
+      "bias_pct": -47.565693915346436,
+      "denominator_zero": false
+    },
+    "new_nonpromo_target_same_base_keys_all_rows": {
+      "slice": "new_same_base_keys_all_rows_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 9587,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "sum_yhat": 24907663.60968564,
+      "sum_abs_error": 22687168.015350316,
+      "sum_bias_num_yhat_minus_y": 2663264.6096856403,
+      "wape_pct": 101.99047416543065,
+      "bias_pct": 11.972742485358404,
+      "denominator_zero": false
+    },
+    "new_nonpromo_target_same_base_keys_nonpromo_rows_only": {
+      "slice": "new_same_base_keys_nonpromo_rows_only_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 8539,
+      "sum_y": 14894181.0,
+      "sum_abs_y": 14894181.0,
+      "sum_yhat": 8375668.678730109,
+      "sum_abs_error": 9931664.577157896,
+      "sum_bias_num_yhat_minus_y": -6518512.321269892,
+      "wape_pct": 66.68150855127848,
+      "bias_pct": -43.765496882775174,
+      "denominator_zero": false
+    },
+    "new_nonpromo_target_same_base_keys_promo_rows_only": {
+      "slice": "new_same_base_keys_promo_rows_only_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 1048,
+      "sum_y": 7350218.0,
+      "sum_abs_y": 7350218.0,
+      "sum_yhat": 16531994.930955533,
+      "sum_abs_error": 12755503.43819242,
+      "sum_bias_num_yhat_minus_y": 9181776.930955531,
+      "wape_pct": 173.5391173185941,
+      "bias_pct": 124.91843005140161,
+      "denominator_zero": false
+    }
+  },
+  "decomposition": {
+    "observed_all_1_6_from_ab_json": {
+      "delta_wape_pp": 39.71129529326197,
+      "delta_bias_pp": 47.86894652014015,
+      "source": "/mnt/c/sales_planner/reports/523fd779c764/ab_hier_promo_vs_none.json"
+    },
+    "recomputed_full_panel_nonpromo_target": {
+      "base": {
+        "slice": "base_all_rows_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 9587,
+        "sum_y": 22244399.0,
+        "sum_abs_y": 22244399.0,
+        "sum_yhat": 14259504.148649052,
+        "sum_abs_error": 13878115.49375365,
+        "sum_bias_num_yhat_minus_y": -7984894.851350947,
+        "wape_pct": 62.389258049874265,
+        "bias_pct": -35.89620403478173,
+        "denominator_zero": false
+      },
+      "new": {
+        "slice": "new_full_panel_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 9921,
+        "sum_y": 22247255.0,
+        "sum_abs_y": 22247255.0,
+        "sum_yhat": 25047311.164308388,
+        "sum_abs_error": 22824697.98157665,
+        "sum_bias_num_yhat_minus_y": 2800056.164308387,
+        "wape_pct": 102.59556957286034,
+        "bias_pct": 12.586074840731529,
+        "denominator_zero": false
+      },
+      "delta": {
+        "delta_wape_pp": 40.20631152298608,
+        "delta_bias_pp": 48.48227887551326
+      }
+    },
+    "recomputed_same_base_keys_all_rows_nonpromo_target": {
+      "base": {
+        "slice": "base_all_rows_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 9587,
+        "sum_y": 22244399.0,
+        "sum_abs_y": 22244399.0,
+        "sum_yhat": 14259504.148649052,
+        "sum_abs_error": 13878115.49375365,
+        "sum_bias_num_yhat_minus_y": -7984894.851350947,
+        "wape_pct": 62.389258049874265,
+        "bias_pct": -35.89620403478173,
+        "denominator_zero": false
+      },
+      "new": {
+        "slice": "new_same_base_keys_all_rows_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 9587,
+        "sum_y": 22244399.0,
+        "sum_abs_y": 22244399.0,
+        "sum_yhat": 24907663.60968564,
+        "sum_abs_error": 22687168.015350316,
+        "sum_bias_num_yhat_minus_y": 2663264.6096856403,
+        "wape_pct": 101.99047416543065,
+        "bias_pct": 11.972742485358404,
+        "denominator_zero": false
+      },
+      "delta": {
+        "delta_wape_pp": 39.60121611555639,
+        "delta_bias_pp": 47.868946520140135
+      },
+      "note": "Same key set as base (9587 keys). New includes promo rows on those keys (1048 promo + 8539 nonpromo) but target metric uses y_true_nonpromo/y_pred_nonpromo_raw as in AB."
+    },
+    "recomputed_same_base_keys_nonpromo_rows_only_nonpromo_target": {
+      "base": {
+        "slice": "base_all_rows_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 9587,
+        "sum_y": 22244399.0,
+        "sum_abs_y": 22244399.0,
+        "sum_yhat": 14259504.148649052,
+        "sum_abs_error": 13878115.49375365,
+        "sum_bias_num_yhat_minus_y": -7984894.851350947,
+        "wape_pct": 62.389258049874265,
+        "bias_pct": -35.89620403478173,
+        "denominator_zero": false
+      },
+      "new": {
+        "slice": "new_same_base_keys_nonpromo_rows_only_nonpromo_target",
+        "actual_col": "y_true_nonpromo",
+        "pred_col": "y_pred_nonpromo_raw",
+        "rows": 8539,
+        "sum_y": 14894181.0,
+        "sum_abs_y": 14894181.0,
+        "sum_yhat": 8375668.678730109,
+        "sum_abs_error": 9931664.577157896,
+        "sum_bias_num_yhat_minus_y": -6518512.321269892,
+        "wape_pct": 66.68150855127848,
+        "bias_pct": -43.765496882775174,
+        "denominator_zero": false
+      },
+      "delta": {
+        "delta_wape_pp": 4.292250501404219,
+        "delta_bias_pp": -7.869292847993442
+      },
+      "note": "Same base keys but only rows where is_promo==0 in new run (8539 rows). This drops 1048 keys that became promo in new and keeps 8539 nonpromo rows."
+    },
+    "new_promo_rows_on_base_keys_nonpromo_target": {
+      "slice": "new_same_base_keys_promo_rows_only_nonpromo_target",
+      "actual_col": "y_true_nonpromo",
+      "pred_col": "y_pred_nonpromo_raw",
+      "rows": 1048,
+      "sum_y": 7350218.0,
+      "sum_abs_y": 7350218.0,
+      "sum_yhat": 16531994.930955533,
+      "sum_abs_error": 12755503.43819242,
+      "sum_bias_num_yhat_minus_y": 9181776.930955531,
+      "wape_pct": 173.5391173185941,
+      "bias_pct": 124.91843005140161,
+      "denominator_zero": false
+    },
+    "coverage": {
+      "key_columns": [
+        "Клиент",
+        "Номенклатура",
+        "Адрес доставки",
+        "Дата",
+        "fold"
+      ],
+      "base_rows": 9587,
+      "new_rows": 9921,
+      "base_unique_keys": 9587,
+      "new_unique_keys": 9921,
+      "key_counts": {
+        "both": 9587,
+        "base_only": 0,
+        "new_only": 334
+      },
+      "new_total_promo_rows": 1074,
+      "new_total_nonpromo_rows": 8847,
+      "base_total_promo_rows": 0,
+      "base_total_nonpromo_rows": 9587,
+      "new_rows_on_base_keys_total": 9587,
+      "new_rows_on_base_keys_promo": 1048,
+      "new_rows_on_base_keys_nonpromo": 8539,
+      "new_rows_not_in_base_keys_total": 334,
+      "new_rows_not_in_base_keys_promo": 26,
+      "new_rows_not_in_base_keys_nonpromo": 308,
+      "base_rows_not_in_new_keys": 0
+    },
+    "value_match_on_common_keys": {
+      "matched_rows": 9587,
+      "y_true_nonpromo_max_abs_diff": 0.0,
+      "y_true_nonpromo_sum_diff_new_minus_base": 0.0,
+      "y_true_nonpromo_exact_match": true,
+      "y_true_max_abs_diff": 356512.0,
+      "y_true_sum_diff_new_minus_base": 25308659.0,
+      "y_true_exact_match": false
+    },
+    "interpretation_guard": {
+      "same_key_set_full_match": true,
+      "new_has_extra_keys": true,
+      "new_has_promo_rows_on_base_keys": true,
+      "same_target_field_available_in_both": true,
+      "can_attribute_delta_to_promo_only": false,
+      "reason": "No clean A/B: runs differ by forecast.promo_scenario and by panel composition (new has promo rows and 334 extra keys; 1048 base keys are promo in new). Delta mixes panel composition + target/promo handling + model/training effects. Without retrain on identical panel/target it is not interpretable as promo effect."
+    }
+  },
+  "ab_recheck": {
+    "rows": [
+      {
+        "horizon_week": "1",
+        "wape_base_pct": 58.8124241586427,
+        "wape_new_pct_used": 104.95941828918806,
+        "delta_stored_pp": 45.82117650087037,
+        "delta_recalc_pp": 46.146994130545366,
+        "delta_diff_stored_minus_recalc_pp": -0.3258176296749937,
+        "abs_diff_pp": 0.3258176296749937,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "2",
+        "wape_base_pct": 60.81971505348013,
+        "wape_new_pct_used": 97.82696317425707,
+        "delta_stored_pp": 37.512028526672005,
+        "delta_recalc_pp": 37.00724812077694,
+        "delta_diff_stored_minus_recalc_pp": 0.5047804058950618,
+        "abs_diff_pp": 0.5047804058950618,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "3",
+        "wape_base_pct": 64.7856711175811,
+        "wape_new_pct_used": 96.825864698176,
+        "delta_stored_pp": 32.12204561165541,
+        "delta_recalc_pp": 32.0401935805949,
+        "delta_diff_stored_minus_recalc_pp": 0.08185203106050665,
+        "abs_diff_pp": 0.08185203106050665,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "4",
+        "wape_base_pct": 62.627688786823455,
+        "wape_new_pct_used": 99.73039352038083,
+        "delta_stored_pp": 37.53319676513167,
+        "delta_recalc_pp": 37.102704733557374,
+        "delta_diff_stored_minus_recalc_pp": 0.43049203157429616,
+        "abs_diff_pp": 0.43049203157429616,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "5",
+        "wape_base_pct": 61.76592004085938,
+        "wape_new_pct_used": 103.88808729696115,
+        "delta_stored_pp": 42.37016518885447,
+        "delta_recalc_pp": 42.12216725610177,
+        "delta_diff_stored_minus_recalc_pp": 0.24799793275270332,
+        "abs_diff_pp": 0.24799793275270332,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "6",
+        "wape_base_pct": 64.38729000356142,
+        "wape_new_pct_used": 108.2236046022804,
+        "delta_stored_pp": 44.26722560075406,
+        "delta_recalc_pp": 43.836314598718985,
+        "delta_diff_stored_minus_recalc_pp": 0.4309110020350744,
+        "abs_diff_pp": 0.4309110020350744,
+        "classification": "needs_explanation_gt_0.05pp"
+      },
+      {
+        "horizon_week": "ALL_1_6",
+        "wape_base_pct": 62.389258049874265,
+        "wape_new_pct_used": 101.99047416543065,
+        "delta_stored_pp": 39.71129529326197,
+        "delta_recalc_pp": 39.60121611555639,
+        "delta_diff_stored_minus_recalc_pp": 0.11007917770557896,
+        "abs_diff_pp": 0.11007917770557896,
+        "classification": "needs_explanation_gt_0.05pp"
+      }
+    ]
+  },
+  "ab_source_rows": [
+    {
+      "horizon_week": "1",
+      "wape_base_pct": 58.8124241586427,
+      "wape_new_nonpromo_pct": 104.95941828918806,
+      "delta_wape_pp_new_minus_base": 45.82117650087037,
+      "ci_p025": 28.724090470945523,
+      "ci_p975": 67.01306271144907,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -31.176282415097422,
+      "bias_new_pct": 28.65636120884633
+    },
+    {
+      "horizon_week": "2",
+      "wape_base_pct": 60.81971505348013,
+      "wape_new_nonpromo_pct": 97.82696317425707,
+      "delta_wape_pp_new_minus_base": 37.512028526672005,
+      "ci_p025": 20.98852726953042,
+      "ci_p975": 57.58096323868429,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -37.771549873124414,
+      "bias_new_pct": 13.679225704814929
+    },
+    {
+      "horizon_week": "3",
+      "wape_base_pct": 64.7856711175811,
+      "wape_new_nonpromo_pct": 96.825864698176,
+      "delta_wape_pp_new_minus_base": 32.12204561165541,
+      "ci_p025": 18.19015024663694,
+      "ci_p975": 50.16297760846124,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -40.71651723469398,
+      "bias_new_pct": 3.362239283228451
+    },
+    {
+      "horizon_week": "4",
+      "wape_base_pct": 62.627688786823455,
+      "wape_new_nonpromo_pct": 99.73039352038083,
+      "delta_wape_pp_new_minus_base": 37.53319676513167,
+      "ci_p025": 22.26566344278379,
+      "ci_p975": 55.063930466455844,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -35.98681183566966,
+      "bias_new_pct": 10.927783427302987
+    },
+    {
+      "horizon_week": "5",
+      "wape_base_pct": 61.76592004085938,
+      "wape_new_nonpromo_pct": 103.88808729696115,
+      "delta_wape_pp_new_minus_base": 42.37016518885447,
+      "ci_p025": 28.042453963101966,
+      "ci_p975": 58.0318140008934,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -35.7958006464187,
+      "bias_new_pct": 10.270476250980865
+    },
+    {
+      "horizon_week": "6",
+      "wape_base_pct": 64.38729000356142,
+      "wape_new_nonpromo_pct": 108.2236046022804,
+      "delta_wape_pp_new_minus_base": 44.26722560075406,
+      "ci_p025": 31.65522870808751,
+      "ci_p975": 59.290165309011044,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -33.330187723152086,
+      "bias_new_pct": 9.198896146468158
+    },
+    {
+      "horizon_week": "ALL_1_6",
+      "wape_base_pct": 62.389258049874265,
+      "wape_new_nonpromo_pct": 101.99047416543065,
+      "delta_wape_pp_new_minus_base": 39.71129529326197,
+      "ci_p025": 33.394914043336456,
+      "ci_p975": 47.284773185781376,
+      "ci_excludes_zero": true,
+      "bias_base_pct": -35.89620403478174,
+      "bias_new_pct": 11.972742485358408
+    }
+  ],
+  "pooled_metrics_fixed_reference": {
+    "primary_pooled_wape_pct": 62.389258049874265,
+    "primary_bias_pct": -35.89620403478174,
+    "definition": {
+      "primary": "POOLED_WAPE = sum(|y_true_nonpromo - y_pred_nonpromo_raw|) / sum(|y_true_nonpromo|) * 100, over all fold prediction rows concatenated. Denominator = sum(|y|), not sum(y).",
+      "secondary": "UNWEIGHTED_MEAN_FOLD_WAPE = mean(fold_wape_pct). Secondary only; not primary.",
+      "not_used": "Do not average fold WAPE without weights as primary KPI; do not mix with different denominator."
+    }
+  },
+  "as_of_check": {
+    "censoring_persistence_as_of": "2024-12-30",
+    "environment_current_date": "2026-12-22",
+    "gap_days_approx": 722,
+    "risk": "Разрыв ~722 дня между as_of данных и текущей датой среды; выводы о промо/панели могут не переноситься на текущий процесс без свежего среза."
+  }
+}

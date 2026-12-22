@@ -1,0 +1,635 @@
+{
+  "run_id": "94046e52179a",
+  "acceptance_wape_pct": 35.0,
+  "winners_ci_excludes_zero_and_positive": [],
+  "n_winners": 0,
+  "results": [
+    {
+      "scheme": "global_diagnostic_leaky",
+      "leakage": "YES_DIAGNOSTIC_ONLY",
+      "k_global": 1.0053506487921577,
+      "segments": 1,
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.042828781676555,
+        "BIAS_pct": -23.31572101890148,
+        "fill_rate_pct": 76.68427898109852,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2048139.7025508354
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": 0.40867962023384125,
+          "p025": 0.3582358142980372,
+          "p975": 0.46073343681898643,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": -0.0014979598923401838,
+          "p025": -0.06228865927096032,
+          "p975": 0.0707509152442249,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": -0.40867962023384174,
+          "p025": -0.4607334368189726,
+          "p975": -0.3582358142980512,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "note": "Глобальный k* на всей валидации (leakage). НЕ применять. Диагностический; направление может быть вырожденным для WAPE."
+    },
+    {
+      "scheme": "global_by_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.30620810936827,
+        "BIAS_pct": -23.78191699392607,
+        "fill_rate_pct": 76.21808300607394,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2035688.200126817
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.06183666986748032,
+          "p025": -0.532787502317867,
+          "p975": 0.36918793630414226,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.26365506027200797,
+          "p025": -0.17047183356590023,
+          "p975": 0.7007237477243589,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.06183666986748014,
+          "p025": -0.36918793630413554,
+          "p975": 0.5327875023178879,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.9428504923556655,
+        "median": 1.0131419256160692,
+        "max": 1.026488062198582,
+        "n_segments_fold_pairs": 4
+      },
+      "k_by_fold": [
+        {
+          "scheme": "global_by_past_folds",
+          "fold": 1,
+          "segment": "ALL",
+          "k": 1.0,
+          "n_train": 0,
+          "n_test": 395,
+          "sum_y_train": NaN,
+          "sum_yhat_train": NaN
+        },
+        {
+          "scheme": "global_by_past_folds",
+          "fold": 2,
+          "segment": "ALL",
+          "k": 0.9428504923556655,
+          "n_train": 395,
+          "n_test": 396,
+          "sum_y_train": 608274.0,
+          "sum_yhat_train": 532425.7360556201
+        },
+        {
+          "scheme": "global_by_past_folds",
+          "fold": 3,
+          "segment": "ALL",
+          "k": 1.026488062198582,
+          "n_train": 791,
+          "n_test": 398,
+          "sum_y_train": 1202911.0,
+          "sum_yhat_train": 1026297.2402408987
+        },
+        {
+          "scheme": "global_by_past_folds",
+          "fold": 4,
+          "segment": "ALL",
+          "k": 1.0262838512321386,
+          "n_train": 1189,
+          "n_test": 398,
+          "sum_y_train": 1837268.0,
+          "sum_yhat_train": 1526345.2551642137
+        }
+      ]
+    },
+    {
+      "scheme": "by_abc_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "abc"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.09035958596961,
+        "BIAS_pct": -24.47966254739173,
+        "fill_rate_pct": 75.52033745260826,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2017052.302530602
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.7545747032450496,
+          "p025": -1.3071427837906864,
+          "p975": -0.21139710875565046,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.04993728032093258,
+          "p025": -0.5195877138478486,
+          "p975": 0.6231346196383916,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.7545747032450497,
+          "p025": 0.21139710875566448,
+          "p975": 1.3071427837906862,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.9428504923556655,
+        "median": 1.0986314117223135,
+        "max": 1.2223274467916583,
+        "n_segments_fold_pairs": 12
+      }
+    },
+    {
+      "scheme": "by_zero_share_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "zero_share_bucket"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 56.788235442653125,
+        "BIAS_pct": -24.065697714731556,
+        "fill_rate_pct": 75.93430228526844,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2028108.7774756178
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.36069044359963776,
+          "p025": -1.8332064871771503,
+          "p975": 1.1894244665979246,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 1.761024008229205,
+          "p025": 0.3052548599036257,
+          "p975": 3.506803978139768,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.36069044359963764,
+          "p025": -1.1894244665979312,
+          "p975": 1.8332064871771503,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.3944277988413191,
+        "median": 1.0,
+        "max": 2.1853718920908394,
+        "n_segments_fold_pairs": 12
+      }
+    },
+    {
+      "scheme": "by_channel_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "Канал продаж"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.2988117301591,
+        "BIAS_pct": -24.223874165658692,
+        "fill_rate_pct": 75.7761258343413,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2023884.0853554467
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.5073260880589248,
+          "p025": -1.0340763574891596,
+          "p975": -0.05430958351427191,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.25847767568486185,
+          "p025": -0.18009132593546867,
+          "p975": 0.6904715704018389,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.5073260880589247,
+          "p025": 0.05430958351427355,
+          "p975": 1.0340763574891494,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.8555411201929115,
+        "median": 1.0,
+        "max": 1.0318960588482382,
+        "n_segments_fold_pairs": 8
+      }
+    },
+    {
+      "scheme": "by_format_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "ФорматТТ"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.297645852588914,
+        "BIAS_pct": -24.234219233957425,
+        "fill_rate_pct": 75.76578076604258,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2023607.7817194243
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.5182333722519593,
+          "p025": -1.0445994623602513,
+          "p975": -0.06269193485124948,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.25747231543832616,
+          "p025": -0.18018246633075802,
+          "p975": 0.6930759904182894,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.5182333722519594,
+          "p025": 0.06269193485124938,
+          "p975": 1.0445994623602513,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.11322387928730782,
+        "median": 1.0,
+        "max": 1.0318960588482382,
+        "n_segments_fold_pairs": 12
+      }
+    },
+    {
+      "scheme": "by_horizon_week_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "horizon_week"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.30620810936827,
+        "BIAS_pct": -23.78191699392607,
+        "fill_rate_pct": 76.21808300607394,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2035688.200126817
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.06183666986748032,
+          "p025": -0.532787502317867,
+          "p975": 0.36918793630414226,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.26365506027200797,
+          "p025": -0.17047183356590023,
+          "p975": 0.7007237477243589,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.06183666986748014,
+          "p025": -0.36918793630413554,
+          "p975": 0.5327875023178879,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.9428504923556655,
+        "median": 1.0262838512321386,
+        "max": 1.026488062198582,
+        "n_segments_fold_pairs": 4
+      }
+    },
+    {
+      "scheme": "by_fold_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "fold"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": 0.0,
+          "p025": 0.0,
+          "p975": 0.0,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": -0.0,
+          "p025": -0.0,
+          "p975": -0.0,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": -0.0,
+          "p025": -0.0,
+          "p975": -0.0,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 1.0,
+        "median": 1.0,
+        "max": 1.0,
+        "n_segments_fold_pairs": 4
+      }
+    },
+    {
+      "scheme": "by_abc_zero_share_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "abc",
+        "zero_share_bucket"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 62.542647878450296,
+        "BIAS_pct": -16.159457777424553,
+        "fill_rate_pct": 83.84054222257544,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2239274.4052763674
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": 7.562591346710798,
+          "p025": 1.0208287396635989,
+          "p975": 17.050945355513427,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 7.612586767399545,
+          "p025": 0.8276991301806019,
+          "p975": 17.983722904699132,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": -7.466375149787415,
+          "p025": -16.742312817147127,
+          "p975": -0.9721595326385308,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.3944277988413191,
+        "median": 1.026488062198582,
+        "max": 6.205723117864617,
+        "n_segments_fold_pairs": 36
+      }
+    },
+    {
+      "scheme": "by_channel_format_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "Канал продаж",
+        "ФорматТТ"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.297645852588914,
+        "BIAS_pct": -24.234219233957425,
+        "fill_rate_pct": 75.76578076604258,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2023607.7817194243
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": -0.5182333722519593,
+          "p025": -1.0445994623602513,
+          "p975": -0.06269193485124948,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 0.25747231543832616,
+          "p025": -0.18018246633075802,
+          "p975": 0.6930759904182894,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": 0.5182333722519594,
+          "p025": 0.06269193485124938,
+          "p975": 1.0445994623602513,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.11322387928730782,
+        "median": 1.0,
+        "max": 1.0318960588482382,
+        "n_segments_fold_pairs": 12
+      }
+    },
+    {
+      "scheme": "by_abc_zero_share_horizon_past_folds",
+      "leakage": "NO_PAST_FOLDS_ONLY",
+      "segment_cols": [
+        "abc",
+        "zero_share_bucket",
+        "horizon_week"
+      ],
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 62.542647878450296,
+        "BIAS_pct": -16.159457777424553,
+        "fill_rate_pct": 83.84054222257544,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2239274.4052763674
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": 7.562591346710798,
+          "p025": 1.0208287396635989,
+          "p975": 17.050945355513427,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": 7.612586767399545,
+          "p025": 0.8276991301806019,
+          "p975": 17.983722904699132,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": -7.466375149787415,
+          "p025": -16.742312817147127,
+          "p975": -0.9721595326385308,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "k_summary": {
+        "min": 0.3944277988413191,
+        "median": 1.026488062198582,
+        "max": 6.205723117864617,
+        "n_segments_fold_pairs": 36
+      }
+    },
+    {
+      "scheme": "global_wape_minimizer_leaky_diagnostic",
+      "leakage": "YES_DIAGNOSTIC_ONLY",
+      "k_global": 1.0,
+      "segments": 1,
+      "base": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "calibrated": {
+        "WAPE_pct": 55.04474592020849,
+        "BIAS_pct": -23.723847919899317,
+        "fill_rate_pct": 76.27615208010067,
+        "sum_y": 2670873.0,
+        "sum_yhat": 2037239.1513463475
+      },
+      "ci": {
+        "delta_fill_rate_pp": {
+          "mean": 0.0,
+          "p025": 0.0,
+          "p975": 0.0,
+          "convention": "fill_rate_new-fill_rate_base; positive=more coverage"
+        },
+        "delta_wape_pp": {
+          "mean": -0.0,
+          "p025": -0.0,
+          "p975": -0.0,
+          "convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement"
+        },
+        "delta_abs_bias_pp_new_minus_base": {
+          "mean": -0.0,
+          "p025": -0.0,
+          "p975": -0.0,
+          "convention": "|BIAS_new|-|BIAS_base|; negative=improvement"
+        }
+      },
+      "note": "k минимизирующий WAPE на полной валидации (grid). k=1.0000 >=1. НЕ применять."
+    }
+  ],
+  "notes": [
+    "k* = взвешенная медиана отношений y/ŷ с весами ŷ внутри сегмента; только yhat>0; k<=0/неfinite -> 1.0.",
+    "No-leakage: k* считается только по прошлым фолдам (fold < test_fold). fold1 -> fallback k=1.0.",
+    "Сегменты вычислимы на дату планирования: ABC/zero_share — из train-истории; Канал/ФорматТТ — атрибуты; horizon_week 1..6 — позиция в горизонте.",
+    "global_diagnostic_leaky/global_wape_minimizer_leaky_diagnostic — диагностические, НЕ применять. k<1 = вырожденное направление.",
+    "fill_rate = min(1, Σŷ/Σy)*100%. ΔWAPE>0 означает улучшение (уменьшение WAPE).",
+    "Bootstrap парный по строкам, B=1000, seed=42."
+  ],
+  "conclusion": {
+    "status": "NO_WINNER_NO_LEAKAGE",
+    "summary": "Ни один no-leakage сегментный вариант не дал ΔWAPE>0 с 95% CI, не включающим 0. Все no-leakage варианты ухудшили WAPE или нейтральны (CI пересекает 0 или эффект отрицательный). Адресная/сегментная калибровка не даёт выигрыша по WAPE.",
+    "degenerate_global_k_lt_1": {
+      "checked": true,
+      "wape_minimizer_on_full_validation_grid_0_1_to_1_5": "k=1.0 (WAPE 55.0447%) — k<1 НЕ является минимумом WAPE на этой валидации.",
+      "k_0_79_example": {
+        "WAPE_pct": 58.2961,
+        "BIAS_pct": -39.7418,
+        "delta_vs_base_wape_pp": -3.2514,
+        "note": "k<1 ухудшает и WAPE, и BIAS/fill; вырожденного WAPE-выигрыша от сжатия к нулю не наблюдается."
+      },
+      "decision": "NOT_APPLIED",
+      "reason": "Глобальный leaky подбор k не даёт улучшения; k<1 не минимизирует WAPE здесь и ухудшает bias/fill. Любой глобальный подбор на валидации — diagnostic only (leakage)."
+    },
+    "notes": [
+      "horizon_week в данных константен внутри fold (=1), поэтому сегментация по horizon_week эквивалентна глобальной по прошлым фолдам.",
+      "by_fold_past_folds вырожден (текущий fold не виден в train) => fallback k=1.0.",
+      "by_abc_zero_share_past_folds и by_abc_zero_share_horizon_past_folds ухудшают WAPE значительно (-7.61 п.п., CI [-17.98,-0.83]) из-за нестабильных k на малых сегментах (max k=6.21)."
+    ]
+  },
+  "sign_convention": "delta_wape_pp = WAPE_new - WAPE_base; negative = improvement. Старая конвенция delta_wape_pp_improvement (positive=improvement) заменена.",
+  "winners_ci_excludes_zero_and_negative": []
+}

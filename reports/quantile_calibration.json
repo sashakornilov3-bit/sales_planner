@@ -1,0 +1,694 @@
+{
+  "run_id": "94046e52179a",
+  "purpose": "Диагностика недо-дисперсии M2 и калибровка квантилей (no-leakage: past folds only).",
+  "alphas": [
+    0.05,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    0.95
+  ],
+  "n_rows": 1587,
+  "coverage_raw": [
+    {
+      "alpha_nominal": 0.05,
+      "coverage_empirical": 0.043478260869565216,
+      "gap_empirical_minus_nominal": -0.006521739130434787
+    },
+    {
+      "alpha_nominal": 0.1,
+      "coverage_empirical": 0.23440453686200377,
+      "gap_empirical_minus_nominal": 0.13440453686200377
+    },
+    {
+      "alpha_nominal": 0.2,
+      "coverage_empirical": 0.44549464398235666,
+      "gap_empirical_minus_nominal": 0.24549464398235665
+    },
+    {
+      "alpha_nominal": 0.3,
+      "coverage_empirical": 0.575299306868305,
+      "gap_empirical_minus_nominal": 0.275299306868305
+    },
+    {
+      "alpha_nominal": 0.4,
+      "coverage_empirical": 0.6546943919344675,
+      "gap_empirical_minus_nominal": 0.2546943919344675
+    },
+    {
+      "alpha_nominal": 0.5,
+      "coverage_empirical": 0.7132955261499685,
+      "gap_empirical_minus_nominal": 0.2132955261499685
+    },
+    {
+      "alpha_nominal": 0.6,
+      "coverage_empirical": 0.7781978575929427,
+      "gap_empirical_minus_nominal": 0.1781978575929427
+    },
+    {
+      "alpha_nominal": 0.7,
+      "coverage_empirical": 0.8298676748582231,
+      "gap_empirical_minus_nominal": 0.12986767485822315
+    },
+    {
+      "alpha_nominal": 0.8,
+      "coverage_empirical": 0.8840579710144928,
+      "gap_empirical_minus_nominal": 0.08405797101449275
+    },
+    {
+      "alpha_nominal": 0.9,
+      "coverage_empirical": 0.9294265910523,
+      "gap_empirical_minus_nominal": 0.029426591052299944
+    },
+    {
+      "alpha_nominal": 0.95,
+      "coverage_empirical": 0.9571518588531821,
+      "gap_empirical_minus_nominal": 0.007151858853182147
+    }
+  ],
+  "coverage_calibrated": [
+    {
+      "alpha_nominal": 0.05,
+      "coverage_empirical_raw": 0.043478260869565216,
+      "coverage_empirical_calibrated": 0.024574669187145556,
+      "gap_raw": -0.006521739130434787,
+      "gap_calibrated": -0.025425330812854446
+    },
+    {
+      "alpha_nominal": 0.1,
+      "coverage_empirical_raw": 0.23440453686200377,
+      "coverage_empirical_calibrated": 0.0856962822936358,
+      "gap_raw": 0.13440453686200377,
+      "gap_calibrated": -0.01430371770636421
+    },
+    {
+      "alpha_nominal": 0.2,
+      "coverage_empirical_raw": 0.44549464398235666,
+      "coverage_empirical_calibrated": 0.19596723377441713,
+      "gap_raw": 0.24549464398235665,
+      "gap_calibrated": -0.004032766225582879
+    },
+    {
+      "alpha_nominal": 0.3,
+      "coverage_empirical_raw": 0.575299306868305,
+      "coverage_empirical_calibrated": 0.30245746691871456,
+      "gap_raw": 0.275299306868305,
+      "gap_calibrated": 0.002457466918714568
+    },
+    {
+      "alpha_nominal": 0.4,
+      "coverage_empirical_raw": 0.6546943919344675,
+      "coverage_empirical_calibrated": 0.39697542533081287,
+      "gap_raw": 0.2546943919344675,
+      "gap_calibrated": -0.0030245746691871522
+    },
+    {
+      "alpha_nominal": 0.5,
+      "coverage_empirical_raw": 0.7132955261499685,
+      "coverage_empirical_calibrated": 0.5450535601764335,
+      "gap_raw": 0.2132955261499685,
+      "gap_calibrated": 0.04505356017643347
+    },
+    {
+      "alpha_nominal": 0.6,
+      "coverage_empirical_raw": 0.7781978575929427,
+      "coverage_empirical_calibrated": 0.7051039697542533,
+      "gap_raw": 0.1781978575929427,
+      "gap_calibrated": 0.10510396975425329
+    },
+    {
+      "alpha_nominal": 0.7,
+      "coverage_empirical_raw": 0.8298676748582231,
+      "coverage_empirical_calibrated": 0.8034026465028355,
+      "gap_raw": 0.12986767485822315,
+      "gap_calibrated": 0.1034026465028356
+    },
+    {
+      "alpha_nominal": 0.8,
+      "coverage_empirical_raw": 0.8840579710144928,
+      "coverage_empirical_calibrated": 0.8790170132325141,
+      "gap_raw": 0.08405797101449275,
+      "gap_calibrated": 0.07901701323251409
+    },
+    {
+      "alpha_nominal": 0.9,
+      "coverage_empirical_raw": 0.9294265910523,
+      "coverage_empirical_calibrated": 0.9269061121613107,
+      "gap_raw": 0.029426591052299944,
+      "gap_calibrated": 0.02690611216131067
+    },
+    {
+      "alpha_nominal": 0.95,
+      "coverage_empirical_raw": 0.9571518588531821,
+      "coverage_empirical_calibrated": 0.9565217391304348,
+      "gap_raw": 0.007151858853182147,
+      "gap_calibrated": 0.006521739130434856
+    }
+  ],
+  "pit_histogram_raw": [
+    {
+      "bin_lo": 0.0,
+      "bin_hi": 0.1,
+      "count": 131,
+      "freq": 0.08254568367989919
+    },
+    {
+      "bin_lo": 0.1,
+      "bin_hi": 0.2,
+      "count": 330,
+      "freq": 0.20793950850661624
+    },
+    {
+      "bin_lo": 0.2,
+      "bin_hi": 0.30000000000000004,
+      "count": 452,
+      "freq": 0.2848141146817895
+    },
+    {
+      "bin_lo": 0.30000000000000004,
+      "bin_hi": 0.4,
+      "count": 107,
+      "freq": 0.06742281033396345
+    },
+    {
+      "bin_lo": 0.4,
+      "bin_hi": 0.5,
+      "count": 109,
+      "freq": 0.06868304977945809
+    },
+    {
+      "bin_lo": 0.5,
+      "bin_hi": 0.6000000000000001,
+      "count": 106,
+      "freq": 0.06679269061121614
+    },
+    {
+      "bin_lo": 0.6000000000000001,
+      "bin_hi": 0.7000000000000001,
+      "count": 82,
+      "freq": 0.0516698172652804
+    },
+    {
+      "bin_lo": 0.7000000000000001,
+      "bin_hi": 0.8,
+      "count": 86,
+      "freq": 0.05419029615626969
+    },
+    {
+      "bin_lo": 0.8,
+      "bin_hi": 0.9,
+      "count": 72,
+      "freq": 0.045368620037807186
+    },
+    {
+      "bin_lo": 0.9,
+      "bin_hi": 1.0,
+      "count": 112,
+      "freq": 0.07057340894770006
+    }
+  ],
+  "pit_histogram_calibrated": [
+    {
+      "bin_lo": 0.0,
+      "bin_hi": 0.1,
+      "count": 101,
+      "freq": 0.06364209199747953
+    },
+    {
+      "bin_lo": 0.1,
+      "bin_hi": 0.2,
+      "count": 116,
+      "freq": 0.07309388783868935
+    },
+    {
+      "bin_lo": 0.2,
+      "bin_hi": 0.30000000000000004,
+      "count": 263,
+      "freq": 0.1657214870825457
+    },
+    {
+      "bin_lo": 0.30000000000000004,
+      "bin_hi": 0.4,
+      "count": 91,
+      "freq": 0.0573408947700063
+    },
+    {
+      "bin_lo": 0.4,
+      "bin_hi": 0.5,
+      "count": 148,
+      "freq": 0.09325771896660366
+    },
+    {
+      "bin_lo": 0.5,
+      "bin_hi": 0.6000000000000001,
+      "count": 330,
+      "freq": 0.20793950850661624
+    },
+    {
+      "bin_lo": 0.6000000000000001,
+      "bin_hi": 0.7000000000000001,
+      "count": 155,
+      "freq": 0.0976685570258349
+    },
+    {
+      "bin_lo": 0.7000000000000001,
+      "bin_hi": 0.8,
+      "count": 94,
+      "freq": 0.05923125393824827
+    },
+    {
+      "bin_lo": 0.8,
+      "bin_hi": 0.9,
+      "count": 101,
+      "freq": 0.06364209199747953
+    },
+    {
+      "bin_lo": 0.9,
+      "bin_hi": 1.0,
+      "count": 188,
+      "freq": 0.11846250787649654
+    }
+  ],
+  "pit_uniform_reference_freq": 0.1,
+  "calibration": {
+    "method": "conformal_residual_quantile_past_folds + monotonic sort",
+    "no_leakage": true,
+    "details": [
+      {
+        "fold": 1,
+        "alpha": 0.05,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.1,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.2,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.3,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.4,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.5,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.6,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.7,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.8,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.9,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 1,
+        "alpha": 0.95,
+        "offset": 0.0,
+        "n_cal": 0,
+        "method": "none_fallback_raw"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.05,
+        "offset": 3.3330531677106423e-34,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.1,
+        "offset": 0.0,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.2,
+        "offset": 0.0,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.3,
+        "offset": 0.0,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.4,
+        "offset": -2.7203752303383222e-14,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.5,
+        "offset": -0.0001305739845846126,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.6,
+        "offset": -0.0014689573265768913,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.7,
+        "offset": -0.003329636606907626,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.8,
+        "offset": -0.008252126690979016,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.9,
+        "offset": -0.036198518943691575,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 2,
+        "alpha": 0.95,
+        "offset": -0.2066370361291504,
+        "n_cal": 395,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.05,
+        "offset": 3.317368542260084e-33,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.1,
+        "offset": 0.0,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.2,
+        "offset": 0.0,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.3,
+        "offset": 0.0,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.4,
+        "offset": -2.7313349481194026e-15,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.5,
+        "offset": -0.0001305739845846126,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.6,
+        "offset": -0.0014363138304307377,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.7,
+        "offset": -0.003329636606907626,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.8,
+        "offset": -0.008238959348956547,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.9,
+        "offset": -0.036198518943691575,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 3,
+        "alpha": 0.95,
+        "offset": -0.2066370361291504,
+        "n_cal": 791,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.05,
+        "offset": 3.3330531677106423e-34,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.1,
+        "offset": 0.0,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.2,
+        "offset": 0.0,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.3,
+        "offset": 0.0,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.4,
+        "offset": -5.0220967744670315e-26,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.5,
+        "offset": -9.793048843845952e-05,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.6,
+        "offset": -0.0014363138304307377,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.7,
+        "offset": -0.003329636606907626,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.8,
+        "offset": -0.008234315339232358,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.9,
+        "offset": -0.03614768281563242,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      },
+      {
+        "fold": 4,
+        "alpha": 0.95,
+        "offset": -0.19803732887517042,
+        "n_cal": 1189,
+        "method": "conformal_residual_quantile_past_folds"
+      }
+    ]
+  },
+  "metrics_raw": {
+    "WAPE_q50_pct": 55.70301408557113,
+    "EabsY_minus_q50_integral_total_pct": 34.985226033973085,
+    "EabsY_minus_q50_integral_nonzero_component_pct": 28.127238075491633,
+    "realized_abs_y_minus_q50_nonzero_component_pct": 50.058962278838194,
+    "realized_abs_y_minus_q50_total_pct": 55.70301408557113,
+    "sum_y": 2670873.0
+  },
+  "metrics_calibrated": {
+    "WAPE_q50_pct": 55.70301322478569,
+    "EabsY_minus_q50_integral_total_pct": 34.984823020782095,
+    "EabsY_minus_q50_integral_nonzero_component_pct": 28.12707877127998,
+    "realized_abs_y_minus_q50_nonzero_component_pct": 50.05896317399326,
+    "realized_abs_y_minus_q50_total_pct": 55.70301322478569,
+    "sum_y": 2670873.0
+  },
+  "discrepancy_explained": {
+    "raw_integral_nonzero_pct": 28.127238075491633,
+    "raw_realized_q50_nonzero_pct": 50.058962278838194,
+    "raw_gap_pp": 21.93172420334656,
+    "conformal_integral_nonzero_pct": 28.12707877127998,
+    "conformal_realized_q50_nonzero_pct": 50.05896317399326,
+    "conformal_gap_pp": 21.93188440271328,
+    "isotonic_integral_nonzero_pct": 26.820693419922392,
+    "isotonic_realized_q50_nonzero_pct": 60.20771877344146,
+    "isotonic_gap_pp": 33.38702535351907,
+    "numeric_explanation": [
+      "Raw: coverage сильно выше номинала для низких квантилей (alpha=0.2 -> empirical 0.4455, gap +0.2455) => квантили смещены/форма неверна; PIT скучен в бине 0.2-0.3 (28.5%).",
+      "Conformal (per-alpha residual shift, past folds): смещения ~0 (median -0.0001, q0.9 -0.036) — почти не меняет интеграл/realized; покрытие частично улучшено, но форма распределения не исправлена.",
+      "Isotonic CDF mapping (past folds): покрытие близко к номиналу (gaps в пределах +-0.06), но median/q50 сдвинулся (WAPE 63.48% > 55.70%) и integral стал 31.61% total / 26.82% nonzero при realized 63.48%/60.21% — разрыв 33.39 п.п. сохраняется.",
+      "Вывод: разрыв integral vs realized не объясняется только miscalibration уровней; доминирует ошибка условной медианы/формы распределения (model misspecification + intermittency). Integral после калибровки = оценка модельной условной дисперсии (~26.8-28.1 п.п. nonzero), realized = фактическая ошибка медианы (~50-60 п.п. nonzero)."
+    ]
+  },
+  "isotonic_calibration": {
+    "method": "isotonic_CDF_mapping_past_folds (map nominal alpha to empirical-coverage-calibrated alpha via interpolation; monotonic)",
+    "no_leakage": true,
+    "coverage": [
+      {
+        "alpha": 0.05,
+        "cov": 0.0517,
+        "gap": 0.0017
+      },
+      {
+        "alpha": 0.1,
+        "cov": 0.0945,
+        "gap": -0.0055
+      },
+      {
+        "alpha": 0.2,
+        "cov": 0.2256,
+        "gap": 0.0256
+      },
+      {
+        "alpha": 0.3,
+        "cov": 0.3604,
+        "gap": 0.0604
+      },
+      {
+        "alpha": 0.4,
+        "cov": 0.3875,
+        "gap": -0.0125
+      },
+      {
+        "alpha": 0.5,
+        "cov": 0.5438,
+        "gap": 0.0438
+      },
+      {
+        "alpha": 0.6,
+        "cov": 0.6534,
+        "gap": 0.0534
+      },
+      {
+        "alpha": 0.7,
+        "cov": 0.7353,
+        "gap": 0.0353
+      },
+      {
+        "alpha": 0.8,
+        "cov": 0.811,
+        "gap": 0.011
+      },
+      {
+        "alpha": 0.9,
+        "cov": 0.903,
+        "gap": 0.003
+      },
+      {
+        "alpha": 0.95,
+        "cov": 0.9527,
+        "gap": 0.0027
+      }
+    ],
+    "metrics": {
+      "WAPE_q50_pct": 63.47554405273152,
+      "EabsY_minus_q50_integral_total_pct": 31.607695884679753,
+      "EabsY_minus_q50_integral_nonzero_component_pct": 26.820693419922392,
+      "realized_abs_y_minus_q50_nonzero_component_pct": 60.20771877344146,
+      "realized_abs_y_minus_q50_total_pct": 63.47554405273152
+    }
+  }
+}

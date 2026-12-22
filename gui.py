@@ -34,7 +34,9 @@ from workflow import (
     run_ml_export,
     run_ml_features,
     run_ml_monthly_backtest,
+    run_ml_noise_floor,
     run_ml_predict,
+    run_ml_promo_split_report,
     run_ml_quick_forecast,
     run_ml_train,
     run_season,
@@ -54,12 +56,15 @@ COMMANDS = (
 ML_COMMANDS = (
     ("ml-features", "1. Подготовить данные"),
     ("ml-train", "2. Обучить модель"),
+    ("ml-train-hurdle", "2b. Обучить hurdle (риск-прерывистый спрос)"),
     ("ml-ets", "3. Сравнить с ETS"),
     ("ml-evaluate", "4. Проверить качество"),
+    ("ml-promo-split", "4b. Promo/nonpromo раздельно"),
     ("ml-monthly-backtest", "5. KPI портфель×месяц"),
     ("ml-predict", "6. Сделать прогноз"),
     ("ml-audit", "7. Проверить утечки"),
     ("ml-export", "8. Выгрузить в Excel"),
+    ("ml-noise-floor", "9. Диагностика пола WAPE"),
 )
 
 DASHBOARD_TABS = (
@@ -67,6 +72,7 @@ DASHBOARD_TABS = (
     "Реестр",
     "Метрики",
     "Вклад в ошибку",
+    "Пол WAPE (M1-M3)",
     "Прогноз",
     "Аудит",
     "Данные и качество",
@@ -177,19 +183,24 @@ ML_BUTTON_HINTS = {
     "Обзор ML": "Выбрать файл с данными для ML.",
     "1. Подготовить данные": "Проверить файл и подготовить признаки для модели. Обычно это необязательный шаг — обучение сделает подготовку само.",
     "2. Обучить модель": "Главная кнопка: модель обучается на истории и сохраняет запуск. После этого заполнится «Номер запуска».",
+    "2b. Обучить hurdle (риск-прерывистый спрос)": "Эксперимент WAPE-плана (п.2): двухступенчатая модель P(y>0)*E[y|y>0] для прерывистого спроса. Использует configs/model_hierarchical_hurdle.yaml. Запуск создаёт новый run_id; сравнивать только по сопоставимому протоколу.",
     "3. Сравнить с ETS": "Дополнительная проверка: сравнить модель с простым ETS-бенчмарком. Может занять долго, запускать не обязательно.",
     "4. Проверить качество": "Показать качество модели (ошибка WAPE/MASE). Нужен номер запуска.",
+    "4b. Promo/nonpromo раздельно": "Фиксация контракта (п.1): показывает WAPE/BIAS отдельно для promo, nonpromo и all rows (gross и nonpromo target). Нужен run_id.",
     "5. KPI портфель×месяц": "Проверить главную цель: ошибка по всему портфелю за месяц < 5% (среднее по фолдам и pooled). Номер запуска не нужен — проверка считается по факту.",
     "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Нужен номер запуска (или берётся последний).",
     "7. Проверить утечки": "Техническая проверка: не подсматривала ли модель в будущее. Обычно нужна перед доверием к результату.",
     "8. Выгрузить в Excel": "Сохранить прогноз и данные запуска в Excel-файл.",
     "Смещение после среза": "Сравнить прогноз с фактом после среза и показать bias/WAPE. Нужен run_id и прогноз.",
+    "9. Диагностика пола WAPE": "Локальная диагностика (M1/M2/M3 proxy): показывает шум/нижнюю-верхнюю оценку и алгебраический пол. Не меняет модель и KPI. Результат — справка для решения человеком.",
+    "Пол WAPE (диагностика)": "Локальная диагностика (M1/M2/M3 proxy): шум/пол ошибки по выбранному run. Не меняет модель и KPI.",
     "Не учитывать промо": "Быстро переключить: будущие промо не учитываются. Обучение не запускается.",
     "Учитывать промо по истории": "Быстро переключить: будущие промо учитываются по прошлым периодам. Обучение не запускается.",
 }
 
 ML_CONFIG_PRESETS = {
     "Обычный режим (рекомендуется)": "configs/model_hierarchical.yaml",
+    "Hurdle: прерывистый спрос (WAPE-план п.2)": "configs/model_hierarchical_hurdle.yaml",
     "Экспериментальный режим (для редких продаж)": "configs/model_hierarchical_exp_r3.yaml",
     "Проверка плана по месяцам (<5%)": "configs/model_monthly.yaml",
     "Старый дневной режим": "configs/model.yaml",
@@ -893,14 +904,125 @@ def dashboard_sections(context: dict[str, Any]) -> list[dict[str, Any]]:
         },
     ]
 
+    contribution = context.get("error_contribution") or {}
+    contribution_rows = []
+    for row in (contribution.get("priority_ranking") or [])[:20]:
+        contribution_rows.append(
+            {
+                "Приоритет": row.get("priority_by_pp"),
+                "Разрез": row.get("dimension"),
+                "Бакет": row.get("bucket"),
+                "Вклад, п.п.": _display(row.get("contribution_pp")),
+                "Доля ошибки, %": _display(row.get("share_of_total_error_pct")),
+                "WAPE бакета, %": _display(row.get("WAPE_bucket_pp")),
+                "Нужный WAPE для acceptance, %": _display(
+                    row.get("WAPE_needed_for_acceptance_pp")
+                ),
+                "N": row.get("rows"),
+                "Σy": _display(row.get("sum_y")),
+            }
+        )
+    contribution_sections: list[dict[str, Any]] = [
+        {
+            "title": "Сводка вклада в ошибку",
+            "caption": (
+                "contribution_pp(bucket) = (Σ|y|_bucket/Σ|y|_total)·WAPE_bucket·100; "
+                "приоритет по вкладу в п.п., а не по WAPE бакета."
+            ),
+            "rows": summary_rows(
+                [
+                    ("WAPE total, п.п.", _display(contribution.get("WAPE_total_pp"))),
+                    (
+                        "Порог acceptance WAPE, п.п.",
+                        _display(contribution.get("acceptance_wape_pp")),
+                    ),
+                    ("Формула", contribution.get("formula")),
+                    ("Контроль", "сумма вкладов = WAPE_total (невязка < 1e-9)"),
+                ]
+            ),
+        },
+        {
+            "title": "Приоритеты по вкладу (п.п.)",
+            "rows": contribution_rows or [values_row("Статус", "Разрез вклада не рассчитан")],
+        },
+    ]
+
+    nf = context.get("noise_floor") or {}
+    nf_rows = []
+    if nf:
+        m1 = nf.get("m1") or {}
+        m2 = nf.get("m2") or {}
+        m3 = nf.get("m3") or {}
+        nf_rows = [
+            {"Метод": "M1 Реплика по ISO-неделе (прошлые годы)", "Тип": "seasonal baseline proxy", "Значение %": _display(m1.get("wape_total_pct")), "Детали": f"grain={_display(m1.get('grain'))}; coverage { _display(m1.get('coverage_pct')) }% ({_display(m1.get('matched_rows'))}/{_display(m1.get('eligible_rows'))}); nonzero { _display(m1.get('wape_nonzero_component_pp')) } pp + dust { _display(m1.get('dust_component_pp')) } pp; { _display(m1.get('reason')) }"},
+            {"Метод": "M2 Realized q50", "Тип": "realized model error", "Значение %": _display(m2.get("realized_q50_wape_pct")), "Детали": "фактическая |y-q50|/A"},
+            {"Метод": "M2 Покрытие квантилей (raw)", "Тип": "quantile diagnostic", "Значение %": _display(((m2.get('coverage') or [{}])[1].get('empirical')*100) if isinstance(m2.get('coverage'), list) and len(m2.get('coverage'))>1 and (m2.get('coverage') or [{}])[1].get('empirical') is not None else None), "Детали": f"empirical coverage q50 (номинал 50%); realized q50 WAPE = { _display(m2.get('realized_q50_wape_pct')) }%"},
+            {"Метод": "M3 Tweedie median (reference)", "Тип": "upper-bound proxy", "Значение %": _display(m3.get("reference_m3_total_pct")), "Детали": f"zero_share { _display(m3.get('zero_share_pct')) }%"},
+            {"Метод": "Алгебраический пол WAPE-|BIAS|", "Тип": "algebraic", "Значение %": _display(nf.get("algebraic_floor_wape_minus_abs_bias_pct")), "Детали": f"WAPE { _display(nf.get('wape_pct')) }%, BIAS { _display(nf.get('bias_pct')) }%"},
+        ]
+    noise_floor_sections: list[dict[str, Any]] = [
+        {
+            "title": "Пол/шум WAPE (M1–M3, proxy)",
+            "caption": "Диагностика, не меняет модель/метрику. M1/M2/M3 — proxy; M2 integral НЕ является realized floor.",
+            "rows": nf_rows or [values_row("Статус", "Нет отчёта. Нажмите «Пол WAPE (диагностика)» в блоке ML.")],
+        },
+        {
+            "title": "Вердикт",
+            "rows": summary_rows([
+                ("Достижимость 35%", ((nf.get("verdict") or {}).get("achievability_35pct") or "НЕТ ДАННЫХ")),
+                ("Пояснение", ((nf.get("verdict") or {}).get("text") or "Сначала запустите диагностику.")),
+                ("Run", nf.get("run_id")),
+            ]),
+        },
+    ]
+    for dim in contribution.get("dimensions") or []:
+        rows = []
+        for row in dim.get("rows") or []:
+            rows.append(
+                {
+                    "Приоритет": row.get("priority_by_pp"),
+                    "Бакет": row.get("bucket"),
+                    "N": row.get("rows"),
+                    "Σy": _display(row.get("sum_y")),
+                    "Доля факта, %": _display(
+                        (row.get("weight_share_of_actual") or 0) * 100.0
+                        if isinstance(row.get("weight_share_of_actual"), (int, float))
+                        else row.get("weight_share_of_actual")
+                    ),
+                    "WAPE бакета, %": _display(
+                        (row.get("WAPE_bucket") or 0) * 100.0
+                        if isinstance(row.get("WAPE_bucket"), (int, float))
+                        else row.get("WAPE_bucket")
+                    ),
+                    "Вклад в WAPE, п.п.": _display(row.get("contribution_pp")),
+                    "Доля ошибки, %": _display(row.get("share_of_total_error_pct")),
+                    "Нужный WAPE для acceptance, %": _display(
+                        row.get("WAPE_needed_for_acceptance_pp")
+                    ),
+                }
+            )
+        contribution_sections.append(
+            {
+                "title": f"Разрез: {dim.get('dimension')}",
+                "caption": (
+                    f"сумма вкладов={_display(dim.get('contribution_sum_pp'))} п.п.; "
+                    f"WAPE_total={_display(dim.get('total_wape_pp'))} п.п.; "
+                    f"невязка={_display(dim.get('residual_pp'))} п.п."
+                ),
+                "rows": rows or [values_row("Статус", "Нет данных")],
+            }
+        )
+
     return [
         {"title": DASHBOARD_TABS[0], "sections": overview_sections},
         {"title": DASHBOARD_TABS[1], "sections": registry_sections},
         {"title": DASHBOARD_TABS[2], "sections": metrics_sections},
-        {"title": DASHBOARD_TABS[3], "sections": forecast_sections},
-        {"title": DASHBOARD_TABS[4], "sections": audit_sections},
-        {"title": DASHBOARD_TABS[5], "sections": data_sections},
-        {"title": DASHBOARD_TABS[6], "sections": manifest_sections},
+        {"title": DASHBOARD_TABS[3], "sections": contribution_sections},
+        {"title": DASHBOARD_TABS[4], "sections": noise_floor_sections},
+        {"title": DASHBOARD_TABS[5], "sections": forecast_sections},
+        {"title": DASHBOARD_TABS[6], "sections": audit_sections},
+        {"title": DASHBOARD_TABS[7], "sections": data_sections},
+        {"title": DASHBOARD_TABS[8], "sections": manifest_sections},
     ]
 
 
@@ -1914,6 +2036,7 @@ class App(tk.Tk):
                 ("Получить прогноз", self._run_ml_quick_forecast, True),
                 ("Сохранить в Excel", lambda: self._run_ml_command("ml-export"), False),
                 ("Проверить план на месяц (<5%)", lambda: self._run_ml_command("ml-monthly-backtest"), False),
+                ("Пол WAPE (диагностика)", lambda: self._run_ml_command("ml-noise-floor"), False),
                 ("Дашборд", self._open_dashboard, False),
             ]
         ):
@@ -1928,7 +2051,7 @@ class App(tk.Tk):
             if hint:
                 _bind_tooltip(button, hint)
             self._buttons.append(button)
-        for column in range(4):
+        for column in range(5):
             main_actions.columnconfigure(column, weight=1)
 
         progress_row = ttk.Frame(simple, style="Card.TFrame")
@@ -2749,6 +2872,15 @@ class App(tk.Tk):
                     progress=progress,
                     overrides=params["overrides"],
                 ),
+                "ml-train-hurdle": lambda: run_ml_train(
+                    "configs/model_hierarchical_hurdle.yaml",
+                    params["seed"],
+                    params["input_path"],
+                    params["metric"],
+                    params["as_of"],
+                    progress=progress,
+                    overrides=params["overrides"],
+                ),
                 "ml-ets": lambda: run_ml_ets(
                     params["config_path"],
                     params["run_id"],
@@ -2760,6 +2892,11 @@ class App(tk.Tk):
                     params["run_id"],
                     params["segments"],
                     progress=progress,
+                    overrides=params["overrides"],
+                ),
+                "ml-promo-split": lambda: run_ml_promo_split_report(
+                    params["config_path"],
+                    params["run_id"],
                     overrides=params["overrides"],
                 ),
                 "ml-monthly-backtest": lambda: run_ml_monthly_backtest(
@@ -2798,6 +2935,11 @@ class App(tk.Tk):
                     params["run_id"],
                     params["horizon"],
                     params["segments"],
+                ),
+                "ml-noise-floor": lambda: run_ml_noise_floor(
+                    params["config_path"],
+                    params["run_id"],
+                    progress=progress,
                 ),
             }
             return actions[name]()

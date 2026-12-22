@@ -1,0 +1,91 @@
+{
+  "run_id": "94046e52179a",
+  "schema": "v1_horizon_1_week (see validation_schema_v2 note)",
+  "purpose": "Noise floor v3: после калибровки квантилей; пол публикуется только после калибровки.",
+  "current": {
+    "WAPE_total_pct": 55.04474592020849,
+    "WAPE_nonzero_component_pct": 49.39644716645094,
+    "dust_zero_component_pct": 5.648298753757546,
+    "acceptance_wape_pct": 35.0
+  },
+  "entity_median_benchmark_NOT_FLOOR": {
+    "value_pct": 56.68828132224931,
+    "label": "BENCHMARK_НЕ_ПОЛ"
+  },
+  "m1_replicas_LOWER_BOUND_PROXY": {
+    "nonzero_component_pct": 29.84269562798381,
+    "total_oracle_dust_pct": 29.84269562798381,
+    "total_actual_dust_pct": 35.49099438174136,
+    "coverage_nonzero_pct": 83.08943089430895
+  },
+  "m2_quantiles": {
+    "raw": {
+      "WAPE_q50_pct": 55.70301408557113,
+      "EabsY_minus_q50_integral_total_pct": 34.985226033973085,
+      "EabsY_minus_q50_integral_nonzero_component_pct": 28.127238075491633,
+      "realized_abs_y_minus_q50_nonzero_component_pct": 50.058962278838194,
+      "realized_abs_y_minus_q50_total_pct": 55.70301408557113,
+      "sum_y": 2670873.0
+    },
+    "conformal_calibrated": {
+      "WAPE_q50_pct": 55.70301322478569,
+      "EabsY_minus_q50_integral_total_pct": 34.984823020782095,
+      "EabsY_minus_q50_integral_nonzero_component_pct": 28.12707877127998,
+      "realized_abs_y_minus_q50_nonzero_component_pct": 50.05896317399326,
+      "realized_abs_y_minus_q50_total_pct": 55.70301322478569,
+      "sum_y": 2670873.0
+    },
+    "isotonic_calibrated": {
+      "WAPE_q50_pct": 63.47554405273152,
+      "EabsY_minus_q50_integral_total_pct": 31.607695884679753,
+      "EabsY_minus_q50_integral_nonzero_component_pct": 26.820693419922392,
+      "realized_abs_y_minus_q50_nonzero_component_pct": 60.20771877344146,
+      "realized_abs_y_minus_q50_total_pct": 63.47554405273152
+    },
+    "label": "MODEL_CONDITIONAL_DISPERSION_PROXY_NOT_FLOOR",
+    "selected_for_floor_after_calibration": "isotonic_calibrated (best coverage calibration)"
+  },
+  "m3_tweedie_UPPER_BOUND_PROXY": {
+    "nonzero_component_pct": 74.87176179318956,
+    "total_pct": 85.00064012582348,
+    "median_is_zero_share": 0.9817265280403277
+  },
+  "floor_v3_after_calibration": {
+    "formula": "floor_total = floor_nonzero_component + minimally_achievable_dust",
+    "nonzero_component_options_pct": {
+      "m1_lower_bound_proxy": 29.84269562798381,
+      "m2_isotonic_integral_nonzero": 26.820693419922392,
+      "m2_isotonic_realized_q50_nonzero": 60.20771877344146,
+      "m3_upper_bound_median_objective": 74.87176179318956
+    },
+    "actual_dust_pct": 5.648298753757546,
+    "floor_total_with_actual_dust_pct": {
+      "m1_lower_bound_proxy": 35.49099438174136,
+      "m2_isotonic_integral_plus_actual_dust": 32.46899217367994,
+      "m2_isotonic_realized_q50_total": 63.47554405273152,
+      "m3_upper_bound": 80.5200605469471
+    },
+    "published_floor_note": "Публикуется ПОСЛЕ калибровки. Диапазон оценок широк: 32.47% (M2 integral+actual dust, dispersion proxy) до 80.52% (M3 upper bound median objective). M2 realized q50 после isotonic=63.48% (хуже базового)."
+  },
+  "achievability_35pct": {
+    "verdict": "NOT_PROVEN_ACHIEVABLE_AND_NOT_PROVEN_IMPOSSIBLE",
+    "reason": "После калибровки M2 integral+actual dust = 32.47% (ниже 35%, но это dispersion proxy, не realized floor) и M1 lower bound = 35.49% (~на границе при actual dust). Realized calibrated q50 = 63.48%, текущая модель 55.04%. M3 upper bound 80.52%. Достижимость 35% на этом grain не доказана; требуется grain/target/aggregation change или доказательство через реализуемую модель."
+  },
+  "discrepancy_integral_vs_realized_explained": {
+    "raw_integral_nonzero_pct": 28.127238075491633,
+    "raw_realized_q50_nonzero_pct": 50.058962278838194,
+    "raw_gap_pp": 21.93172420334656,
+    "conformal_integral_nonzero_pct": 28.12707877127998,
+    "conformal_realized_q50_nonzero_pct": 50.05896317399326,
+    "conformal_gap_pp": 21.93188440271328,
+    "isotonic_integral_nonzero_pct": 26.820693419922392,
+    "isotonic_realized_q50_nonzero_pct": 60.20771877344146,
+    "isotonic_gap_pp": 33.38702535351907,
+    "numeric_explanation": [
+      "Raw: coverage сильно выше номинала для низких квантилей (alpha=0.2 -> empirical 0.4455, gap +0.2455) => квантили смещены/форма неверна; PIT скучен в бине 0.2-0.3 (28.5%).",
+      "Conformal (per-alpha residual shift, past folds): смещения ~0 (median -0.0001, q0.9 -0.036) — почти не меняет интеграл/realized; покрытие частично улучшено, но форма распределения не исправлена.",
+      "Isotonic CDF mapping (past folds): покрытие близко к номиналу (gaps в пределах +-0.06), но median/q50 сдвинулся (WAPE 63.48% > 55.70%) и integral стал 31.61% total / 26.82% nonzero при realized 63.48%/60.21% — разрыв 33.39 п.п. сохраняется.",
+      "Вывод: разрыв integral vs realized не объясняется только miscalibration уровней; доминирует ошибка условной медианы/формы распределения (model misspecification + intermittency). Integral после калибровки = оценка модельной условной дисперсии (~26.8-28.1 п.п. nonzero), realized = фактическая ошибка медианы (~50-60 п.п. nonzero)."
+    ]
+  }
+}

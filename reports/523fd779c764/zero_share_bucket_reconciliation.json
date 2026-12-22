@@ -1,0 +1,105 @@
+{
+  "run_id": "523fd779c764",
+  "actual_col": "y_true_nonpromo",
+  "pred_col": "y_pred_nonpromo_raw",
+  "total_rows": 9587,
+  "total_sum_y": 22244399.0,
+  "total_sum_abs_error": 13878115.49375365,
+  "pooled_wape_pct": 62.389258049874265,
+  "schemas": {
+    "md_4bucket_canonical": {
+      "schema": "md_4bucket_canonical",
+      "mass_definition": "share_actual_pct = sum(|y|)_bucket / sum(|y|)_total * 100",
+      "contribution_definition": "contribution_pp = sum(|y-yhat|)_bucket / sum(|y|)_total * 100",
+      "buckets": [
+        {
+          "bucket": "(0-30%]",
+          "rows": 3360,
+          "sum_y": 14466956.0,
+          "share_actual_pct": 65.0363986008343,
+          "wape_pct": 54.46327213719664,
+          "bias_pct": -29.432398042621376,
+          "contribution_pp": 35.420950758204334,
+          "share_error_pct": 56.774117637187906
+        },
+        {
+          "bucket": "(30-60%]",
+          "rows": 1953,
+          "sum_y": 4138388.0,
+          "share_actual_pct": 18.604179865682145,
+          "wape_pct": 96.17280814141554,
+          "bias_pct": -57.56871728803985,
+          "contribution_pp": 17.89216220850635,
+          "share_error_pct": 28.6782737409752
+        },
+        {
+          "bucket": "(60-100%]",
+          "rows": 3979,
+          "sum_y": 1286034.0,
+          "share_actual_pct": 5.781383439489645,
+          "wape_pct": 101.25947955566576,
+          "bias_pct": -71.2989732605743,
+          "contribution_pp": 5.854198781944663,
+          "share_error_pct": 9.383344128351052
+        },
+        {
+          "bucket": "0% (no zeros)",
+          "rows": 295,
+          "sum_y": 2353021.0,
+          "share_actual_pct": 10.578038093993907,
+          "wape_pct": 30.45882679367838,
+          "bias_pct": -18.17139970259472,
+          "contribution_pp": 3.221946301218922,
+          "share_error_pct": 5.164264493485855
+        }
+      ],
+      "sum_share_actual_pct": 100.0,
+      "sum_contribution_pp": 62.38925804987427,
+      "sum_share_error_pct": 100.00000000000001,
+      "pooled_wape_pct": 62.389258049874265,
+      "sum_contribution_equals_pooled_wape": true
+    },
+    "evaluate_py_3bucket_current": {
+      "schema": "evaluate_py_3bucket_current",
+      "mass_definition": "share_actual_pct = sum(|y|)_bucket / sum(|y|)_total * 100",
+      "contribution_definition": "contribution_pp = sum(|y-yhat|)_bucket / sum(|y|)_total * 100",
+      "buckets": [
+        {
+          "bucket": "30-60%",
+          "rows": 1953,
+          "sum_y": 4138388.0,
+          "share_actual_pct": 18.604179865682145,
+          "wape_pct": 96.17280814141554,
+          "bias_pct": -57.56871728803985,
+          "contribution_pp": 17.89216220850635,
+          "share_error_pct": 28.6782737409752
+        },
+        {
+          "bucket": "<=30%",
+          "rows": 3655,
+          "sum_y": 16819977.0,
+          "share_actual_pct": 75.61443669482821,
+          "wape_pct": 51.105184074017316,
+          "bias_pct": -27.857047162233854,
+          "contribution_pp": 38.642897059423255,
+          "share_error_pct": 61.93838213067375
+        },
+        {
+          "bucket": ">60%",
+          "rows": 3979,
+          "sum_y": 1286034.0,
+          "share_actual_pct": 5.781383439489645,
+          "wape_pct": 101.25947955566576,
+          "bias_pct": -71.2989732605743,
+          "contribution_pp": 5.854198781944663,
+          "share_error_pct": 9.383344128351052
+        }
+      ],
+      "sum_share_actual_pct": 100.0,
+      "sum_contribution_pp": 62.389258049874265,
+      "sum_share_error_pct": 100.0,
+      "pooled_wape_pct": 62.389258049874265,
+      "sum_contribution_equals_pooled_wape": true
+    }
+  }
+}

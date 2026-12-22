@@ -253,6 +253,67 @@ footer { color:var(--muted); font-size:13px; padding:0 32px 32px; text-align:cen
 </table>
 </div>
 {% if acceptance.reasons %}<p class="fail">Причины: {{ acceptance.reasons | join('; ') }}</p>{% endif %}
+
+<h3>Горизонт (v2 passport)</h3>
+{% if horizon_passport and horizon_passport.rows %}
+<p class="muted">Schema: {{ horizon_passport.schema or '' }}. Identity: {{ horizon_passport.identity or 'WAPE_pct = nonzero_component_pp + zero_component_pp' }}</p>
+<table>
+  <tr><th>horizon</th><th>rows</th><th>Σy</th><th>Σŷ</th><th>F/A</th><th>WAPE %</th><th>BIAS %</th><th>nonzero pp</th><th>zero pp</th><th>fill %</th><th>deficit periods %</th><th>under %A</th><th>over %A</th><th>value WAPE %</th><th>MASE</th><th>coverage 80%</th></tr>
+  {% for r in horizon_passport.rows %}
+  <tr>
+    <td>{{ r.horizon_week }}</td><td>{{ r.rows }}</td><td>{{ '%.0f'|format(r.sum_actual or 0) }}</td><td>{{ '%.3f'|format(r.sum_pred or 0) }}</td><td>{{ '%.4f'|format(r.F_over_A or 0) }}</td><td>{{ '%.4f'|format(r.WAPE_pct or 0) }}</td><td>{{ '%.4f'|format(r.BIAS_pct or 0) }}</td><td>{{ '%.4f'|format(r.nonzero_component_pp or 0) }}</td><td>{{ '%.4f'|format(r.zero_component_pp or 0) }}</td><td>{{ '%.2f'|format(r.fill_rate_pct or 0) }}</td><td>{{ '%.2f'|format(r.deficit_period_share_pct or 0) }}</td><td>{{ '%.4f'|format(r.underforecast_mass_share_pct_of_A or 0) }}</td><td>{{ '%.4f'|format(r.overforecast_mass_share_pct_of_A or 0) }}</td><td>{{ '%.4f'|format(r.value_WAPE_pct or 0) }}</td><td>{{ '%.4f'|format(r.MASE or 0) }}</td><td>{{ '%.2f'|format(r.interval_coverage_80_pct or 0) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">Паспорт горизонта не найден для выбранного run.</p>
+{% endif %}
+
+<h3>Пол/шум WAPE (M1–M3, proxy)</h3>
+{% set nf = noise_floor or {} %}
+{% if nf and nf.run_id %}
+<p class="muted">Диагностика, не меняет модель/метрику. M1/M2/M3 — proxy; M2 integral НЕ realized floor. Решение по KPI — человек.</p>
+<table>
+  <tr><th>Метод</th><th>Тип</th><th>Значение %</th><th>Детали</th></tr>
+  <tr><td>M1 Реплики entity×ISO-week (>=2 лет)</td><td>lower-bound proxy</td><td>{{ '%.4f'|format((nf.m1 or {}).get('wape_total_pct') or 0) }}</td><td>coverage {{ '%.2f'|format((nf.m1 or {}).get('coverage_pct') or 0) }}% ({{ (nf.m1 or {}).get('matched_rows',0) }}/{{ (nf.m1 or {}).get('eligible_rows',0) }}), nonzero {{ '%.4f'|format((nf.m1 or {}).get('wape_nonzero_component_pp') or 0) }} pp + dust {{ '%.4f'|format((nf.m1 or {}).get('dust_component_pp') or 0) }} pp</td></tr>
+  <tr><td>M2 Realized q50</td><td>realized model error</td><td>{{ '%.4f'|format((nf.m2 or {}).get('realized_q50_wape_pct') or 0) }}</td><td>фактическая |y-q50|/A</td></tr>
+  <tr><td>M2 Coverage q50 (raw)</td><td>quantile diagnostic</td><td>{{ '%.4f'|format((nf.m2 or {}).get('realized_q50_wape_pct') or 0) }}</td><td>realized q50 WAPE; coverage/PIT см. JSON (полная калибровка — отдельный отчёт)</td></tr>
+  <tr><td>M3 Tweedie median (reference)</td><td>upper-bound proxy</td><td>{{ '%.4f'|format((nf.m3 or {}).get('reference_m3_total_pct') or 0) }}</td><td>zero_share {{ '%.2f'|format((nf.m3 or {}).get('zero_share_pct') or 0) }}%</td></tr>
+  <tr><td>Алгебраический пол WAPE-|BIAS|</td><td>algebraic</td><td>{{ '%.4f'|format(nf.get('algebraic_floor_wape_minus_abs_bias_pct') or 0) }}</td><td>WAPE {{ '%.4f'|format(nf.get('wape_pct') or 0) }}%, BIAS {{ '%.4f'|format(nf.get('bias_pct') or 0) }}%</td></tr>
+</table>
+<p><b>Вердикт:</b> {{ (nf.verdict or {}).get('achievability_35pct','') }} — {{ (nf.verdict or {}).get('text','') }}</p>
+{% else %}
+<p class="muted">Отчёт не найден. Запустите «Пол WAPE (диагностика)» в блоке ML (кнопка 9 / «Пол WAPE»), затем обновите дашборд.</p>
+{% endif %}
+
+<h3>Вклад в ошибку (обязательно)</h3>
+<p class="muted">Формула: {{ error_contribution.formula or 'contribution_pp(bucket) = (Σ|y|_bucket/Σ|y|_total)·WAPE_bucket·100' }}. Приоритет по вкладу в п.п., не по WAPE бакета. Сумма вкладов по каждому разрезу должна совпасть с WAPE_total (невязка &lt; 1e-9).</p>
+<div class="grid">
+<div class="kpi">WAPE total <b>{{ "%.4f"|format(error_contribution.WAPE_total_pp|float) if error_contribution.WAPE_total_pp is defined and error_contribution.WAPE_total_pp == error_contribution.WAPE_total_pp else "—" }} п.п.</b></div>
+<div class="kpi">Порог acceptance <b>{{ "%.4f"|format(error_contribution.acceptance_wape_pp|float) if error_contribution.acceptance_wape_pp is defined and error_contribution.acceptance_wape_pp == error_contribution.acceptance_wape_pp else "—" }} п.п.</b></div>
+</div>
+<h4>Приоритеты по вкладу</h4>
+<div class="wrap">
+<table>
+<tr><th>#</th><th>Разрез</th><th>Бакет</th><th>Вклад, п.п.</th><th>Доля ошибки, %</th><th>WAPE бакета, %</th><th>Нужный WAPE для acceptance, %</th><th>N</th><th>Σy</th></tr>
+{% for row in (error_contribution.priority_ranking or [])[:20] %}
+<tr><td>{{ row.priority_by_pp }}</td><td>{{ row.dimension }}</td><td>{{ row.bucket }}</td><td>{{ "%.4f"|format(row.contribution_pp|float) if row.contribution_pp is defined and row.contribution_pp == row.contribution_pp else "—" }}</td><td>{{ "%.2f"|format(row.share_of_total_error_pct|float) if row.share_of_total_error_pct is defined and row.share_of_total_error_pct == row.share_of_total_error_pct else "—" }}</td><td>{{ "%.4f"|format(row.WAPE_bucket_pp|float) if row.WAPE_bucket_pp is defined and row.WAPE_bucket_pp == row.WAPE_bucket_pp else "—" }}</td><td>{{ "%.4f"|format(row.WAPE_needed_for_acceptance_pp|float) if row.WAPE_needed_for_acceptance_pp is defined and row.WAPE_needed_for_acceptance_pp == row.WAPE_needed_for_acceptance_pp else "—" }}</td><td>{{ row.rows }}</td><td>{{ "%.3f"|format(row.sum_y|float) if row.sum_y is defined and row.sum_y == row.sum_y else "—" }}</td></tr>
+{% endfor %}
+{% if not (error_contribution.priority_ranking) %}<tr><td colspan="9" class="muted">Разрез вклада не рассчитан (запустите ml-evaluate).</td></tr>{% endif %}
+</table>
+</div>
+{% for dim in error_contribution.dimensions or [] %}
+<h4>Разрез: {{ dim.dimension }}</h4>
+<p class="muted">Сумма вкладов={{ "%.6f"|format(dim.contribution_sum_pp|float) if dim.contribution_sum_pp is defined and dim.contribution_sum_pp == dim.contribution_sum_pp else "—" }} п.п.; WAPE_total={{ "%.6f"|format(dim.total_wape_pp|float) if dim.total_wape_pp is defined and dim.total_wape_pp == dim.total_wape_pp else "—" }} п.п.; невязка={{ "%.3e"|format(dim.residual_pp|float) if dim.residual_pp is defined and dim.residual_pp == dim.residual_pp else "—" }} п.п.</p>
+<div class="wrap">
+<table>
+<tr><th>#</th><th>Бакет</th><th>N</th><th>Σy</th><th>Доля факта, %</th><th>WAPE бакета, %</th><th>Вклад, п.п.</th><th>Доля ошибки, %</th><th>Нужный WAPE для acceptance, %</th></tr>
+{% for row in dim.rows %}
+<tr><td>{{ row.priority_by_pp }}</td><td>{{ row.bucket }}</td><td>{{ row.rows }}</td><td>{{ "%.3f"|format(row.sum_y|float) if row.sum_y is defined and row.sum_y == row.sum_y else "—" }}</td><td>{{ "%.4f"|format((row.weight_share_of_actual|float) * 100) if row.weight_share_of_actual is defined and row.weight_share_of_actual == row.weight_share_of_actual else "—" }}</td><td>{{ "%.4f"|format((row.WAPE_bucket|float) * 100) if row.WAPE_bucket is defined and row.WAPE_bucket == row.WAPE_bucket else "—" }}</td><td>{{ "%.4f"|format(row.contribution_pp|float) if row.contribution_pp is defined and row.contribution_pp == row.contribution_pp else "—" }}</td><td>{{ "%.2f"|format(row.share_of_total_error_pct|float) if row.share_of_total_error_pct is defined and row.share_of_total_error_pct == row.share_of_total_error_pct else "—" }}</td><td>{{ "%.4f"|format(row.WAPE_needed_for_acceptance_pp|float) if row.WAPE_needed_for_acceptance_pp is defined and row.WAPE_needed_for_acceptance_pp == row.WAPE_needed_for_acceptance_pp else "—" }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endfor %}
 </section>
 
 <section id="forecast">

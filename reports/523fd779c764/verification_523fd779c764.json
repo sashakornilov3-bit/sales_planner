@@ -1,0 +1,503 @@
+{
+  "generated_at_utc": "2026-12-22T12:38:52+00:00",
+  "run_id": "523fd779c764",
+  "formula": {
+    "wape": "sum(|y_true_nonpromo - y_pred_nonpromo_raw|) / sum(|y_true_nonpromo|) * 100",
+    "bias": "sum(y_pred_nonpromo_raw - y_true_nonpromo) / sum(|y_true_nonpromo|) * 100",
+    "denominator": "abs_sum_actual (sum of abs(y))",
+    "actual_col": "y_true_nonpromo",
+    "pred_col": "y_pred_nonpromo_raw",
+    "zeros_handling": "fillna(0) before numeric ops; denominator zero => None",
+    "seed": "not applicable (deterministic recomputation, no bootstrap)",
+    "versions": {
+      "pandas": "3.1.1"
+    }
+  },
+  "overall_recomputed": {
+    "rows": 9587,
+    "sum_y": 22244399.0,
+    "sum_abs_y": 22244399.0,
+    "sum_yhat": 14259504.148649052,
+    "sum_abs_error": 13878115.49375365,
+    "bias_num_yhat_minus_y": -7984894.851350947,
+    "wape_pct": 62.389258049874265,
+    "bias_pct": -35.89620403478173
+  },
+  "pooled_metrics_comparison": {
+    "pooled_wape_pct_expected": 62.389258049874265,
+    "pooled_wape_pct_actual": 62.389258049874265,
+    "pooled_wape_status": "ПОДТВЕРЖДЕНО",
+    "pooled_bias_pct_expected": -35.89620403478174,
+    "pooled_bias_pct_actual": -35.89620403478173,
+    "pooled_bias_status": "ПОДТВЕРЖДЕНО",
+    "sum_abs_error_expected": 13878115.49375365,
+    "sum_abs_error_actual": 13878115.49375365,
+    "sum_abs_error_status": "ПОДТВЕРЖДЕНО",
+    "denom_expected": 22244399.0,
+    "denom_actual": 22244399.0,
+    "denom_status": "ПОДТВЕРЖДЕНО"
+  },
+  "fold_comparison": [
+    {
+      "fold": 1,
+      "expected_wape_pct": 61.7330685194131,
+      "actual_wape_pct": 61.7330685194131,
+      "status": "ПОДТВЕРЖДЕНО",
+      "expected_sum_y": 5067975.0,
+      "actual_sum_y": 5067975.0,
+      "sum_y_status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "fold": 2,
+      "expected_wape_pct": 61.2567374024992,
+      "actual_wape_pct": 61.2567374024992,
+      "status": "ПОДТВЕРЖДЕНО",
+      "expected_sum_y": 5280658.0,
+      "actual_sum_y": 5280658.0,
+      "sum_y_status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "fold": 3,
+      "expected_wape_pct": 62.56913255830408,
+      "actual_wape_pct": 62.56913255830408,
+      "status": "ПОДТВЕРЖДЕНО",
+      "expected_sum_y": 5757911.0,
+      "actual_sum_y": 5757911.0,
+      "sum_y_status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "fold": 4,
+      "expected_wape_pct": 63.736683973369956,
+      "actual_wape_pct": 63.736683973369956,
+      "status": "ПОДТВЕРЖДЕНО",
+      "expected_sum_y": 6137855.0,
+      "actual_sum_y": 6137855.0,
+      "sum_y_status": "ПОДТВЕРЖДЕНО"
+    }
+  ],
+  "horizon_h1_h6_recomputed": [
+    {
+      "horizon_week": 1,
+      "rows": 1591,
+      "sum_y": 2978877.0,
+      "sum_abs_y": 2978877.0,
+      "sum_yhat": 2050173.8936816184,
+      "sum_abs_error": 1751949.7764042509,
+      "bias_num_yhat_minus_y": -928703.1063183814,
+      "wape_pct": 58.8124241586427,
+      "bias_pct": -31.17628241509741
+    },
+    {
+      "horizon_week": 2,
+      "rows": 1594,
+      "sum_y": 3406294.0,
+      "sum_abs_y": 3406294.0,
+      "sum_yhat": 2119683.9629647555,
+      "sum_abs_error": 2071698.3046837903,
+      "bias_num_yhat_minus_y": -1286610.0370352443,
+      "wape_pct": 60.81971505348013,
+      "bias_pct": -37.77154987312441
+    },
+    {
+      "horizon_week": 3,
+      "rows": 1596,
+      "sum_y": 3838981.0,
+      "sum_abs_y": 3838981.0,
+      "sum_yhat": 2275881.6394983726,
+      "sum_abs_error": 2487109.604926426,
+      "bias_num_yhat_minus_y": -1563099.3605016272,
+      "wape_pct": 64.7856711175811,
+      "bias_pct": -40.716517234693974
+    },
+    {
+      "horizon_week": 4,
+      "rows": 1599,
+      "sum_y": 3812696.0,
+      "sum_abs_y": 3812696.0,
+      "sum_yhat": 2440628.264613896,
+      "sum_abs_error": 2387803.3852676665,
+      "bias_num_yhat_minus_y": -1372067.7353861039,
+      "wape_pct": 62.627688786823455,
+      "bias_pct": -35.98681183566966
+    },
+    {
+      "horizon_week": 5,
+      "rows": 1601,
+      "sum_y": 4008028.0,
+      "sum_abs_y": 4008028.0,
+      "sum_yhat": 2573322.2872673576,
+      "sum_abs_error": 2475595.3696952555,
+      "bias_num_yhat_minus_y": -1434705.7127326424,
+      "wape_pct": 61.76592004085938,
+      "bias_pct": -35.7958006464187
+    },
+    {
+      "horizon_week": 6,
+      "rows": 1606,
+      "sum_y": 4199523.0,
+      "sum_abs_y": 4199523.0,
+      "sum_yhat": 2799814.1006230516,
+      "sum_abs_error": 2703959.0527762626,
+      "bias_num_yhat_minus_y": -1399708.8993769481,
+      "wape_pct": 64.38729000356142,
+      "bias_pct": -33.33018772315208
+    }
+  ],
+  "contributions": {
+    "zero_share_code_buckets": [
+      {
+        "bucket": "<=30%",
+        "rows": 3655,
+        "sum_y": 16819977.0,
+        "share_actual_pct": 75.61443669482821,
+        "sum_abs_error": 8595880.207057375,
+        "wape_pct": 51.105184074017316,
+        "bias_pct": -27.857047162233854,
+        "contribution_pp": 38.642897059423255,
+        "share_error_pct": 61.93838213067375
+      },
+      {
+        "bucket": "30-60%",
+        "rows": 1953,
+        "sum_y": 4138388.0,
+        "share_actual_pct": 18.604179865682145,
+        "sum_abs_error": 3980003.951387364,
+        "wape_pct": 96.17280814141554,
+        "bias_pct": -57.56871728803985,
+        "contribution_pp": 17.89216220850635,
+        "share_error_pct": 28.6782737409752
+      },
+      {
+        "bucket": ">60%",
+        "rows": 3979,
+        "sum_y": 1286034.0,
+        "share_actual_pct": 5.781383439489645,
+        "sum_abs_error": 1302231.3353089108,
+        "wape_pct": 101.25947955566576,
+        "bias_pct": -71.2989732605743,
+        "contribution_pp": 5.854198781944663,
+        "share_error_pct": 9.383344128351052
+      }
+    ],
+    "zero_share_md_style_buckets": [
+      {
+        "bucket": "(0-30%]",
+        "rows": 3360,
+        "sum_y": 14466956.0,
+        "share_actual_pct": 65.0363986008343,
+        "sum_abs_error": 7879177.616248498,
+        "wape_pct": 54.46327213719664,
+        "bias_pct": -29.432398042621376,
+        "contribution_pp": 35.420950758204334,
+        "share_error_pct": 56.774117637187906
+      },
+      {
+        "bucket": "(30-60%]",
+        "rows": 1953,
+        "sum_y": 4138388.0,
+        "share_actual_pct": 18.604179865682145,
+        "sum_abs_error": 3980003.951387364,
+        "wape_pct": 96.17280814141554,
+        "bias_pct": -57.56871728803985,
+        "contribution_pp": 17.89216220850635,
+        "share_error_pct": 28.6782737409752
+      },
+      {
+        "bucket": "(60-100%]",
+        "rows": 3979,
+        "sum_y": 1286034.0,
+        "share_actual_pct": 5.781383439489645,
+        "sum_abs_error": 1302231.3353089108,
+        "wape_pct": 101.25947955566576,
+        "bias_pct": -71.2989732605743,
+        "contribution_pp": 5.854198781944663,
+        "share_error_pct": 9.383344128351052
+      },
+      {
+        "bucket": "0% (no zeros)",
+        "rows": 295,
+        "sum_y": 2353021.0,
+        "share_actual_pct": 10.578038093993907,
+        "sum_abs_error": 716702.5908088789,
+        "wape_pct": 30.45882679367838,
+        "bias_pct": -18.17139970259472,
+        "contribution_pp": 3.221946301218922,
+        "share_error_pct": 5.164264493485855
+      }
+    ],
+    "channel": [
+      {
+        "bucket": "Сеть национальная",
+        "rows": 5542,
+        "sum_y": 17564587.0,
+        "share_actual_pct": 78.96184113582929,
+        "sum_abs_error": 9632927.076351698,
+        "wape_pct": 54.842889709571295,
+        "bias_pct": -29.19603944072196,
+        "contribution_pp": 43.30495544676976,
+        "share_error_pct": 69.41091591785172
+      },
+      {
+        "bucket": "Дистрибьютор",
+        "rows": 4045,
+        "sum_y": 4679812.0,
+        "share_actual_pct": 21.038158864170704,
+        "sum_abs_error": 4245188.417401953,
+        "wape_pct": 90.71279823638113,
+        "bias_pct": -61.0437150729778,
+        "contribution_pp": 19.084302603104504,
+        "share_error_pct": 30.58908408214829
+      }
+    ],
+    "category": [
+      {
+        "bucket": "Категория3",
+        "rows": 2614,
+        "sum_y": 10909656.0,
+        "share_actual_pct": 49.0445077882302,
+        "sum_abs_error": 7358950.039377609,
+        "wape_pct": 67.45354793384512,
+        "bias_pct": -42.77707860864526,
+        "contribution_pp": 33.08226056985226,
+        "share_error_pct": 53.02557139468808
+      },
+      {
+        "bucket": "Категория5",
+        "rows": 594,
+        "sum_y": 2667882.0,
+        "share_actual_pct": 11.993500026680874,
+        "sum_abs_error": 2645576.6748557733,
+        "wape_pct": 99.16393134538085,
+        "bias_pct": -74.13384991628604,
+        "contribution_pp": 11.893226132366054,
+        "share_error_pct": 19.062938884220348
+      },
+      {
+        "bucket": "Категория4",
+        "rows": 1200,
+        "sum_y": 4780356.0,
+        "share_actual_pct": 21.490155791577017,
+        "sum_abs_error": 2198294.1884946683,
+        "wape_pct": 45.9859932711009,
+        "bias_pct": -11.190249344069475,
+        "contribution_pp": 9.882461596263708,
+        "share_error_pct": 15.840005002725988
+      },
+      {
+        "bucket": "Категория2",
+        "rows": 3026,
+        "sum_y": 2397600.0,
+        "share_actual_pct": 10.778443598318841,
+        "sum_abs_error": 753927.2628205227,
+        "wape_pct": 31.445081031886996,
+        "bias_pct": -11.37504555188041,
+        "contribution_pp": 3.389290323467596,
+        "share_error_pct": 5.432490190471862
+      },
+      {
+        "bucket": "Категория1",
+        "rows": 1854,
+        "sum_y": 1126655.0,
+        "share_actual_pct": 5.064892964741372,
+        "sum_abs_error": 557164.812607945,
+        "wape_pct": 49.45301024785271,
+        "bias_pct": -25.90226986991405,
+        "contribution_pp": 2.5047420368963214,
+        "share_error_pct": 4.014700791751713
+      },
+      {
+        "bucket": "Категория6",
+        "rows": 275,
+        "sum_y": 362250.0,
+        "share_actual_pct": 1.6284998304517013,
+        "sum_abs_error": 364202.5135405918,
+        "wape_pct": 100.53899614647118,
+        "bias_pct": -66.4646034070789,
+        "contribution_pp": 1.6372773817831259,
+        "share_error_pct": 2.624293721323435
+      },
+      {
+        "bucket": "Категория7",
+        "rows": 24,
+        "sum_y": 0.0,
+        "share_actual_pct": 0.0,
+        "sum_abs_error": 0.0020565402572076496,
+        "wape_pct": null,
+        "bias_pct": null,
+        "contribution_pp": 9.245204859019342e-09,
+        "share_error_pct": 1.4818584397379242e-08
+      }
+    ],
+    "abc": "НЕ ДОСТУПНО: колонка ABC отсутствует в fold_predictions/features; использованы panel_passport/error_contribution артефакты для сверки"
+  },
+  "mass_definition": {
+    "from_error_contribution_md": "contribution_pp(bucket) = Σ|e|_bucket/Σ|y|_total*100; share_error % = Σ|e|_bucket/Σ|e|_total*100; share_actual % = sum_y_bucket/sum_y_total*100",
+    "from_evaluate_py": "evaluate._zero_share_bucket uses >60%, 30-60%, <=30% (3 buckets); current code computes contribution_pp = (Σ|y-yhat|_bucket/Σ|y|_total)*100 and priority by contribution_pp",
+    "md_bucket_labels_observed": [
+      "0% (no zeros)",
+      "(0-30%]",
+      "(30-60%]",
+      "(60-100%]"
+    ],
+    "code_bucket_labels_observed": [
+      "<=30%",
+      "30-60%",
+      ">60%"
+    ],
+    "status": "ЧАСТИЧНО ПОДТВЕРЖДЕНО / РАСХОЖДЕНИЕ: md использует 4 бакета и share_actual% по Σ|y|; текущий evaluate.py использует 3 бакета. Определение 'массы' в MODEL_for_Aleksanr.md неоднозначно (не указано явно: Σ|y| или строки)."
+  },
+  "panel_coverage_523_vs_458": {
+    "base_rows": 9587,
+    "new_rows": 9921,
+    "new_promo": 1074,
+    "new_nonpromo": 8847,
+    "arithmetic_9921_minus_1074": 8847,
+    "arithmetic_9921_minus_9587": 334,
+    "key_intersection_both": 9587,
+    "key_base_only": 0,
+    "key_new_only": 334
+  },
+  "as_of_check": {
+    "as_of": "2024-12-30",
+    "environment_utc_date": "2026-12-22",
+    "gap_days": 722,
+    "risk": "Разрыв as_of и текущей даты среды > 2 лет; перенос выводов требует свежего среза/переоценки."
+  },
+  "ab_delta_recheck": [
+    {
+      "horizon_week": "1",
+      "stored_delta_pp": 45.82117650087037,
+      "recalc_delta_pp": 46.146994130545366,
+      "abs_diff_pp": 0.3258176296749937,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "2",
+      "stored_delta_pp": 37.512028526672005,
+      "recalc_delta_pp": 37.00724812077694,
+      "abs_diff_pp": 0.5047804058950618,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "3",
+      "stored_delta_pp": 32.12204561165541,
+      "recalc_delta_pp": 32.0401935805949,
+      "abs_diff_pp": 0.08185203106050665,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "4",
+      "stored_delta_pp": 37.53319676513167,
+      "recalc_delta_pp": 37.102704733557374,
+      "abs_diff_pp": 0.43049203157429616,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "5",
+      "stored_delta_pp": 42.37016518885447,
+      "recalc_delta_pp": 42.12216725610177,
+      "abs_diff_pp": 0.24799793275270332,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "6",
+      "stored_delta_pp": 44.26722560075406,
+      "recalc_delta_pp": 43.836314598718985,
+      "abs_diff_pp": 0.4309110020350744,
+      "classification": "needs_explanation_gt_0.05pp"
+    },
+    {
+      "horizon_week": "ALL_1_6",
+      "stored_delta_pp": 39.71129529326197,
+      "recalc_delta_pp": 39.60121611555639,
+      "abs_diff_pp": 0.11007917770557896,
+      "classification": "needs_explanation_gt_0.05pp"
+    }
+  ],
+  "document_claims_verification": [
+    {
+      "id": "D1",
+      "claim": "Pooled WAPE = 62.389%",
+      "source": "MODEL_for_Aleksanr.md / pooled_metrics_fixed.json",
+      "actual": 62.389258049874265,
+      "status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "id": "D2",
+      "claim": "Pooled BIAS = -35.896%",
+      "source": "MODEL_for_Aleksanr.md / pooled_metrics_fixed.json",
+      "actual": -35.89620403478173,
+      "status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "id": "D3",
+      "claim": "WAPE H1..H6 = 58.81,60.82,64.79,62.63,61.77,64.39%",
+      "source": "MODEL_for_Aleksanr.md",
+      "actual": [
+        58.81,
+        60.82,
+        64.79,
+        62.63,
+        61.77,
+        64.39
+      ],
+      "status": "ПОДТВЕРЖДЕНО"
+    },
+    {
+      "id": "D4",
+      "claim": "ABC=A contribution ~49.14 п.п. (94.5% массы)",
+      "source": "MODEL_for_Aleksanr.md",
+      "actual_from_error_contribution_md": "ABC=A contribution 49.1361 п.п., share_actual 79.9118%, share_error 78.7573%",
+      "status": "ПРОТИВОРЕЧИТ (масса 94.5% не подтверждается; фактическая share_actual 79.91% / share_error 78.76%)"
+    },
+    {
+      "id": "D5",
+      "claim": "zero_share 0–30% contribution 46.93 п.п. (69.4% массы)",
+      "source": "MODEL_for_Aleksanr.md",
+      "actual_from_error_contribution_md": "0% (no zeros): 25.3395 п.п., share_actual 53.3662%; (0-30%]: 23.7902 п.п., share_actual 33.8462%; combined 49.1297 п.п., share_actual 87.2124%",
+      "status": "ПРОТИВОРЕЧИТ (разбиение бакетов и масса не совпадают с артефактом 523; 69.4% не подтверждается)"
+    },
+    {
+      "id": "D6",
+      "claim": "zero_share 30–60% BIAS -45.4% при 8.3% массы; 60–100% WAPE 169.7% масса 1.5%",
+      "source": "MODEL_for_Aleksanr.md",
+      "actual_from_error_contribution_md": "(30-60%]: BIAS -41.4492%, share_actual 9.0360%, WAPE 98.3492%; (60-100%]: WAPE 116.5594%, share_actual 3.7516%, BIAS -77.4023%",
+      "status": "ПРОТИВОРЕЧИТ (числа не совпадают с error_contribution_523fd779c764.md)"
+    },
+    {
+      "id": "D7",
+      "claim": "69.4 + 8.3 + 1.5 = 79.2% массы, 20.8% не распределено",
+      "source": "MODEL_for_Aleksanr.md (задача пользователя)",
+      "actual_from_error_contribution_md": "zero_share buckets share_actual: 53.3662 + 33.8462 + 9.0360 + 3.7516 = 100.0; contribution_pp: 25.3395 + 23.7902 + 8.8868 + 4.3728 = 62.3893",
+      "status": "ПРОТИВОРЕЧИТ (в фактическом 523 артефакте сумма бакетов = 100%, нераспределённой массы нет)"
+    },
+    {
+      "id": "D8",
+      "claim": "panels 9921-1074=8847 vs 9587; 334 difference",
+      "source": "задача пользователя",
+      "actual": {
+        "new_rows": 9921,
+        "new_promo": 1074,
+        "new_nonpromo": 8847,
+        "base_rows": 9587,
+        "both_keys": 9587,
+        "base_only": 0,
+        "new_only": 334
+      },
+      "status": "ПОДТВЕРЖДЕНО (арифметика панелей подтверждена; но состав отличается: 1048 base-ключей в 458 являются promo)"
+    },
+    {
+      "id": "D9",
+      "claim": "AB delta +39.71 p.p. (ALL_1_6)",
+      "source": "ab_hier_promo_vs_none.json",
+      "actual_stored": 39.71129529326197,
+      "recalc_from_stored_wapes": 39.60121611555639,
+      "status": "ЧАСТИЧНО ПОДТВЕРЖДЕНО (stored delta 39.711295, пересчёт из stored WAPE 39.601216, diff 0.1101 п.п. > 0.05 п.п.)"
+    }
+  ],
+  "stop_condition_wape_panel": {
+    "triggered": false,
+    "reason": "WAPE/BIAS пересчитаны на той же панели fold_predictions 523 (9587 строк, y_true_nonpromo/y_pred_nonpromo_raw). Числитель/знаменатель одной панели.",
+    "ab_panel_warning": "AB сравнение 523 vs 458 использует несопоставимые панели/состав promo-строк (см. P3 recheck). Для интерпретации AB это 🔴."
+  }
+}

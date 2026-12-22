@@ -1,0 +1,47 @@
+{
+  "run_id": "523fd779c764",
+  "definition": {
+    "primary": "POOLED_WAPE = sum(|y_true_nonpromo - y_pred_nonpromo_raw|) / sum(|y_true_nonpromo|) * 100, over all fold prediction rows concatenated. Denominator = sum(|y|), not sum(y).",
+    "secondary": "UNWEIGHTED_MEAN_FOLD_WAPE = mean(fold_wape_pct). Secondary only; not primary.",
+    "not_used": "Do not average fold WAPE without weights as primary KPI; do not mix with different denominator."
+  },
+  "primary_pooled_wape_pct": 62.389258049874265,
+  "primary_bias_pct": -35.89620403478174,
+  "denominator_sum_abs_y": 22244399.0,
+  "sum_abs_error": 13878115.49375365,
+  "secondary_unweighted_mean_fold_wape_pct": 62.32390561339659,
+  "secondary_fold_weighted_by_actual_wape_pct": 62.389258049874265,
+  "folds": [
+    {
+      "fold": 1,
+      "wape_pct": 61.7330685194131,
+      "sum_y": 5067975.0,
+      "sum_abs_err": 3128616.479296726
+    },
+    {
+      "fold": 2,
+      "wape_pct": 61.2567374024992,
+      "sum_y": 5280658.0,
+      "sum_abs_err": 3234758.804184066
+    },
+    {
+      "fold": 3,
+      "wape_pct": 62.56913255830408,
+      "sum_y": 5757911.0,
+      "sum_abs_err": 3602674.9661791716
+    },
+    {
+      "fold": 4,
+      "wape_pct": 63.736683973369956,
+      "sum_y": 6137855.0,
+      "sum_abs_err": 3912065.2440936863
+    }
+  ],
+  "reconciliation": {
+    "reported_in_chat_earlier": "62.2746% (manual chat typo/misquote) — INCORRECT",
+    "bias_decomp_artifact": "62.3893% — CORRECT (matches pooled definition)",
+    "pooled_metrics_json": "62.3893% — CORRECT",
+    "run_comparability_md": "62.3893% — CORRECT",
+    "difference_explained": "62.27% was a chat-text rounding/transcription error; canonical pooled WAPE is 62.389258049874265%. The 62.32% is unweighted fold mean (secondary). No denominator mismatch in artifacts; chat message had a typo."
+  }
+}

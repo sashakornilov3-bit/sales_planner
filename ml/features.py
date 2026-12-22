@@ -525,6 +525,7 @@ def prepare_panel(
     panel["censored"] = panel[date_column] > (
         cutoff - pd.Timedelta(days=int(model_config["target"].get("censoring_days", 7)))
     )
+    panel["is_censored"] = panel["censored"].fillna(False).astype(bool)
     panel["is_promo"] = panel["is_promo"].fillna(0).astype(int)
     for name in PROMO_CATEGORICAL_COLUMNS:
         default = "прогноз без промо-плана" if name == "promo_plan_label" else "none"

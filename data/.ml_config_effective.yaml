@@ -4,6 +4,8 @@ data:
   metric: units
   frequency: W
   max_rows_in_memory: 2000000
+  train_start: null
+  max_train_weeks: null
 target:
   column: Отгружено шт
   source_column: Отгружено, шт
@@ -16,6 +18,7 @@ target:
   exclude_promo: true
   censoring_days: 7
   note_column: Примечание
+  return_policy: exclude_gross
   exclusions:
     service_markers:
     - итого
@@ -42,9 +45,17 @@ horizon:
   weeks: 6
   step: week
 validation:
+  schema_id: validation_schema_v2_horizon_weeks_1_6
   scheme: rolling_origin
   min_train_weeks: 52
-  test_window_weeks: 1
+  test_window_weeks: 6
+  horizon_weeks:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
   step_weeks: 1
   n_folds: 4
   embargo_days: 7
@@ -63,6 +74,16 @@ model:
     min_child_samples: 10
     subsample: 0.8
     colsample_bytree: 0.8
+  sample_weight:
+    enabled: false
+    mode: time_decay
+    half_life_weeks: 52
+    min_weight: 0.1
+  hurdle:
+    enabled: false
+    tau: 0.35
+    calibrate: false
+    min_positive_rows: 100
   tuning:
     enabled: false
     max_candidates: 4
@@ -114,6 +135,13 @@ features:
   - 8
   - 12
   - 26
+  intermittency:
+    enabled: false
+    windows:
+    - 4
+    - 8
+    - 12
+    alpha: 0.2
   entity_ids:
   - Клиент
   - Номенклатура
@@ -163,9 +191,6 @@ segments:
 - ФорматТТ
 - Область
 - zero_share
-reconciliation:
-  method: top_down_proportional
-  hierarchy_tolerance: 0.005
 forecast:
   interval_level: 0.8
   residual_quantiles:
@@ -182,7 +207,7 @@ forecast:
     clip_max: 1.3
     min_actual: 1.0
   sum_control:
-    enabled: true
+    enabled: false
     mode: reconcile
     method: ets
     history_weeks: 104
@@ -190,7 +215,7 @@ forecast:
     min_history_weeks: 52
     max_ratio: 2.5
   ensemble:
-    enabled: false
+    enabled: true
     weight_mode: validation
     fixed_weight: 0.35
     min_weight: 0.0

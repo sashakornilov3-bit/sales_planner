@@ -1,0 +1,40 @@
+{
+  "schema_id": "validation_schema_v2_horizon_weeks_1_6",
+  "status": "active",
+  "created_at": "2026-12-21",
+  "replaces": {
+    "schema_id": "validation_schema_v1_horizon_week_1",
+    "description": "Все прежние прогоны/метрики (включая 94046e52179a) с test_window_weeks=1 относятся к горизонту 1 неделя и НЕСРАВНИМЫ с v2 (horizon 1..6)."
+  },
+  "validation": {
+    "scheme": "rolling_origin",
+    "test_window_weeks": 6,
+    "horizon_weeks": [1, 2, 3, 4, 5, 6],
+    "horizon_week_definition": "relative to fold test start (1..N), day-based: ((date - test_start)//7 + 1)",
+    "step_weeks": 1,
+    "gap_weeks": 1,
+    "n_folds": 4,
+    "embargo_days": 7,
+    "min_train_weeks": 52
+  },
+  "metrics_required_per_horizon_week": ["WAPE", "BIAS", "fill_rate"],
+  "artifacts": {
+    "metrics_by_horizon_week_csv": "reports/metrics_by_horizon_week.csv",
+    "per_run_csv_pattern": "data/evaluations/<run_id>_metrics_by_horizon_week.csv"
+  },
+  "reference_runs": {
+    "v2_baseline": {
+      "run_id": "5605b4cdab3c",
+      "config": "configs/model_hierarchical.yaml",
+      "as_of": "2024-11-18",
+      "seed": 42,
+      "note": "LGBM hierarchical, test_window_weeks=6, 4 folds"
+    },
+    "v1_reference_incomparable": {
+      "run_id": "94046e52179a",
+      "test_window_weeks": 1,
+      "note": "Только horizon_week=1. Несравним с v2."
+    }
+  },
+  "product_claim_policy": "Продуктовый 6-недельный план не заявляется качественным без метрик по неделям 1..6 (данный артефакт)."
+}

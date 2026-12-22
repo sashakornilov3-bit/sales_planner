@@ -1,0 +1,123 @@
+{
+  "run_id": "94046e52179a",
+  "grain": [
+    "Клиент",
+    "Номенклатура",
+    "Адрес доставки",
+    "Дата"
+  ],
+  "frequency": {
+    "enabled": true,
+    "frequency": "W",
+    "week_anchor": "W-TUE",
+    "smooth_nonpromo_demand": false,
+    "address_share_window_days": 84,
+    "min_address_share": 0.0
+  },
+  "config_features": {
+    "lags_periods": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      8,
+      12
+    ],
+    "rolling_windows_periods": [
+      4,
+      8,
+      12,
+      26
+    ],
+    "calendar": true
+  },
+  "feature_count": 49,
+  "feature_list": [
+    "lag_1",
+    "lag_2",
+    "lag_3",
+    "lag_4",
+    "lag_6",
+    "lag_8",
+    "lag_12",
+    "roll_mean_4",
+    "roll_median_4",
+    "roll_std_4",
+    "roll_mean_8",
+    "roll_median_8",
+    "roll_std_8",
+    "roll_mean_12",
+    "roll_median_12",
+    "roll_std_12",
+    "roll_mean_26",
+    "roll_median_26",
+    "roll_std_26",
+    "Клиент",
+    "Номенклатура",
+    "dayofweek",
+    "weekofyear",
+    "month",
+    "day",
+    "is_weekend",
+    "is_holiday",
+    "promo_type",
+    "promo_subgroup",
+    "promo_status",
+    "promo_action_hash",
+    "promo_article",
+    "promo_plan_label",
+    "promo_duration_days",
+    "promo_days_since_start",
+    "promo_days_to_end",
+    "promo_is_active",
+    "promo_plan_known",
+    "promo_rate_hist",
+    "promo_share_hist",
+    "posthoc_unit_price",
+    "hier_mean_28_Группа",
+    "hier_mean_28_Категория",
+    "hier_mean_28_Торговая марка",
+    "delivery_point",
+    "store_format",
+    "store_format_group",
+    "channel",
+    "region"
+  ],
+  "seasonality_audit": {
+    "lag_52_weeks_present": false,
+    "lag_364_days_present": false,
+    "any_yearly_lag_present": false,
+    "weekofyear_present": true,
+    "iso_week_present": true,
+    "yoy_ratio_present": false,
+    "month_present": true,
+    "lags_present": [
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_4",
+      "lag_6",
+      "lag_8",
+      "lag_12"
+    ],
+    "rolling_present": [],
+    "calendar_like_present": [
+      "dayofweek",
+      "weekofyear",
+      "month",
+      "day",
+      "is_weekend",
+      "is_holiday",
+      "promo_duration_days",
+      "promo_days_since_start",
+      "promo_days_to_end"
+    ]
+  },
+  "interpretation": {
+    "grain_note": "При grain=неделя (W-TUE) лаги в периодах = недели: lag_1=1 неделя, lag_12=12 недель. Годовой лаг = lag_52 (52 недели) — ОТСУТСТВУЕТ.",
+    "seasonality_representation": "Есть weekofyear/month (позиция в году), но нет годового лага (lag_52/53) и нет YoY-отношения. Модель видит календарную позицию, но не видит значение год назад напрямую.",
+    "risk": "На разреженных/high-zero сегментах это может ухудшать прогноз vs сезонная реплика-медиана (см. matched_subset_comparison.md)."
+  },
+  "conclusion": "Годовой лаг (52 недели) и YoY-отношение отсутствуют; weekofyear присутствует. Сезонность представлена частично (календарь), без прямого year-ago сигнала."
+}

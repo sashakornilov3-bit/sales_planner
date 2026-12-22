@@ -13,6 +13,7 @@ target:
   exclude_promo: true  # baseline only; the ML model keeps promo rows
   censoring_days: 7
   note_column: "Примечание"
+  return_policy: "exclude_gross"  # authoritative: gross shipments, returns not subtracted
   # Политика возвратов: exclude_gross | net | separate
   return_policy: "exclude_gross"
   exclusions:
@@ -123,9 +124,8 @@ segments:
   - "Область"
   - "zero_share"
 
-reconciliation:
-  method: top_down_proportional
-  hierarchy_tolerance: 0.005
+# reconciliation: removed (dead config). Hierarchical train skips reconciliation;
+# forecast sum_control is configured under forecast.sum_control.
 
 forecast:
   interval_level: 0.80

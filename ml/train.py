@@ -761,16 +761,19 @@ def train_run(
         elif mode == "separate_models":
             model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
             pred_nonpromo, clip_stats = _predict_model(model_nonpromo, test_part, columns, categorical, clip_negative=clip_negative)
+            raw_pred_nonpromo = np.asarray(pred_nonpromo, dtype=float)
             if scenario == "none":
                 pred_promo = None
                 predicted = pred_nonpromo.copy()
+                raw_predicted = raw_pred_nonpromo.copy()
             else:
                 model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo", config=config)
                 pred_promo, _ = _predict_model(model_promo, test_part, columns, categorical, clip_negative=True)
-                predicted = pred_nonpromo + pred_promo
-            raw_predicted = np.asarray(predicted, dtype=float)
+                predicted = np.asarray(pred_nonpromo, dtype=float) + np.asarray(pred_promo, dtype=float)
+                raw_predicted = np.asarray(predicted, dtype=float)
             if clip_negative:
                 predicted = np.clip(predicted, 0.0, None)
+                pred_nonpromo = np.clip(np.asarray(pred_nonpromo, dtype=float), 0.0, None)
         else:
             model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET, config=config)
             predicted, clip_stats = _predict_model(model, test_part, columns, categorical, clip_negative=clip_negative)
@@ -825,6 +828,9 @@ def train_run(
         for name in dimensions:
             if name in test_part:
                 output[name] = test_part[name].to_numpy()
+        for flag_col in ("is_censored", "censored"):
+            if flag_col in test_part.columns:
+                output[flag_col] = test_part[flag_col].to_numpy()
         output["y_pred_raw"] = raw_predicted
         output["y_pred"] = predicted
         output["y_pred_net"] = (pred_gross - pred_return) if pred_gross is not None and pred_return is not None else predicted
@@ -834,7 +840,7 @@ def train_run(
             output["y_pred_return"] = pred_return
         if pred_nonpromo is not None:
             output["y_pred_nonpromo"] = pred_nonpromo
-            output["y_pred_nonpromo_raw"] = raw_predicted
+            output["y_pred_nonpromo_raw"] = raw_pred_nonpromo if "raw_pred_nonpromo" in locals() else raw_predicted
             output["y_lower_nonpromo"] = pred_nonpromo + residual_low
             output["y_upper_nonpromo"] = pred_nonpromo + residual_high
             if clip_negative:
@@ -966,6 +972,8 @@ def train_run(
     except ImportError as exc:
         raise ValueError("Для snapshot конфигурации требуется PyYAML") from exc
     write_text_atomic(f"{run_dir}/config_snapshot.yaml", snapshot_yaml)
+    # Авторитетный resolved-конфиг запуска (тот же dict, что использован в обучении).
+    write_text_atomic(f"{run_dir}/resolved_config.yaml", snapshot_yaml)
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     metadata = {
         "run_id": run_id,
@@ -977,6 +985,8 @@ def train_run(
         "data_input": source,
         "data_hash": data_hash,
         "config_hash": config_hash,
+        "resolved_config_path": f"{run_dir}/resolved_config.yaml",
+        "config_snapshot_path": f"{run_dir}/config_snapshot.yaml",
         "library": "lightgbm",
         "library_version": library_version,
         "candidate": "lightgbm",

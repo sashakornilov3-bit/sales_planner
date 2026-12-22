@@ -16,6 +16,7 @@ target:
   exclude_promo: true  # baseline only; the ML model keeps promo rows
   censoring_days: 7
   note_column: "Примечание"
+  return_policy: "exclude_gross"  # authoritative: gross shipments, returns not subtracted
   exclusions:
     service_markers: ["итого", "итог", "сумма", "всего", "всего по компании", "подытог", "общий итог", "—", "-", ""]
     row_pattern: "test|тест|пример|шаблон"
@@ -35,9 +36,11 @@ horizon:
   step: week
 
 validation:
+  schema_id: validation_schema_v2_horizon_weeks_1_6
   scheme: rolling_origin
   min_train_weeks: 52
-  test_window_weeks: 1
+  test_window_weeks: 6
+  horizon_weeks: [1, 2, 3, 4, 5, 6]
   step_weeks: 1
   n_folds: 4
   embargo_days: 7
@@ -138,9 +141,8 @@ segments:
   - "Область"
   - "zero_share"
 
-reconciliation:
-  method: top_down_proportional
-  hierarchy_tolerance: 0.005
+# reconciliation: removed (dead config). Hierarchical train skips reconciliation;
+# forecast sum_control is configured under forecast.sum_control.
 
 forecast:
   interval_level: 0.80
@@ -156,7 +158,7 @@ forecast:
     clip_max: 1.3
     min_actual: 1.0
   sum_control:
-    enabled: true
+    enabled: false  # было полу-состояние: train пропускает reconcile для hierarchical, predict применял. Отключено до явного включения end-to-end.
     mode: reconcile  # cap | reconcile
     method: ets  # ets | dow
     history_weeks: 104
@@ -164,7 +166,7 @@ forecast:
     min_history_weeks: 52
     max_ratio: 2.5
   ensemble:
-    enabled: true
+    enabled: false  # fixed for 523fd779c764 hygiene: metrics/predict must not require manual override or missing ETS report
     weight_mode: validation
     fixed_weight: 0.35
     min_weight: 0.0

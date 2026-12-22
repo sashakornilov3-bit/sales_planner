@@ -1,0 +1,2802 @@
+{
+  "generated_at_utc": "2026-12-22T12:21:53+00:00",
+  "root": "/mnt/c/sales_planner",
+  "run_ids": [
+    "523fd779c764",
+    "45810d1cbf19"
+  ],
+  "runs": {
+    "523fd779c764": {
+      "report_dir": {
+        "path": "/mnt/c/sales_planner/reports/523fd779c764",
+        "exists": true,
+        "is_dir": true,
+        "files": [
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_biascorr_simulation.json",
+            "relative_to_root": "reports/523fd779c764/ab_biascorr_simulation.json",
+            "name": "ab_biascorr_simulation.json",
+            "suffix": ".json",
+            "size_bytes": 3008,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "run_id",
+              "experiment",
+              "factors_by_fold",
+              "rows",
+              "note"
+            ],
+            "top_level_key_count": 5,
+            "shape": {
+              "type": "object",
+              "key_count": 5,
+              "keys": [
+                "run_id",
+                "experiment",
+                "factors_by_fold",
+                "rows",
+                "note"
+              ],
+              "children": {
+                "run_id": "str",
+                "experiment": "str",
+                "factors_by_fold": {
+                  "type": "object",
+                  "key_count": 4,
+                  "keys": [
+                    "1",
+                    "2",
+                    "3",
+                    "4"
+                  ],
+                  "children": {
+                    "1": "float",
+                    "2": "float",
+                    "3": "float",
+                    "4": "float"
+                  }
+                },
+                "rows": {
+                  "type": "array",
+                  "length": 7,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 10,
+                    "keys": [
+                      "horizon_week",
+                      "n",
+                      "wape_base_pct",
+                      "wape_bc_pct",
+                      "delta_wape_pp_new_minus_base",
+                      "ci_p025",
+                      "ci_p975",
+                      "ci_excludes_zero",
+                      "bias_base_pct",
+                      "bias_bc_pct"
+                    ],
+                    "children": {
+                      "horizon_week": "str",
+                      "n": "int",
+                      "wape_base_pct": "float",
+                      "wape_bc_pct": "float",
+                      "delta_wape_pp_new_minus_base": "float",
+                      "ci_p025": "float",
+                      "ci_p975": "float",
+                      "ci_excludes_zero": "bool",
+                      "bias_base_pct": "float",
+                      "bias_bc_pct": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                },
+                "note": "str"
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_experiments_summary.md",
+            "relative_to_root": "reports/523fd779c764/ab_experiments_summary.md",
+            "name": "ab_experiments_summary.md",
+            "suffix": ".md",
+            "size_bytes": 4869,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_hier_promo_vs_none.json",
+            "relative_to_root": "reports/523fd779c764/ab_hier_promo_vs_none.json",
+            "name": "ab_hier_promo_vs_none.json",
+            "suffix": ".json",
+            "size_bytes": 2877,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "base",
+              "new",
+              "note",
+              "rows"
+            ],
+            "top_level_key_count": 4,
+            "shape": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "base",
+                "new",
+                "note",
+                "rows"
+              ],
+              "children": {
+                "base": "str",
+                "new": "str",
+                "note": "str",
+                "rows": {
+                  "type": "array",
+                  "length": 7,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 9,
+                    "keys": [
+                      "horizon_week",
+                      "wape_base_pct",
+                      "wape_new_nonpromo_pct",
+                      "delta_wape_pp_new_minus_base",
+                      "ci_p025",
+                      "ci_p975",
+                      "ci_excludes_zero",
+                      "bias_base_pct",
+                      "bias_new_pct"
+                    ],
+                    "children": {
+                      "horizon_week": "str",
+                      "wape_base_pct": "float",
+                      "wape_new_nonpromo_pct": "float",
+                      "delta_wape_pp_new_minus_base": "float",
+                      "ci_p025": "float",
+                      "ci_p975": "float",
+                      "ci_excludes_zero": "bool",
+                      "bias_base_pct": "float",
+                      "bias_new_pct": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_quantile60_vs_l1.json",
+            "relative_to_root": "reports/523fd779c764/ab_quantile60_vs_l1.json",
+            "name": "ab_quantile60_vs_l1.json",
+            "suffix": ".json",
+            "size_bytes": 2743,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "base_run",
+              "new_run",
+              "experiment",
+              "rows"
+            ],
+            "top_level_key_count": 4,
+            "shape": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "base_run",
+                "new_run",
+                "experiment",
+                "rows"
+              ],
+              "children": {
+                "base_run": "str",
+                "new_run": "str",
+                "experiment": "str",
+                "rows": {
+                  "type": "array",
+                  "length": 7,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 9,
+                    "keys": [
+                      "horizon_week",
+                      "wape_base_pct",
+                      "wape_new_pct",
+                      "delta_wape_pp_new_minus_base",
+                      "ci_p025",
+                      "ci_p975",
+                      "ci_excludes_zero",
+                      "bias_base_pct",
+                      "bias_new_pct"
+                    ],
+                    "children": {
+                      "horizon_week": "str",
+                      "wape_base_pct": "float",
+                      "wape_new_pct": "float",
+                      "delta_wape_pp_new_minus_base": "float",
+                      "ci_p025": "float",
+                      "ci_p975": "float",
+                      "ci_excludes_zero": "bool",
+                      "bias_base_pct": "float",
+                      "bias_new_pct": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_quantile70_vs_l1.json",
+            "relative_to_root": "reports/523fd779c764/ab_quantile70_vs_l1.json",
+            "name": "ab_quantile70_vs_l1.json",
+            "suffix": ".json",
+            "size_bytes": 2712,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "base_run",
+              "new_run",
+              "experiment",
+              "rows"
+            ],
+            "top_level_key_count": 4,
+            "shape": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "base_run",
+                "new_run",
+                "experiment",
+                "rows"
+              ],
+              "children": {
+                "base_run": "str",
+                "new_run": "str",
+                "experiment": "str",
+                "rows": {
+                  "type": "array",
+                  "length": 7,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 9,
+                    "keys": [
+                      "horizon_week",
+                      "wape_base_pct",
+                      "wape_new_pct",
+                      "delta_wape_pp_new_minus_base",
+                      "ci_p025",
+                      "ci_p975",
+                      "ci_excludes_zero",
+                      "bias_base_pct",
+                      "bias_new_pct"
+                    ],
+                    "children": {
+                      "horizon_week": "str",
+                      "wape_base_pct": "float",
+                      "wape_new_pct": "float",
+                      "delta_wape_pp_new_minus_base": "float",
+                      "ci_p025": "float",
+                      "ci_p975": "float",
+                      "ci_excludes_zero": "bool",
+                      "bias_base_pct": "float",
+                      "bias_new_pct": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ab_tweedie_vs_l1.json",
+            "relative_to_root": "reports/523fd779c764/ab_tweedie_vs_l1.json",
+            "name": "ab_tweedie_vs_l1.json",
+            "suffix": ".json",
+            "size_bytes": 3212,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "base_run",
+              "new_run",
+              "experiment",
+              "bootstrap",
+              "rows"
+            ],
+            "top_level_key_count": 5,
+            "shape": {
+              "type": "object",
+              "key_count": 5,
+              "keys": [
+                "base_run",
+                "new_run",
+                "experiment",
+                "bootstrap",
+                "rows"
+              ],
+              "children": {
+                "base_run": "str",
+                "new_run": "str",
+                "experiment": "str",
+                "bootstrap": {
+                  "type": "object",
+                  "key_count": 4,
+                  "keys": [
+                    "B",
+                    "seed",
+                    "type",
+                    "stat"
+                  ],
+                  "children": {
+                    "B": "int",
+                    "seed": "int",
+                    "type": "str",
+                    "stat": "str"
+                  }
+                },
+                "rows": {
+                  "type": "array",
+                  "length": 7,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 11,
+                    "keys": [
+                      "horizon_week",
+                      "n",
+                      "sum_y",
+                      "wape_base_pct",
+                      "wape_new_pct",
+                      "delta_wape_pp_new_minus_base",
+                      "ci_p025",
+                      "ci_p975",
+                      "ci_excludes_zero",
+                      "bias_base_pct",
+                      "bias_new_pct"
+                    ],
+                    "children": {
+                      "horizon_week": "str",
+                      "n": "int",
+                      "sum_y": "float",
+                      "wape_base_pct": "float",
+                      "wape_new_pct": "float",
+                      "delta_wape_pp_new_minus_base": "float",
+                      "ci_p025": "float",
+                      "ci_p975": "float",
+                      "ci_excludes_zero": "bool",
+                      "bias_base_pct": "float",
+                      "bias_new_pct": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/bias_by_promo_horizon.csv",
+            "relative_to_root": "reports/523fd779c764/bias_by_promo_horizon.csv",
+            "name": "bias_by_promo_horizon.csv",
+            "suffix": ".csv",
+            "size_bytes": 4581,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "tabular",
+            "rows": 26,
+            "columns": [
+              "dimension",
+              "bucket",
+              "rows",
+              "sum_y",
+              "sum_yhat",
+              "share_actual_pct",
+              "WAPE_pct",
+              "BIAS_pct",
+              "abs_error",
+              "contribution_pp",
+              "share_of_total_error_pct",
+              "priority_by_pp"
+            ],
+            "column_count": 12,
+            "dtypes": {
+              "dimension": "str",
+              "bucket": "str",
+              "rows": "int64",
+              "sum_y": "float64",
+              "sum_yhat": "float64",
+              "share_actual_pct": "float64",
+              "WAPE_pct": "float64",
+              "BIAS_pct": "float64",
+              "abs_error": "float64",
+              "contribution_pp": "float64",
+              "share_of_total_error_pct": "float64",
+              "priority_by_pp": "float64"
+            },
+            "missing_share": {
+              "dimension": 0.0,
+              "bucket": 0.0,
+              "rows": 0.0,
+              "sum_y": 0.0,
+              "sum_yhat": 0.0,
+              "share_actual_pct": 0.0,
+              "WAPE_pct": 0.038461538461538464,
+              "BIAS_pct": 0.038461538461538464,
+              "abs_error": 0.0,
+              "contribution_pp": 0.0,
+              "share_of_total_error_pct": 0.0,
+              "priority_by_pp": 0.0
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/censoring_persistence.json",
+            "relative_to_root": "reports/523fd779c764/censoring_persistence.json",
+            "name": "censoring_persistence.json",
+            "suffix": ".json",
+            "size_bytes": 563,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "run_id",
+              "as_of",
+              "censoring_days",
+              "cutoff_rule",
+              "WAPE_total_pooled_pct",
+              "rows",
+              "note"
+            ],
+            "top_level_key_count": 7,
+            "shape": {
+              "type": "object",
+              "key_count": 7,
+              "keys": [
+                "run_id",
+                "as_of",
+                "censoring_days",
+                "cutoff_rule",
+                "WAPE_total_pooled_pct",
+                "rows",
+                "note"
+              ],
+              "children": {
+                "run_id": "str",
+                "as_of": "str",
+                "censoring_days": "int",
+                "cutoff_rule": "str",
+                "WAPE_total_pooled_pct": "float",
+                "rows": {
+                  "type": "array",
+                  "length": 1,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 8,
+                    "keys": [
+                      "is_censored",
+                      "rows",
+                      "sum_y",
+                      "sum_yhat",
+                      "share_actual_pct",
+                      "WAPE_pct",
+                      "BIAS_pct",
+                      "contribution_pp"
+                    ],
+                    "children": {
+                      "is_censored": "bool",
+                      "rows": "int",
+                      "sum_y": "float",
+                      "sum_yhat": "float",
+                      "share_actual_pct": "float",
+                      "WAPE_pct": "float",
+                      "BIAS_pct": "float",
+                      "contribution_pp": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                },
+                "note": "str"
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/config_hygiene_523fd779c764.md",
+            "relative_to_root": "reports/523fd779c764/config_hygiene_523fd779c764.md",
+            "name": "config_hygiene_523fd779c764.md",
+            "suffix": ".md",
+            "size_bytes": 4065,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/error_contribution_523fd779c764.md",
+            "relative_to_root": "reports/523fd779c764/error_contribution_523fd779c764.md",
+            "name": "error_contribution_523fd779c764.md",
+            "suffix": ".md",
+            "size_bytes": 5069,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/panel_passport.json",
+            "relative_to_root": "reports/523fd779c764/panel_passport.json",
+            "name": "panel_passport.json",
+            "suffix": ".json",
+            "size_bytes": 9538,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "runs",
+              "comparison_523fd779c764_vs_94046e52179a"
+            ],
+            "top_level_key_count": 2,
+            "shape": {
+              "type": "object",
+              "key_count": 2,
+              "keys": [
+                "runs",
+                "comparison_523fd779c764_vs_94046e52179a"
+              ],
+              "children": {
+                "runs": {
+                  "type": "object",
+                  "key_count": 2,
+                  "keys": [
+                    "523fd779c764",
+                    "94046e52179a"
+                  ],
+                  "children": {
+                    "523fd779c764": {
+                      "type": "object",
+                      "key_count": 15,
+                      "keys": [
+                        "run_id",
+                        "rows",
+                        "entities",
+                        "date_range",
+                        "folds",
+                        "horizon_weeks_observed",
+                        "history_days_per_entity",
+                        "zero_share_rows_pct",
+                        "sum_y",
+                        "sum_yhat",
+                        "bias_pct",
+                        "wape_pooled_pct",
+                        "promo_rows_share_pct",
+                        "promo_fact_volume_share_pct",
+                        "breakdown"
+                      ],
+                      "children": {
+                        "run_id": "str",
+                        "rows": "int",
+                        "entities": "int",
+                        "date_range": {
+                          "type": "object",
+                          "key_count": 2,
+                          "keys": [
+                            "min",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "str",
+                            "max": "str"
+                          }
+                        },
+                        "folds": "int",
+                        "horizon_weeks_observed": {
+                          "type": "array",
+                          "length": 6,
+                          "first_item_shape": "int",
+                          "item_types_sample": [
+                            "int"
+                          ]
+                        },
+                        "history_days_per_entity": {
+                          "type": "object",
+                          "key_count": 5,
+                          "keys": [
+                            "min",
+                            "p25",
+                            "median",
+                            "p75",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "float",
+                            "p25": "float",
+                            "median": "float",
+                            "p75": "float",
+                            "max": "float"
+                          }
+                        },
+                        "zero_share_rows_pct": "float",
+                        "sum_y": "float",
+                        "sum_yhat": "float",
+                        "bias_pct": "float",
+                        "wape_pooled_pct": "float",
+                        "promo_rows_share_pct": "float",
+                        "promo_fact_volume_share_pct": "float",
+                        "breakdown": {
+                          "type": "object",
+                          "key_count": 4,
+                          "keys": [
+                            "channel",
+                            "format_tt",
+                            "category",
+                            "abc"
+                          ],
+                          "children": {
+                            "channel": "list",
+                            "format_tt": "list",
+                            "category": "list",
+                            "abc": "list"
+                          }
+                        }
+                      }
+                    },
+                    "94046e52179a": {
+                      "type": "object",
+                      "key_count": 15,
+                      "keys": [
+                        "run_id",
+                        "rows",
+                        "entities",
+                        "date_range",
+                        "folds",
+                        "horizon_weeks_observed",
+                        "history_days_per_entity",
+                        "zero_share_rows_pct",
+                        "sum_y",
+                        "sum_yhat",
+                        "bias_pct",
+                        "wape_pooled_pct",
+                        "promo_rows_share_pct",
+                        "promo_fact_volume_share_pct",
+                        "breakdown"
+                      ],
+                      "children": {
+                        "run_id": "str",
+                        "rows": "int",
+                        "entities": "int",
+                        "date_range": {
+                          "type": "object",
+                          "key_count": 2,
+                          "keys": [
+                            "min",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "str",
+                            "max": "str"
+                          }
+                        },
+                        "folds": "int",
+                        "horizon_weeks_observed": {
+                          "type": "array",
+                          "length": 1,
+                          "first_item_shape": "int",
+                          "item_types_sample": [
+                            "int"
+                          ]
+                        },
+                        "history_days_per_entity": {
+                          "type": "object",
+                          "key_count": 5,
+                          "keys": [
+                            "min",
+                            "p25",
+                            "median",
+                            "p75",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "float",
+                            "p25": "float",
+                            "median": "float",
+                            "p75": "float",
+                            "max": "float"
+                          }
+                        },
+                        "zero_share_rows_pct": "float",
+                        "sum_y": "float",
+                        "sum_yhat": "float",
+                        "bias_pct": "float",
+                        "wape_pooled_pct": "float",
+                        "promo_rows_share_pct": "float",
+                        "promo_fact_volume_share_pct": "float",
+                        "breakdown": {
+                          "type": "object",
+                          "key_count": 4,
+                          "keys": [
+                            "channel",
+                            "format_tt",
+                            "category",
+                            "abc"
+                          ],
+                          "children": {
+                            "channel": "list",
+                            "format_tt": "list",
+                            "category": "list",
+                            "abc": "list"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "comparison_523fd779c764_vs_94046e52179a": {
+                  "type": "object",
+                  "key_count": 12,
+                  "keys": [
+                    "run_new",
+                    "run_reference",
+                    "rows",
+                    "entities",
+                    "date_range",
+                    "horizon_weeks_observed",
+                    "sum_y",
+                    "wape_pooled_pct",
+                    "bias_pct",
+                    "zero_share_rows_pct",
+                    "promo_fact_volume_share_pct",
+                    "note"
+                  ],
+                  "children": {
+                    "run_new": "str",
+                    "run_reference": "str",
+                    "rows": {
+                      "type": "object",
+                      "key_count": 3,
+                      "keys": [
+                        "new",
+                        "ref",
+                        "ratio_new_over_ref"
+                      ],
+                      "children": {
+                        "new": "int",
+                        "ref": "int",
+                        "ratio_new_over_ref": "float"
+                      }
+                    },
+                    "entities": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "int",
+                        "ref": "int"
+                      }
+                    },
+                    "date_range": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": {
+                          "type": "object",
+                          "key_count": 2,
+                          "keys": [
+                            "min",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "str",
+                            "max": "str"
+                          }
+                        },
+                        "ref": {
+                          "type": "object",
+                          "key_count": 2,
+                          "keys": [
+                            "min",
+                            "max"
+                          ],
+                          "children": {
+                            "min": "str",
+                            "max": "str"
+                          }
+                        }
+                      }
+                    },
+                    "horizon_weeks_observed": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": {
+                          "type": "array",
+                          "length": 6,
+                          "first_item_shape": "int",
+                          "item_types_sample": [
+                            "int"
+                          ]
+                        },
+                        "ref": {
+                          "type": "array",
+                          "length": 1,
+                          "first_item_shape": "int",
+                          "item_types_sample": [
+                            "int"
+                          ]
+                        }
+                      }
+                    },
+                    "sum_y": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "float",
+                        "ref": "float"
+                      }
+                    },
+                    "wape_pooled_pct": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "float",
+                        "ref": "float"
+                      }
+                    },
+                    "bias_pct": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "float",
+                        "ref": "float"
+                      }
+                    },
+                    "zero_share_rows_pct": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "float",
+                        "ref": "float"
+                      }
+                    },
+                    "promo_fact_volume_share_pct": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "new",
+                        "ref"
+                      ],
+                      "children": {
+                        "new": "float",
+                        "ref": "float"
+                      }
+                    },
+                    "note": "str"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/pooled_metrics.json",
+            "relative_to_root": "reports/523fd779c764/pooled_metrics.json",
+            "name": "pooled_metrics.json",
+            "suffix": ".json",
+            "size_bytes": 8028,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "primary_definition",
+              "secondary_definition",
+              "bootstrap",
+              "runs"
+            ],
+            "top_level_key_count": 4,
+            "shape": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "primary_definition",
+                "secondary_definition",
+                "bootstrap",
+                "runs"
+              ],
+              "children": {
+                "primary_definition": "str",
+                "secondary_definition": "str",
+                "bootstrap": "str",
+                "runs": {
+                  "type": "object",
+                  "key_count": 2,
+                  "keys": [
+                    "523fd779c764",
+                    "94046e52179a"
+                  ],
+                  "children": {
+                    "523fd779c764": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "primary_pooled",
+                        "secondary_fold_unweighted"
+                      ],
+                      "children": {
+                        "primary_pooled": {
+                          "type": "array",
+                          "length": 7,
+                          "first_item_shape": "dict",
+                          "item_types_sample": [
+                            "dict"
+                          ]
+                        },
+                        "secondary_fold_unweighted": {
+                          "type": "object",
+                          "key_count": 3,
+                          "keys": [
+                            "mean_wape_pct",
+                            "folds",
+                            "label"
+                          ],
+                          "children": {
+                            "mean_wape_pct": "float",
+                            "folds": "list",
+                            "label": "str"
+                          }
+                        }
+                      }
+                    },
+                    "94046e52179a": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "primary_pooled",
+                        "secondary_fold_unweighted"
+                      ],
+                      "children": {
+                        "primary_pooled": {
+                          "type": "array",
+                          "length": 2,
+                          "first_item_shape": "dict",
+                          "item_types_sample": [
+                            "dict"
+                          ]
+                        },
+                        "secondary_fold_unweighted": {
+                          "type": "object",
+                          "key_count": 3,
+                          "keys": [
+                            "mean_wape_pct",
+                            "folds",
+                            "label"
+                          ],
+                          "children": {
+                            "mean_wape_pct": "float",
+                            "folds": "list",
+                            "label": "str"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/pooled_metrics_fixed.json",
+            "relative_to_root": "reports/523fd779c764/pooled_metrics_fixed.json",
+            "name": "pooled_metrics_fixed.json",
+            "suffix": ".json",
+            "size_bytes": 1836,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "run_id",
+              "definition",
+              "primary_pooled_wape_pct",
+              "primary_bias_pct",
+              "denominator_sum_abs_y",
+              "sum_abs_error",
+              "secondary_unweighted_mean_fold_wape_pct",
+              "secondary_fold_weighted_by_actual_wape_pct",
+              "folds",
+              "reconciliation"
+            ],
+            "top_level_key_count": 10,
+            "shape": {
+              "type": "object",
+              "key_count": 10,
+              "keys": [
+                "run_id",
+                "definition",
+                "primary_pooled_wape_pct",
+                "primary_bias_pct",
+                "denominator_sum_abs_y",
+                "sum_abs_error",
+                "secondary_unweighted_mean_fold_wape_pct",
+                "secondary_fold_weighted_by_actual_wape_pct",
+                "folds",
+                "reconciliation"
+              ],
+              "children": {
+                "run_id": "str",
+                "definition": {
+                  "type": "object",
+                  "key_count": 3,
+                  "keys": [
+                    "primary",
+                    "secondary",
+                    "not_used"
+                  ],
+                  "children": {
+                    "primary": "str",
+                    "secondary": "str",
+                    "not_used": "str"
+                  }
+                },
+                "primary_pooled_wape_pct": "float",
+                "primary_bias_pct": "float",
+                "denominator_sum_abs_y": "float",
+                "sum_abs_error": "float",
+                "secondary_unweighted_mean_fold_wape_pct": "float",
+                "secondary_fold_weighted_by_actual_wape_pct": "float",
+                "folds": {
+                  "type": "array",
+                  "length": 4,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 4,
+                    "keys": [
+                      "fold",
+                      "wape_pct",
+                      "sum_y",
+                      "sum_abs_err"
+                    ],
+                    "children": {
+                      "fold": "int",
+                      "wape_pct": "float",
+                      "sum_y": "float",
+                      "sum_abs_err": "float"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                },
+                "reconciliation": {
+                  "type": "object",
+                  "key_count": 5,
+                  "keys": [
+                    "reported_in_chat_earlier",
+                    "bias_decomp_artifact",
+                    "pooled_metrics_json",
+                    "run_comparability_md",
+                    "difference_explained"
+                  ],
+                  "children": {
+                    "reported_in_chat_earlier": "str",
+                    "bias_decomp_artifact": "str",
+                    "pooled_metrics_json": "str",
+                    "run_comparability_md": "str",
+                    "difference_explained": "str"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/ratio_distribution.csv",
+            "relative_to_root": "reports/523fd779c764/ratio_distribution.csv",
+            "name": "ratio_distribution.csv",
+            "suffix": ".csv",
+            "size_bytes": 129082,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "tabular",
+            "rows": 1016,
+            "columns": [
+              "Клиент",
+              "Номенклатура",
+              "Адрес доставки",
+              "Дата",
+              "fold",
+              "y_true_nonpromo",
+              "y_pred_nonpromo_raw",
+              "ratio_y_over_yhat",
+              "ratio_yhat_over_y",
+              "ABC"
+            ],
+            "column_count": 10,
+            "dtypes": {
+              "Клиент": "str",
+              "Номенклатура": "str",
+              "Адрес доставки": "str",
+              "Дата": "str",
+              "fold": "int64",
+              "y_true_nonpromo": "float64",
+              "y_pred_nonpromo_raw": "float64",
+              "ratio_y_over_yhat": "float64",
+              "ratio_yhat_over_y": "float64",
+              "ABC": "str"
+            },
+            "missing_share": {
+              "Клиент": 0.0,
+              "Номенклатура": 0.0,
+              "Адрес доставки": 0.0,
+              "Дата": 0.0,
+              "fold": 0.0,
+              "y_true_nonpromo": 0.0,
+              "y_pred_nonpromo_raw": 0.0,
+              "ratio_y_over_yhat": 0.0,
+              "ratio_yhat_over_y": 0.0,
+              "ABC": 0.0
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/run_comparability.md",
+            "relative_to_root": "reports/523fd779c764/run_comparability.md",
+            "name": "run_comparability.md",
+            "suffix": ".md",
+            "size_bytes": 7776,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/scale_diagnostic_523fd779c764.json",
+            "relative_to_root": "reports/523fd779c764/scale_diagnostic_523fd779c764.json",
+            "name": "scale_diagnostic_523fd779c764.json",
+            "suffix": ".json",
+            "size_bytes": 5618,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "run_id",
+              "ABC_A_ratio_distribution",
+              "units_check",
+              "target_consistency",
+              "source_reconciliation",
+              "verdict"
+            ],
+            "top_level_key_count": 6,
+            "shape": {
+              "type": "object",
+              "key_count": 6,
+              "keys": [
+                "run_id",
+                "ABC_A_ratio_distribution",
+                "units_check",
+                "target_consistency",
+                "source_reconciliation",
+                "verdict"
+              ],
+              "children": {
+                "run_id": "str",
+                "ABC_A_ratio_distribution": {
+                  "type": "object",
+                  "key_count": 8,
+                  "keys": [
+                    "slice",
+                    "n_rows",
+                    "n_both_positive",
+                    "n_y_zero",
+                    "n_yhat_zero",
+                    "ratio_y_over_yhat",
+                    "ratio_yhat_over_y",
+                    "histogram_0_10"
+                  ],
+                  "children": {
+                    "slice": "str",
+                    "n_rows": "int",
+                    "n_both_positive": "int",
+                    "n_y_zero": "int",
+                    "n_yhat_zero": "int",
+                    "ratio_y_over_yhat": {
+                      "type": "object",
+                      "key_count": 6,
+                      "keys": [
+                        "median",
+                        "mean",
+                        "std",
+                        "quantiles",
+                        "within_10pct_of_median_pct",
+                        "within_20pct_of_median_pct"
+                      ],
+                      "children": {
+                        "median": "float",
+                        "mean": "float",
+                        "std": "float",
+                        "quantiles": {
+                          "type": "object",
+                          "key_count": 9,
+                          "keys": [
+                            "0.01",
+                            "0.05",
+                            "0.1",
+                            "0.25",
+                            "0.5",
+                            "0.75",
+                            "0.9",
+                            "0.95",
+                            "0.99"
+                          ],
+                          "children": {
+                            "0.01": "float",
+                            "0.05": "float",
+                            "0.1": "float",
+                            "0.25": "float",
+                            "0.5": "float",
+                            "0.75": "float",
+                            "0.9": "float",
+                            "0.95": "float",
+                            "0.99": "float"
+                          }
+                        },
+                        "within_10pct_of_median_pct": "float",
+                        "within_20pct_of_median_pct": "float"
+                      }
+                    },
+                    "ratio_yhat_over_y": {
+                      "type": "object",
+                      "key_count": 5,
+                      "keys": [
+                        "median",
+                        "mean",
+                        "std",
+                        "quantiles",
+                        "within_10pct_of_median_pct"
+                      ],
+                      "children": {
+                        "median": "float",
+                        "mean": "float",
+                        "std": "float",
+                        "quantiles": {
+                          "type": "object",
+                          "key_count": 9,
+                          "keys": [
+                            "0.01",
+                            "0.05",
+                            "0.1",
+                            "0.25",
+                            "0.5",
+                            "0.75",
+                            "0.9",
+                            "0.95",
+                            "0.99"
+                          ],
+                          "children": {
+                            "0.01": "float",
+                            "0.05": "float",
+                            "0.1": "float",
+                            "0.25": "float",
+                            "0.5": "float",
+                            "0.75": "float",
+                            "0.9": "float",
+                            "0.95": "float",
+                            "0.99": "float"
+                          }
+                        },
+                        "within_10pct_of_median_pct": "float"
+                      }
+                    },
+                    "histogram_0_10": {
+                      "type": "object",
+                      "key_count": 2,
+                      "keys": [
+                        "bins",
+                        "counts"
+                      ],
+                      "children": {
+                        "bins": {
+                          "type": "array",
+                          "length": 41,
+                          "first_item_shape": "float",
+                          "item_types_sample": [
+                            "float"
+                          ]
+                        },
+                        "counts": {
+                          "type": "array",
+                          "length": 40,
+                          "first_item_shape": "int",
+                          "item_types_sample": [
+                            "int"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "units_check": {
+                  "type": "object",
+                  "key_count": 14,
+                  "keys": [
+                    "config_metric",
+                    "config_target_col",
+                    "qty_col",
+                    "kg_col",
+                    "sum_col",
+                    "ABC_A_rows",
+                    "sum_y_true_nonpromo",
+                    "sum_y_pred",
+                    "sum_feature_y",
+                    "sum_cleaned_qty",
+                    "sum_cleaned_kg",
+                    "sum_cleaned_amount",
+                    "ratio_pred_over_y",
+                    "ratio_y_over_qty"
+                  ],
+                  "children": {
+                    "config_metric": "null",
+                    "config_target_col": "str",
+                    "qty_col": "str",
+                    "kg_col": "null",
+                    "sum_col": "str",
+                    "ABC_A_rows": "int",
+                    "sum_y_true_nonpromo": "float",
+                    "sum_y_pred": "float",
+                    "sum_feature_y": "float",
+                    "sum_cleaned_qty": "float",
+                    "sum_cleaned_kg": "null",
+                    "sum_cleaned_amount": "float",
+                    "ratio_pred_over_y": "float",
+                    "ratio_y_over_qty": "null"
+                  }
+                },
+                "target_consistency": {
+                  "type": "object",
+                  "key_count": 9,
+                  "keys": [
+                    "rows_joined",
+                    "rows_joined_ABC_A",
+                    "exact_match_y_true_nonpromo_vs_feature_y",
+                    "max_abs_diff",
+                    "sum_diff",
+                    "sum_y_true_nonpromo_all",
+                    "sum_feature_y_joined",
+                    "return_policy",
+                    "promo_scenario"
+                  ],
+                  "children": {
+                    "rows_joined": "int",
+                    "rows_joined_ABC_A": "int",
+                    "exact_match_y_true_nonpromo_vs_feature_y": "bool",
+                    "max_abs_diff": "float",
+                    "sum_diff": "float",
+                    "sum_y_true_nonpromo_all": "float",
+                    "sum_feature_y_joined": "float",
+                    "return_policy": "str",
+                    "promo_scenario": "str"
+                  }
+                },
+                "source_reconciliation": {
+                  "type": "object",
+                  "key_count": 5,
+                  "keys": [
+                    "method",
+                    "pred_vs_feature_y",
+                    "pred_vs_cleaned_fact_note",
+                    "external_reconciliation_available",
+                    "internal_reconciliation_pass"
+                  ],
+                  "children": {
+                    "method": "str",
+                    "pred_vs_feature_y": {
+                      "type": "object",
+                      "key_count": 6,
+                      "keys": [
+                        "rows_joined",
+                        "exact_match",
+                        "max_abs_diff",
+                        "sum_diff",
+                        "sum_y_true_nonpromo",
+                        "sum_feature_y_joined"
+                      ],
+                      "children": {
+                        "rows_joined": "int",
+                        "exact_match": "bool",
+                        "max_abs_diff": "float",
+                        "sum_diff": "float",
+                        "sum_y_true_nonpromo": "float",
+                        "sum_feature_y_joined": "float"
+                      }
+                    },
+                    "pred_vs_cleaned_fact_note": "str",
+                    "external_reconciliation_available": "bool",
+                    "internal_reconciliation_pass": "bool"
+                  }
+                },
+                "verdict": {
+                  "type": "object",
+                  "key_count": 5,
+                  "keys": [
+                    "scale_deterministic",
+                    "scale_stochastic",
+                    "reason",
+                    "named_cause",
+                    "multiplier_note"
+                  ],
+                  "children": {
+                    "scale_deterministic": "bool",
+                    "scale_stochastic": "bool",
+                    "reason": "str",
+                    "named_cause": "str",
+                    "multiplier_note": "str"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/scale_diagnostic_523fd779c764.md",
+            "relative_to_root": "reports/523fd779c764/scale_diagnostic_523fd779c764.md",
+            "name": "scale_diagnostic_523fd779c764.md",
+            "suffix": ".md",
+            "size_bytes": 3887,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/skew_contribution.md",
+            "relative_to_root": "reports/523fd779c764/skew_contribution.md",
+            "name": "skew_contribution.md",
+            "suffix": ".md",
+            "size_bytes": 7606,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "markdown",
+            "note": "читать вручную"
+          },
+          {
+            "path": "/mnt/c/sales_planner/reports/523fd779c764/train_serve_skew_audit.json",
+            "relative_to_root": "reports/523fd779c764/train_serve_skew_audit.json",
+            "name": "train_serve_skew_audit.json",
+            "suffix": ".json",
+            "size_bytes": 7562,
+            "exists": true,
+            "readable": true,
+            "role": "artifact",
+            "kind": "json",
+            "top_level_type": "dict",
+            "top_level_keys": [
+              "run_id",
+              "as_of",
+              "config_snapshot",
+              "checks",
+              "overall"
+            ],
+            "top_level_key_count": 5,
+            "shape": {
+              "type": "object",
+              "key_count": 5,
+              "keys": [
+                "run_id",
+                "as_of",
+                "config_snapshot",
+                "checks",
+                "overall"
+              ],
+              "children": {
+                "run_id": "str",
+                "as_of": "str",
+                "config_snapshot": "str",
+                "checks": {
+                  "type": "array",
+                  "length": 5,
+                  "first_item_shape": {
+                    "type": "object",
+                    "key_count": 7,
+                    "keys": [
+                      "name",
+                      "expected",
+                      "observed",
+                      "numerical_contribution_pp",
+                      "status",
+                      "verdict",
+                      "action"
+                    ],
+                    "children": {
+                      "name": "str",
+                      "expected": "str",
+                      "observed": {
+                        "type": "object",
+                        "key_count": 6,
+                        "keys": [
+                          "promo_scenario",
+                          "future_fill",
+                          "known_at_planning",
+                          "promo_rows_in_fold_predictions",
+                          "promo_share_rows_pct",
+                          "promo_plan_label_counts"
+                        ],
+                        "children": {
+                          "promo_scenario": "str",
+                          "future_fill": "int",
+                          "known_at_planning": "bool",
+                          "promo_rows_in_fold_predictions": "int",
+                          "promo_share_rows_pct": "float",
+                          "promo_plan_label_counts": "dict"
+                        }
+                      },
+                      "numerical_contribution_pp": "float",
+                      "status": "str",
+                      "verdict": "str",
+                      "action": "str"
+                    }
+                  },
+                  "item_types_sample": [
+                    "dict"
+                  ]
+                },
+                "overall": {
+                  "type": "object",
+                  "key_count": 4,
+                  "keys": [
+                    "WAPE_pooled_pct",
+                    "BIAS_pct",
+                    "sum_y",
+                    "sum_yhat"
+                  ],
+                  "children": {
+                    "WAPE_pooled_pct": "float",
+                    "BIAS_pct": "float",
+                    "sum_y": "float",
+                    "sum_yhat": "float"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "file_count": 19
+      },
+      "fold_predictions": {
+        "path": "/mnt/c/sales_planner/data/models/523fd779c764/fold_predictions.parquet",
+        "relative_to_root": "data/models/523fd779c764/fold_predictions.parquet",
+        "name": "fold_predictions.parquet",
+        "suffix": ".parquet",
+        "size_bytes": 500752,
+        "exists": true,
+        "readable": true,
+        "role": "fold_predictions",
+        "kind": "tabular",
+        "rows": 9587,
+        "columns": [
+          "Клиент",
+          "Номенклатура",
+          "Адрес доставки",
+          "Дата",
+          "is_promo",
+          "promo_type",
+          "promo_subgroup",
+          "promo_status",
+          "promo_action_hash",
+          "promo_article",
+          "promo_plan_label",
+          "y_true",
+          "y_true_gross",
+          "y_true_return",
+          "y_true_net",
+          "y_true_nonpromo",
+          "Супер Категория",
+          "Категория",
+          "Канал продаж",
+          "ФорматТТ",
+          "Область",
+          "y_pred_raw",
+          "y_pred",
+          "y_pred_net",
+          "y_pred_nonpromo",
+          "y_pred_nonpromo_raw",
+          "y_lower_nonpromo",
+          "y_upper_nonpromo",
+          "y_baseline",
+          "y_lower",
+          "y_upper",
+          "fold",
+          "_reconciled",
+          "is_censored",
+          "censored"
+        ],
+        "column_count": 35,
+        "dtypes": {
+          "Клиент": "string",
+          "Номенклатура": "string",
+          "Адрес доставки": "str",
+          "Дата": "datetime64[ns]",
+          "is_promo": "int64",
+          "promo_type": "str",
+          "promo_subgroup": "str",
+          "promo_status": "str",
+          "promo_action_hash": "str",
+          "promo_article": "str",
+          "promo_plan_label": "str",
+          "y_true": "float64",
+          "y_true_gross": "float64",
+          "y_true_return": "float64",
+          "y_true_net": "float64",
+          "y_true_nonpromo": "float64",
+          "Супер Категория": "str",
+          "Категория": "str",
+          "Канал продаж": "str",
+          "ФорматТТ": "str",
+          "Область": "str",
+          "y_pred_raw": "float64",
+          "y_pred": "float64",
+          "y_pred_net": "float64",
+          "y_pred_nonpromo": "float64",
+          "y_pred_nonpromo_raw": "float64",
+          "y_lower_nonpromo": "float64",
+          "y_upper_nonpromo": "float64",
+          "y_baseline": "float64",
+          "y_lower": "float64",
+          "y_upper": "float64",
+          "fold": "int64",
+          "_reconciled": "bool",
+          "is_censored": "bool",
+          "censored": "bool"
+        },
+        "missing_share": {
+          "Клиент": 0.0,
+          "Номенклатура": 0.0,
+          "Адрес доставки": 0.0,
+          "Дата": 0.0,
+          "is_promo": 0.0,
+          "promo_type": 0.0,
+          "promo_subgroup": 0.0,
+          "promo_status": 0.0,
+          "promo_action_hash": 0.0,
+          "promo_article": 0.0,
+          "promo_plan_label": 0.0,
+          "y_true": 0.0,
+          "y_true_gross": 0.0,
+          "y_true_return": 0.0,
+          "y_true_net": 0.0,
+          "y_true_nonpromo": 0.0,
+          "Супер Категория": 0.0,
+          "Категория": 0.0,
+          "Канал продаж": 0.0,
+          "ФорматТТ": 0.0,
+          "Область": 0.0,
+          "y_pred_raw": 0.0,
+          "y_pred": 0.0,
+          "y_pred_net": 0.0,
+          "y_pred_nonpromo": 0.0,
+          "y_pred_nonpromo_raw": 0.0,
+          "y_lower_nonpromo": 0.0,
+          "y_upper_nonpromo": 0.0,
+          "y_baseline": 0.0,
+          "y_lower": 0.0,
+          "y_upper": 0.0,
+          "fold": 0.0,
+          "_reconciled": 0.0,
+          "is_censored": 0.0,
+          "censored": 0.0
+        }
+      },
+      "model_metadata": {
+        "path": "/mnt/c/sales_planner/data/models/523fd779c764/metadata.json",
+        "relative_to_root": "data/models/523fd779c764/metadata.json",
+        "name": "metadata.json",
+        "suffix": ".json",
+        "size_bytes": 22226,
+        "exists": true,
+        "readable": true,
+        "role": "model_metadata",
+        "kind": "json",
+        "top_level_type": "dict",
+        "top_level_keys": [
+          "as_of",
+          "assumptions",
+          "candidate",
+          "categorical_features",
+          "category_levels",
+          "config_hash",
+          "config_snapshot_path",
+          "created_at",
+          "data_hash",
+          "data_input",
+          "ets_total",
+          "feature_columns",
+          "fold_metrics",
+          "fold_scheme",
+          "fold_train_seconds",
+          "folds",
+          "hierarchical",
+          "hurdle",
+          "interval_residuals",
+          "library",
+          "library_version",
+          "metric",
+          "model_files",
+          "params",
+          "promo_mode",
+          "promo_scenario",
+          "resolved_config_path",
+          "return_policy",
+          "run_id",
+          "sample_weight",
+          "sampling",
+          "seed",
+          "target_column",
+          "target_name",
+          "test_access_count",
+          "train_window",
+          "warnings"
+        ],
+        "top_level_key_count": 37,
+        "shape": {
+          "type": "object",
+          "key_count": 37,
+          "keys": [
+            "as_of",
+            "assumptions",
+            "candidate",
+            "categorical_features",
+            "category_levels",
+            "config_hash",
+            "config_snapshot_path",
+            "created_at",
+            "data_hash",
+            "data_input",
+            "ets_total",
+            "feature_columns",
+            "fold_metrics",
+            "fold_scheme",
+            "fold_train_seconds",
+            "folds",
+            "hierarchical",
+            "hurdle",
+            "interval_residuals",
+            "library"
+          ],
+          "keys_truncated": 17,
+          "children": {
+            "as_of": "str",
+            "assumptions": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "candidate": "str",
+            "categorical_features": {
+              "type": "array",
+              "length": 13,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "category_levels": {
+              "type": "object",
+              "key_count": 13,
+              "keys": [
+                "channel",
+                "delivery_point",
+                "promo_action_hash",
+                "promo_article",
+                "promo_plan_label",
+                "promo_status",
+                "promo_subgroup",
+                "promo_type",
+                "region",
+                "store_format",
+                "store_format_group",
+                "Клиент",
+                "Номенклатура"
+              ],
+              "children": {
+                "channel": {
+                  "type": "array",
+                  "length": 3,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "delivery_point": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_action_hash": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_article": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_plan_label": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_status": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_subgroup": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_type": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "region": {
+                  "type": "array",
+                  "length": 34,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "store_format": {
+                  "type": "array",
+                  "length": 4,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "store_format_group": {
+                  "type": "array",
+                  "length": 4,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "Клиент": {
+                  "type": "array",
+                  "length": 6,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "Номенклатура": {
+                  "type": "array",
+                  "length": 236,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                }
+              }
+            },
+            "config_hash": "str",
+            "config_snapshot_path": "str",
+            "created_at": "str",
+            "data_hash": "str",
+            "data_input": "str",
+            "ets_total": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 2,
+                "keys": [
+                  "fold",
+                  "metrics"
+                ],
+                "children": {
+                  "fold": "int",
+                  "metrics": {
+                    "type": "object",
+                    "key_count": 2,
+                    "keys": [
+                      "mae",
+                      "wape"
+                    ],
+                    "children": {
+                      "mae": "float",
+                      "wape": "float"
+                    }
+                  }
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "feature_columns": {
+              "type": "array",
+              "length": 49,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "fold_metrics": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 14,
+                "keys": [
+                  "clipping",
+                  "fold",
+                  "gross",
+                  "mae",
+                  "net",
+                  "params",
+                  "return_policy",
+                  "rows",
+                  "test_end",
+                  "test_start",
+                  "train_end",
+                  "train_start",
+                  "wape",
+                  "wape_denominator"
+                ],
+                "children": {
+                  "clipping": {
+                    "type": "object",
+                    "key_count": 3,
+                    "keys": [
+                      "clipped_rows",
+                      "clipping_loss_share",
+                      "clipping_loss_sum"
+                    ],
+                    "children": {
+                      "clipped_rows": "int",
+                      "clipping_loss_share": "float",
+                      "clipping_loss_sum": "float"
+                    }
+                  },
+                  "fold": "int",
+                  "gross": {
+                    "type": "object",
+                    "key_count": 6,
+                    "keys": [
+                      "actual_sum",
+                      "baseline_sum",
+                      "denominator_abs_sum",
+                      "mae",
+                      "predicted_sum",
+                      "wape"
+                    ],
+                    "children": {
+                      "actual_sum": "float",
+                      "baseline_sum": "float",
+                      "denominator_abs_sum": "float",
+                      "mae": "float",
+                      "predicted_sum": "float",
+                      "wape": "float"
+                    }
+                  },
+                  "mae": "float",
+                  "net": {
+                    "type": "object",
+                    "key_count": 6,
+                    "keys": [
+                      "actual_sum",
+                      "baseline_sum",
+                      "denominator_abs_sum",
+                      "mae",
+                      "predicted_sum",
+                      "wape"
+                    ],
+                    "children": {
+                      "actual_sum": "float",
+                      "baseline_sum": "float",
+                      "denominator_abs_sum": "float",
+                      "mae": "float",
+                      "predicted_sum": "float",
+                      "wape": "float"
+                    }
+                  },
+                  "params": {
+                    "type": "object",
+                    "key_count": 13,
+                    "keys": [
+                      "colsample_bytree",
+                      "deterministic",
+                      "force_row_wise",
+                      "learning_rate",
+                      "max_depth",
+                      "min_child_samples",
+                      "n_estimators",
+                      "n_jobs",
+                      "num_leaves",
+                      "objective",
+                      "random_state",
+                      "subsample",
+                      "verbose"
+                    ],
+                    "children": {
+                      "colsample_bytree": "float",
+                      "deterministic": "bool",
+                      "force_row_wise": "bool",
+                      "learning_rate": "float",
+                      "max_depth": "int",
+                      "min_child_samples": "int",
+                      "n_estimators": "int",
+                      "n_jobs": "int",
+                      "num_leaves": "int",
+                      "objective": "str",
+                      "random_state": "int",
+                      "subsample": "float",
+                      "verbose": "int"
+                    }
+                  },
+                  "return_policy": "str",
+                  "rows": "int",
+                  "test_end": "str",
+                  "test_start": "str",
+                  "train_end": "str",
+                  "train_start": "str",
+                  "wape": "float",
+                  "wape_denominator": "str"
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "fold_scheme": "str",
+            "fold_train_seconds": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": "float",
+              "item_types_sample": [
+                "float"
+              ]
+            },
+            "folds": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 6,
+                "keys": [
+                  "embargo_days",
+                  "fold",
+                  "test_end",
+                  "test_start",
+                  "train_end",
+                  "train_start"
+                ],
+                "children": {
+                  "embargo_days": "int",
+                  "fold": "int",
+                  "test_end": "str",
+                  "test_start": "str",
+                  "train_end": "str",
+                  "train_start": "str"
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "hierarchical": "bool",
+            "hurdle": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "enabled",
+                "model_file",
+                "target_name",
+                "tau"
+              ],
+              "children": {
+                "enabled": "bool",
+                "model_file": "null",
+                "target_name": "str",
+                "tau": "float"
+              }
+            },
+            "interval_residuals": {
+              "type": "array",
+              "length": 2,
+              "first_item_shape": "float",
+              "item_types_sample": [
+                "float"
+              ]
+            },
+            "library": "str"
+          }
+        }
+      }
+    },
+    "45810d1cbf19": {
+      "report_dir": {
+        "path": "/mnt/c/sales_planner/reports/45810d1cbf19",
+        "exists": false,
+        "is_dir": false,
+        "files": [],
+        "note": "missing_directory"
+      },
+      "fold_predictions": {
+        "path": "/mnt/c/sales_planner/data/models/45810d1cbf19/fold_predictions.parquet",
+        "relative_to_root": "data/models/45810d1cbf19/fold_predictions.parquet",
+        "name": "fold_predictions.parquet",
+        "suffix": ".parquet",
+        "size_bytes": 648867,
+        "exists": true,
+        "readable": true,
+        "role": "fold_predictions",
+        "kind": "tabular",
+        "rows": 9921,
+        "columns": [
+          "Клиент",
+          "Номенклатура",
+          "Адрес доставки",
+          "Дата",
+          "is_promo",
+          "promo_type",
+          "promo_subgroup",
+          "promo_status",
+          "promo_action_hash",
+          "promo_article",
+          "promo_plan_label",
+          "y_true",
+          "y_true_gross",
+          "y_true_return",
+          "y_true_net",
+          "y_true_nonpromo",
+          "Супер Категория",
+          "Категория",
+          "Канал продаж",
+          "ФорматТТ",
+          "Область",
+          "is_censored",
+          "censored",
+          "y_pred_raw",
+          "y_pred",
+          "y_pred_net",
+          "y_pred_nonpromo",
+          "y_pred_nonpromo_raw",
+          "y_lower_nonpromo",
+          "y_upper_nonpromo",
+          "y_pred_promo",
+          "y_baseline",
+          "y_lower",
+          "y_upper",
+          "fold",
+          "_reconciled"
+        ],
+        "column_count": 36,
+        "dtypes": {
+          "Клиент": "string",
+          "Номенклатура": "string",
+          "Адрес доставки": "str",
+          "Дата": "datetime64[ns]",
+          "is_promo": "int64",
+          "promo_type": "str",
+          "promo_subgroup": "str",
+          "promo_status": "str",
+          "promo_action_hash": "str",
+          "promo_article": "str",
+          "promo_plan_label": "str",
+          "y_true": "float64",
+          "y_true_gross": "float64",
+          "y_true_return": "float64",
+          "y_true_net": "float64",
+          "y_true_nonpromo": "float64",
+          "Супер Категория": "str",
+          "Категория": "str",
+          "Канал продаж": "str",
+          "ФорматТТ": "str",
+          "Область": "str",
+          "is_censored": "bool",
+          "censored": "bool",
+          "y_pred_raw": "float64",
+          "y_pred": "float64",
+          "y_pred_net": "float64",
+          "y_pred_nonpromo": "float64",
+          "y_pred_nonpromo_raw": "float64",
+          "y_lower_nonpromo": "float64",
+          "y_upper_nonpromo": "float64",
+          "y_pred_promo": "float64",
+          "y_baseline": "float64",
+          "y_lower": "float64",
+          "y_upper": "float64",
+          "fold": "int64",
+          "_reconciled": "bool"
+        },
+        "missing_share": {
+          "Клиент": 0.0,
+          "Номенклатура": 0.0,
+          "Адрес доставки": 0.0,
+          "Дата": 0.0,
+          "is_promo": 0.0,
+          "promo_type": 0.0,
+          "promo_subgroup": 0.0,
+          "promo_status": 0.0,
+          "promo_action_hash": 0.0,
+          "promo_article": 0.0,
+          "promo_plan_label": 0.0,
+          "y_true": 0.0,
+          "y_true_gross": 0.0,
+          "y_true_return": 0.0,
+          "y_true_net": 0.0,
+          "y_true_nonpromo": 0.0,
+          "Супер Категория": 0.0,
+          "Категория": 0.0,
+          "Канал продаж": 0.0,
+          "ФорматТТ": 0.0,
+          "Область": 0.0,
+          "is_censored": 0.0,
+          "censored": 0.0,
+          "y_pred_raw": 0.0,
+          "y_pred": 0.0,
+          "y_pred_net": 0.0,
+          "y_pred_nonpromo": 0.0,
+          "y_pred_nonpromo_raw": 0.0,
+          "y_lower_nonpromo": 0.0,
+          "y_upper_nonpromo": 0.0,
+          "y_pred_promo": 0.0,
+          "y_baseline": 0.0,
+          "y_lower": 0.0,
+          "y_upper": 0.0,
+          "fold": 0.0,
+          "_reconciled": 0.0
+        }
+      },
+      "model_metadata": {
+        "path": "/mnt/c/sales_planner/data/models/45810d1cbf19/metadata.json",
+        "relative_to_root": "data/models/45810d1cbf19/metadata.json",
+        "name": "metadata.json",
+        "suffix": ".json",
+        "size_bytes": 23058,
+        "exists": true,
+        "readable": true,
+        "role": "model_metadata",
+        "kind": "json",
+        "top_level_type": "dict",
+        "top_level_keys": [
+          "as_of",
+          "assumptions",
+          "candidate",
+          "categorical_features",
+          "category_levels",
+          "config_hash",
+          "config_snapshot_path",
+          "created_at",
+          "data_hash",
+          "data_input",
+          "ets_total",
+          "feature_columns",
+          "fold_metrics",
+          "fold_scheme",
+          "fold_train_seconds",
+          "folds",
+          "hierarchical",
+          "hurdle",
+          "interval_residuals",
+          "library",
+          "library_version",
+          "metric",
+          "model_files",
+          "params",
+          "promo_mode",
+          "promo_scenario",
+          "resolved_config_path",
+          "return_policy",
+          "run_id",
+          "sample_weight",
+          "sampling",
+          "seed",
+          "target_column",
+          "target_name",
+          "test_access_count",
+          "train_window",
+          "warnings"
+        ],
+        "top_level_key_count": 37,
+        "shape": {
+          "type": "object",
+          "key_count": 37,
+          "keys": [
+            "as_of",
+            "assumptions",
+            "candidate",
+            "categorical_features",
+            "category_levels",
+            "config_hash",
+            "config_snapshot_path",
+            "created_at",
+            "data_hash",
+            "data_input",
+            "ets_total",
+            "feature_columns",
+            "fold_metrics",
+            "fold_scheme",
+            "fold_train_seconds",
+            "folds",
+            "hierarchical",
+            "hurdle",
+            "interval_residuals",
+            "library"
+          ],
+          "keys_truncated": 17,
+          "children": {
+            "as_of": "str",
+            "assumptions": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "candidate": "str",
+            "categorical_features": {
+              "type": "array",
+              "length": 13,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "category_levels": {
+              "type": "object",
+              "key_count": 13,
+              "keys": [
+                "channel",
+                "delivery_point",
+                "promo_action_hash",
+                "promo_article",
+                "promo_plan_label",
+                "promo_status",
+                "promo_subgroup",
+                "promo_type",
+                "region",
+                "store_format",
+                "store_format_group",
+                "Клиент",
+                "Номенклатура"
+              ],
+              "children": {
+                "channel": {
+                  "type": "array",
+                  "length": 3,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "delivery_point": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_action_hash": {
+                  "type": "array",
+                  "length": 6,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_article": {
+                  "type": "array",
+                  "length": 6,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_plan_label": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_status": {
+                  "type": "array",
+                  "length": 5,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_subgroup": {
+                  "type": "array",
+                  "length": 2,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "promo_type": {
+                  "type": "array",
+                  "length": 16,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "region": {
+                  "type": "array",
+                  "length": 35,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "store_format": {
+                  "type": "array",
+                  "length": 4,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "store_format_group": {
+                  "type": "array",
+                  "length": 4,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "Клиент": {
+                  "type": "array",
+                  "length": 6,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                },
+                "Номенклатура": {
+                  "type": "array",
+                  "length": 238,
+                  "first_item_shape": "str",
+                  "item_types_sample": [
+                    "str"
+                  ]
+                }
+              }
+            },
+            "config_hash": "str",
+            "config_snapshot_path": "str",
+            "created_at": "str",
+            "data_hash": "str",
+            "data_input": "str",
+            "ets_total": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 2,
+                "keys": [
+                  "fold",
+                  "metrics"
+                ],
+                "children": {
+                  "fold": "int",
+                  "metrics": {
+                    "type": "object",
+                    "key_count": 2,
+                    "keys": [
+                      "mae",
+                      "wape"
+                    ],
+                    "children": {
+                      "mae": "float",
+                      "wape": "float"
+                    }
+                  }
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "feature_columns": {
+              "type": "array",
+              "length": 49,
+              "first_item_shape": "str",
+              "item_types_sample": [
+                "str"
+              ]
+            },
+            "fold_metrics": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 14,
+                "keys": [
+                  "clipping",
+                  "fold",
+                  "gross",
+                  "mae",
+                  "net",
+                  "params",
+                  "return_policy",
+                  "rows",
+                  "test_end",
+                  "test_start",
+                  "train_end",
+                  "train_start",
+                  "wape",
+                  "wape_denominator"
+                ],
+                "children": {
+                  "clipping": {
+                    "type": "object",
+                    "key_count": 3,
+                    "keys": [
+                      "clipped_rows",
+                      "clipping_loss_share",
+                      "clipping_loss_sum"
+                    ],
+                    "children": {
+                      "clipped_rows": "int",
+                      "clipping_loss_share": "float",
+                      "clipping_loss_sum": "float"
+                    }
+                  },
+                  "fold": "int",
+                  "gross": {
+                    "type": "object",
+                    "key_count": 6,
+                    "keys": [
+                      "actual_sum",
+                      "baseline_sum",
+                      "denominator_abs_sum",
+                      "mae",
+                      "predicted_sum",
+                      "wape"
+                    ],
+                    "children": {
+                      "actual_sum": "float",
+                      "baseline_sum": "float",
+                      "denominator_abs_sum": "float",
+                      "mae": "float",
+                      "predicted_sum": "float",
+                      "wape": "float"
+                    }
+                  },
+                  "mae": "float",
+                  "net": {
+                    "type": "object",
+                    "key_count": 6,
+                    "keys": [
+                      "actual_sum",
+                      "baseline_sum",
+                      "denominator_abs_sum",
+                      "mae",
+                      "predicted_sum",
+                      "wape"
+                    ],
+                    "children": {
+                      "actual_sum": "float",
+                      "baseline_sum": "float",
+                      "denominator_abs_sum": "float",
+                      "mae": "float",
+                      "predicted_sum": "float",
+                      "wape": "float"
+                    }
+                  },
+                  "params": {
+                    "type": "object",
+                    "key_count": 13,
+                    "keys": [
+                      "colsample_bytree",
+                      "deterministic",
+                      "force_row_wise",
+                      "learning_rate",
+                      "max_depth",
+                      "min_child_samples",
+                      "n_estimators",
+                      "n_jobs",
+                      "num_leaves",
+                      "objective",
+                      "random_state",
+                      "subsample",
+                      "verbose"
+                    ],
+                    "children": {
+                      "colsample_bytree": "float",
+                      "deterministic": "bool",
+                      "force_row_wise": "bool",
+                      "learning_rate": "float",
+                      "max_depth": "int",
+                      "min_child_samples": "int",
+                      "n_estimators": "int",
+                      "n_jobs": "int",
+                      "num_leaves": "int",
+                      "objective": "str",
+                      "random_state": "int",
+                      "subsample": "float",
+                      "verbose": "int"
+                    }
+                  },
+                  "return_policy": "str",
+                  "rows": "int",
+                  "test_end": "str",
+                  "test_start": "str",
+                  "train_end": "str",
+                  "train_start": "str",
+                  "wape": "float",
+                  "wape_denominator": "str"
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "fold_scheme": "str",
+            "fold_train_seconds": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": "float",
+              "item_types_sample": [
+                "float"
+              ]
+            },
+            "folds": {
+              "type": "array",
+              "length": 4,
+              "first_item_shape": {
+                "type": "object",
+                "key_count": 6,
+                "keys": [
+                  "embargo_days",
+                  "fold",
+                  "test_end",
+                  "test_start",
+                  "train_end",
+                  "train_start"
+                ],
+                "children": {
+                  "embargo_days": "int",
+                  "fold": "int",
+                  "test_end": "str",
+                  "test_start": "str",
+                  "train_end": "str",
+                  "train_start": "str"
+                }
+              },
+              "item_types_sample": [
+                "dict"
+              ]
+            },
+            "hierarchical": "bool",
+            "hurdle": {
+              "type": "object",
+              "key_count": 4,
+              "keys": [
+                "enabled",
+                "model_file",
+                "target_name",
+                "tau"
+              ],
+              "children": {
+                "enabled": "bool",
+                "model_file": "null",
+                "target_name": "str",
+                "tau": "float"
+              }
+            },
+            "interval_residuals": {
+              "type": "array",
+              "length": 2,
+              "first_item_shape": "float",
+              "item_types_sample": [
+                "float"
+              ]
+            },
+            "library": "str"
+          }
+        }
+      }
+    }
+  }
+}
