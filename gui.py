@@ -57,6 +57,8 @@ ML_COMMANDS = (
     ("ml-features", "1. Подготовить данные"),
     ("ml-train", "2. Обучить модель"),
     ("ml-train-hurdle", "2b. Обучить hurdle (риск-прерывистый спрос)"),
+    ("ml-train-wape-fast", "2c. Обучить WAPE-fast (Данные для теста)"),
+    ("ml-train-best-wape", "2d. Обучить BEST WAPE (3-bucket routing)"),
     ("ml-ets", "3. Сравнить с ETS"),
     ("ml-evaluate", "4. Проверить качество"),
     ("ml-promo-split", "4b. Promo/nonpromo раздельно"),
@@ -176,14 +178,17 @@ FIELD_HINTS = {
 
 ML_BUTTON_HINTS = {
     "Обзор…": "Выбрать файл с данными для прогноза.",
-    "Получить прогноз": "Главная кнопка: обучить модель и построить прогноз одним действием. Подходит для обычного сценария.",
+    "Получить прогноз": "Главная кнопка: обучить модель и построить прогноз одним действием по выбранному режиму/конфигу выше. Подходит для обычного сценария.",
     "Сохранить в Excel": "Сохранить прогноз последнего запуска в Excel.",
     "Проверить план на месяц (<5%)": "Проверить главную цель: ошибка по всему портфелю за месяц меньше 5%.",
-    "Показать расширенные настройки": "Показать технические поля и отдельные шаги для аналитика.",
+    "Показать расширенные настройки": "Открыть отдельное окно с техническими полями и отдельными шагами для аналитика.",
     "Обзор ML": "Выбрать файл с данными для ML.",
+    "Обзор файла данных": "Выбрать файл с данными для ML (XLSX/CSV/Parquet).",
     "1. Подготовить данные": "Проверить файл и подготовить признаки для модели. Обычно это необязательный шаг — обучение сделает подготовку само.",
     "2. Обучить модель": "Главная кнопка: модель обучается на истории и сохраняет запуск. После этого заполнится «Номер запуска».",
     "2b. Обучить hurdle (риск-прерывистый спрос)": "Эксперимент WAPE-плана (п.2): двухступенчатая модель P(y>0)*E[y|y>0] для прерывистого спроса. Использует configs/model_hierarchical_hurdle.yaml. Запуск создаёт новый run_id; сравнивать только по сопоставимому протоколу.",
+    "2c. Обучить WAPE-fast (Данные для теста)": "Быстрый эксперимент на Данных для теста/похожем файле: hierarchical client×SKU, abs_target sample weight + hurdle, as-of из поля. Использует configs/exp_hurdle_wape_fast.yaml. Создаёт новый run_id; результат сравнивать с 523 по той же схеме фолдов.",
+    "2d. Обучить BEST WAPE (3-bucket routing)": "Лучший по WAPE режим для данных, аналогичных 'Данные для теста': 3 отдельные модели (zero/mid/tail) по train-only zero_share, параметры как у 523. Использует configs/exp_best_wape_3bucket.yaml. Сравнивать с 523 по той же схеме фолдов.",
     "3. Сравнить с ETS": "Дополнительная проверка: сравнить модель с простым ETS-бенчмарком. Может занять долго, запускать не обязательно.",
     "4. Проверить качество": "Показать качество модели (ошибка WAPE/MASE). Нужен номер запуска.",
     "4b. Promo/nonpromo раздельно": "Фиксация контракта (п.1): показывает WAPE/BIAS отдельно для promo, nonpromo и all rows (gross и nonpromo target). Нужен run_id.",
@@ -199,8 +204,10 @@ ML_BUTTON_HINTS = {
 }
 
 ML_CONFIG_PRESETS = {
-    "Обычный режим (рекомендуется)": "configs/model_hierarchical.yaml",
+    "BEST WAPE: 3-bucket routing (рекомендуется, мин. WAPE)": "configs/exp_best_wape_3bucket.yaml",
+    "Обычный режим (hierarchical)": "configs/model_hierarchical.yaml",
     "Hurdle: прерывистый спрос (WAPE-план п.2)": "configs/model_hierarchical_hurdle.yaml",
+    "Быстрый WAPE-эксперимент (abs_target + hurdle)": "configs/exp_hurdle_wape_fast.yaml",
     "Экспериментальный режим (для редких продаж)": "configs/model_hierarchical_exp_r3.yaml",
     "Проверка плана по месяцам (<5%)": "configs/model_monthly.yaml",
     "Старый дневной режим": "configs/model.yaml",
@@ -1608,7 +1615,7 @@ class App(tk.Tk):
         )
         self.ml_input_var = tk.StringVar(value=defaults.get("ml_input", ""))
         self.ml_config_var = tk.StringVar(
-            value=defaults.get("ml_config", "configs/model.yaml")
+            value=defaults.get("ml_config", "configs/exp_best_wape_3bucket.yaml")
         )
         self.ml_config_preset_var = tk.StringVar(value="")
         self.ml_metric_var = tk.StringVar(
@@ -1918,12 +1925,12 @@ class App(tk.Tk):
         tab = ttk.Frame(self.main_notebook, padding=14, style="App.TFrame")
         self.main_notebook.add(tab, text=MAIN_TABS[3])
 
-        simple = self._section(tab, "Быстрый прогноз")
+        simple = self._section(tab, "Быстрый прогноз (для пользователя)")
         ttk.Label(
             simple,
             text=(
-                "Для обычной работы выберите файл и нажмите «Получить прогноз». "
-                "Программа сама подготовит данные, обучит модель и построит прогноз."
+                "1) Выберите файл данных. 2) Выберите режим/конфиг. 3) Укажите дату среза (as-of) и горизонт. "
+                "4) Нажмите «Получить прогноз». Для данных, аналогичных «Данные для теста», обычно выбирают режим BEST WAPE."
             ),
             style="Hint.TLabel",
             wraplength=980,
@@ -1942,10 +1949,14 @@ class App(tk.Tk):
             textvariable=self.ml_config_preset_var,
             values=list(ML_CONFIG_PRESETS),
             state="readonly",
+            width=46,
         )
         preset_combo.bind("<<ComboboxSelected>>", self._on_ml_config_preset)
         self._sync_ml_config_preset()
-        self._add_field(simple, "Режим работы", preset_combo, 1, 1)
+        self._add_field(simple, "Режим / конфиг (предустановка)", preset_combo, 1, 1)
+        config_entry_simple = ttk.Entry(simple, textvariable=self.ml_config_var)
+        self._add_field(simple, "Путь к конфигу (YAML)", config_entry_simple, 2, 0)
+        self._add_field(simple, "Дата среза (as-of)", self._date_spinbox(simple), 2, 1)
         self._add_field(
             simple,
             "Горизонт прогноза",
@@ -1958,13 +1969,27 @@ class App(tk.Tk):
                 ],
                 state="readonly",
             ),
-            2,
+            3,
             0,
         )
-        self._add_field(simple, "Дата среза (as-of)", self._date_spinbox(simple), 2, 1)
+        self._add_field(
+            simple,
+            "Модель/метрика",
+            ttk.Combobox(
+                simple,
+                textvariable=self.ml_metric_var,
+                values=[
+                    dashboard_view.parameter_label("metric", value)
+                    for value in ("units", "kg", "amount")
+                ],
+                state="readonly",
+            ),
+            3,
+            1,
+        )
 
         toggles = ttk.Frame(simple, style="Card.TFrame")
-        toggles.grid(row=3, column=0, columnspan=6, sticky=tk.EW, pady=(4, 0))
+        toggles.grid(row=4, column=0, columnspan=6, sticky=tk.EW, pady=(4, 0))
         toggles.columnconfigure(1, weight=1)
         toggles.columnconfigure(3, weight=1)
         toggles.columnconfigure(5, weight=1)
@@ -2027,10 +2052,10 @@ class App(tk.Tk):
             simple,
             textvariable=self.ml_last_run_var,
             style="Hint.TLabel",
-        ).grid(row=4, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
+        ).grid(row=5, column=0, columnspan=6, sticky=tk.W, pady=(8, 0))
 
         main_actions = ttk.Frame(simple, style="Card.TFrame")
-        main_actions.grid(row=5, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        main_actions.grid(row=6, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
         for index, (label, command, accent) in enumerate(
             [
                 ("Получить прогноз", self._run_ml_quick_forecast, True),
@@ -2055,7 +2080,7 @@ class App(tk.Tk):
             main_actions.columnconfigure(column, weight=1)
 
         progress_row = ttk.Frame(simple, style="Card.TFrame")
-        progress_row.grid(row=6, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        progress_row.grid(row=7, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
         ttk.Label(
             progress_row,
             textvariable=self.progress_text_var,
@@ -2075,7 +2100,7 @@ class App(tk.Tk):
         self.ml_show_advanced_var = tk.BooleanVar(value=False)
         toggle = ttk.Checkbutton(
             toggle_row,
-            text="Показать расширенные настройки",
+            text="Показать расширенные настройки (в отдельном окне)",
             variable=self.ml_show_advanced_var,
             command=self._toggle_ml_advanced,
             style="TCheckbutton",
@@ -2083,7 +2108,15 @@ class App(tk.Tk):
         toggle.pack(side=tk.LEFT)
         _bind_tooltip(toggle, ML_BUTTON_HINTS["Показать расширенные настройки"])
 
-        self.ml_advanced_frame = ttk.Frame(tab, style="App.TFrame")
+        self.ml_advanced_window = tk.Toplevel(self)
+        self.ml_advanced_window.title("ML — расширенные настройки")
+        self.ml_advanced_window.geometry("1180x620")
+        self.ml_advanced_window.configure(background=COLORS["bg"])
+        self.ml_advanced_window.withdraw()
+        self.ml_advanced_window.protocol("WM_DELETE_WINDOW", self._close_ml_advanced)
+
+        self.ml_advanced_frame = ttk.Frame(self.ml_advanced_window, padding=14, style="App.TFrame")
+        self.ml_advanced_frame.pack(fill=tk.BOTH, expand=True)
         advanced = self._section(self.ml_advanced_frame, "Расширенные настройки (для аналитика)")
         ttk.Label(
             advanced,
@@ -2189,10 +2222,21 @@ class App(tk.Tk):
         for index, (label, widget) in enumerate(fields):
             self._add_field(advanced, label, widget, 1 + index // 3, index % 3)
 
+        ttk.Label(
+            advanced,
+            text=(
+                "Кнопки ниже — ручные шаги для аналитика. Название кнопки соответствует действию. "
+                "Для обычного сценария используйте «Получить прогноз» сверху."
+            ),
+            style="Hint.TLabel",
+            wraplength=980,
+            justify=tk.LEFT,
+        ).grid(row=7, column=0, columnspan=6, sticky=tk.W, pady=(8, 4))
+
         actions = ttk.Frame(advanced, style="Card.TFrame")
-        actions.grid(row=7, column=0, columnspan=6, sticky=tk.EW, pady=(10, 0))
+        actions.grid(row=8, column=0, columnspan=6, sticky=tk.EW, pady=(4, 0))
         items: list[tuple[str, Callable[[], Any], bool]] = [
-            ("Обзор ML", self._browse_ml_input, False)
+            ("Обзор файла данных", self._browse_ml_input, False)
         ]
         items.extend(
             (label, lambda command=name: self._run_ml_command(command), False)
@@ -2881,6 +2925,24 @@ class App(tk.Tk):
                     progress=progress,
                     overrides=params["overrides"],
                 ),
+                "ml-train-wape-fast": lambda: run_ml_train(
+                    "configs/exp_hurdle_wape_fast.yaml",
+                    params["seed"],
+                    params["input_path"],
+                    params["metric"],
+                    params["as_of"],
+                    progress=progress,
+                    overrides=params["overrides"],
+                ),
+                "ml-train-best-wape": lambda: run_ml_train(
+                    "configs/exp_best_wape_3bucket.yaml",
+                    params["seed"],
+                    params["input_path"],
+                    params["metric"],
+                    params["as_of"],
+                    progress=progress,
+                    overrides=params["overrides"],
+                ),
                 "ml-ets": lambda: run_ml_ets(
                     params["config_path"],
                     params["run_id"],
@@ -2958,14 +3020,24 @@ class App(tk.Tk):
             variable.set("Последний запуск: ещё не было")
 
     def _toggle_ml_advanced(self) -> None:
-        """Показывает или скрывает расширенные ML-настройки."""
-        frame = self.__dict__.get("ml_advanced_frame")
-        if frame is None:
+        """Показывает или скрывает отдельное окно расширенных ML-настроек."""
+        window = self.__dict__.get("ml_advanced_window")
+        if window is None:
             return
         if bool(self.ml_show_advanced_var.get()):
-            frame.pack(fill=tk.X, pady=(8, 0))
+            window.deiconify()
+            window.lift()
+            window.focus_force()
         else:
-            frame.pack_forget()
+            window.withdraw()
+
+    def _close_ml_advanced(self) -> None:
+        """Закрывает окно расширенных ML-настроек и синхронизирует чекбокс."""
+        window = self.__dict__.get("ml_advanced_window")
+        if window is None:
+            return
+        self.ml_show_advanced_var.set(False)
+        window.withdraw()
 
     def _run_ml_quick_forecast(self) -> None:
         """Запускает обучение и прогноз одним действием для обычного пользователя."""

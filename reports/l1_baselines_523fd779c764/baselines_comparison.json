@@ -1,0 +1,317 @@
+{
+  "baseline_run": "523fd779c764",
+  "m_seasonal": 52,
+  "seed": 42,
+  "n_boot": 2000,
+  "coverage": {
+    "rows": 9587,
+    "dupes_key": 0,
+    "missing_any_pred": 0,
+    "fallback_snaive_count": 1530,
+    "fallback_no_history_count": 83
+  },
+  "results": [
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.6238925804987426,
+      "bias": -0.3589620403478173,
+      "mae": 1447.59731863499,
+      "rmse": 7066.239110905651,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.0,
+      "name": "model_y_pred",
+      "col": "y_pred",
+      "mase_canonical_unweighted": 0.9235420474073222,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.793440676909275,
+      "bias": -0.30707716580699707,
+      "mae": 1840.9941587566495,
+      "rmse": 7901.374649062147,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.16954809641053237,
+      "name": "naive_last",
+      "col": "pred_naive_last",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.17022997107042404,
+        "delta_ci95": [
+          0.13169799556011355,
+          0.21572349326625573
+        ],
+        "wape_ci95": [
+          0.7375821714388152,
+          0.8523664809253649
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.316089978809349,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 1.0529806626827725,
+      "bias": -0.061737428824217726,
+      "mae": 2443.1962031918224,
+      "rmse": 10116.495127377415,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.42908808218402983,
+      "name": "seasonal_naive_52w",
+      "col": "pred_snaive_52",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.43025996765613533,
+        "delta_ci95": [
+          0.32729627758449825,
+          0.560443110953518
+        ],
+        "wape_ci95": [
+          0.9556122008433251,
+          1.1848427926265828
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.8047900371427121,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.7343128038658181,
+      "bias": -0.308174318398083,
+      "mae": 1703.8017106498382,
+      "rmse": 6950.930883853714,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.11042022336707547,
+      "name": "ma4",
+      "col": "pred_ma4",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.11086594064317697,
+        "delta_ci95": [
+          0.06797386700264968,
+          0.1548690939784325
+        ],
+        "wape_ci95": [
+          0.6820594416168249,
+          0.7951231575480007
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.305200881672165,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.7604866446219949,
+      "bias": -0.31748966495854913,
+      "mae": 1764.5320076293792,
+      "rmse": 7163.4957621888125,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.13659406412325226,
+      "name": "ma8",
+      "col": "pred_ma8",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.13668293964655823,
+        "delta_ci95": [
+          0.09753191388394601,
+          0.18239804027849127
+        ],
+        "wape_ci95": [
+          0.7119594581172988,
+          0.8178129571566963
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.3367724814056339,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.7238456296346779,
+      "bias": -0.3685824013496611,
+      "mae": 1679.5150724940022,
+      "rmse": 7120.614692166285,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.09995304913593528,
+      "name": "med4",
+      "col": "pred_med4",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.10075170561980987,
+        "delta_ci95": [
+          0.05814574390437843,
+          0.14353317098116336
+        ],
+        "wape_ci95": [
+          0.6724277196278408,
+          0.7812394341776056
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.2989669050136863,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.7701541408243936,
+      "bias": -0.420881589113736,
+      "mae": 1786.9631793053093,
+      "rmse": 7724.385454148301,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.14626156032565096,
+      "name": "med8",
+      "col": "pred_med8",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.14607613505350592,
+        "delta_ci95": [
+          0.10872459515641038,
+          0.18707155025918637
+        ],
+        "wape_ci95": [
+          0.7236897620400881,
+          0.8211212899087917
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.3092133017824852,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.9778875319435499,
+      "bias": -0.1269466364378492,
+      "mae": 2268.960095721036,
+      "rmse": 7698.025918617116,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.3539949514448073,
+      "name": "croston_0.1",
+      "col": "pred_croston",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.35529256440230633,
+        "delta_ci95": [
+          0.2827385119298361,
+          0.4404816047686474
+        ],
+        "wape_ci95": [
+          0.8985847189387679,
+          1.0747729933464494
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 4.833067337957189,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.9686737777792936,
+      "bias": -0.1705993046159568,
+      "mae": 2247.5817266882173,
+      "rmse": 7704.945260389788,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.344781197280551,
+      "name": "sba_0.1",
+      "col": "pred_sba",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.3459297165760901,
+        "delta_ci95": [
+          0.27675228957835757,
+          0.42579268690440125
+        ],
+        "wape_ci95": [
+          0.8925481178638226,
+          1.0609181376065209
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 4.677073602315101,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    },
+    {
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape": 0.788668381368403,
+      "bias": -0.36481326486616455,
+      "mae": 1829.9211592618049,
+      "rmse": 7575.998615110337,
+      "model_wape": 0.6238925804987426,
+      "model_bias": -0.3589620403478173,
+      "delta_wape_vs_model": 0.16477580086966037,
+      "name": "tsb_0.1_0.1",
+      "col": "pred_tsb",
+      "bootstrap": {
+        "delta_wape_vs_model": 0.16464173752237923,
+        "delta_ci95": [
+          0.12821152821786153,
+          0.20625073554556692
+        ],
+        "wape_ci95": [
+          0.7393921180242069,
+          0.843599047285523
+        ],
+        "n_boot": 2000,
+        "seed": 42,
+        "method": "paired cluster bootstrap (series_key×fold), weighted resample, percentile 95%"
+      },
+      "mase_canonical_unweighted": 1.4341087469279876,
+      "mase_valid_rows": 8370,
+      "mase_invalid_rows": 1217,
+      "mase_invalid_abs_y_mass": 268676.0
+    }
+  ],
+  "notes": [
+    "Point-in-time: history <= fold train_end (from folds.json). Seasonal naive m=52w fallback naive_last.",
+    "Croston/SBA/TSB fixed alpha=0.1 beta=0.1 (working assumption, no train tuning in this script) [ОГРАНИЧЕНИЕ]. MA/Med windows fixed.",
+    "MASE denom = in-sample MAE naive lag-1 by train series; zero/invalid excluded.",
+    "No cross-level comparison; evaluated on identical 523 detail rows."
+  ]
+}

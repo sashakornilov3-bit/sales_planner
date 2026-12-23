@@ -217,15 +217,17 @@ def normalize_segments(values: str | list[str]) -> list[str]:
 
 
 def _zero_share_bucket(value: object) -> str:
-    """Категоризует долю нулей в ряду."""
+    """Категоризует долю нулей в ряду (каноническая 4-бакетная схема)."""
     if pd.isna(value):
         return "не указано"
     share = float(value)
-    if share > 0.6:
-        return ">60%"
-    if share > 0.3:
-        return "30-60%"
-    return "<=30%"
+    if share == 0.0:
+        return "0% (no zeros)"
+    if share <= 0.3:
+        return "(0-30%]"
+    if share <= 0.6:
+        return "(30-60%]"
+    return "(60-100%]"
 
 
 def _add_zero_share(predictions: pd.DataFrame, features: pd.DataFrame, keys: list[str]) -> pd.DataFrame:

@@ -1,0 +1,359 @@
+{
+  "run_id": "523fd779c764",
+  "controls": {
+    "rows": 9587,
+    "sum_y": 22244399.0,
+    "sum_abs_y": 22244399.0,
+    "sum_y_pred": 14259504.148649052,
+    "sum_y_baseline": 20773119.0,
+    "by_fold": [
+      {
+        "fold": 1,
+        "rows": 2390,
+        "sum_y": 5067975.0,
+        "sum_abs_y": 5067975.0,
+        "sum_y_pred": 3237355.417794827,
+        "sum_y_baseline": 4620617.0,
+        "wape_pooled": 0.617330685194131
+      },
+      {
+        "fold": 2,
+        "rows": 2395,
+        "sum_y": 5280658.0,
+        "sum_abs_y": 5280658.0,
+        "sum_y_pred": 3434800.556823839,
+        "sum_y_baseline": 5080089.0,
+        "wape_pooled": 0.612567374024992
+      },
+      {
+        "fold": 3,
+        "rows": 2398,
+        "sum_y": 5757911.0,
+        "sum_abs_y": 5757911.0,
+        "sum_y_pred": 3691688.328000211,
+        "sum_y_baseline": 5291080.0,
+        "wape_pooled": 0.6256913255830407
+      },
+      {
+        "fold": 4,
+        "rows": 2404,
+        "sum_y": 6137855.0,
+        "sum_abs_y": 6137855.0,
+        "sum_y_pred": 3895659.8460301748,
+        "sum_y_baseline": 5781333.0,
+        "wape_pooled": 0.6373668397336996
+      }
+    ],
+    "by_fold_horizon": [
+      {
+        "fold": 1,
+        "horizon_week": 1,
+        "rows": 396,
+        "sum_y": 594637.0,
+        "sum_abs_y": 594637.0,
+        "sum_y_pred": 493871.50418527843,
+        "wape": 0.543877199154914
+      },
+      {
+        "fold": 1,
+        "horizon_week": 2,
+        "rows": 398,
+        "sum_y": 634357.0,
+        "sum_abs_y": 634357.0,
+        "sum_y_pred": 496375.0131478009,
+        "wape": 0.4724297645212251
+      },
+      {
+        "fold": 1,
+        "horizon_week": 3,
+        "rows": 398,
+        "sum_y": 833605.0,
+        "sum_abs_y": 833605.0,
+        "sum_y_pred": 503133.81831353,
+        "wape": 0.6430277711063092
+      },
+      {
+        "fold": 1,
+        "horizon_week": 4,
+        "rows": 399,
+        "sum_y": 916278.0,
+        "sum_abs_y": 916278.0,
+        "sum_y_pred": 543329.9320565627,
+        "wape": 0.6772807946587274
+      },
+      {
+        "fold": 1,
+        "horizon_week": 5,
+        "rows": 399,
+        "sum_y": 1022054.0,
+        "sum_abs_y": 1022054.0,
+        "sum_y_pred": 556470.606281783,
+        "wape": 0.6160483094661412
+      },
+      {
+        "fold": 1,
+        "horizon_week": 6,
+        "rows": 400,
+        "sum_y": 1067044.0,
+        "sum_abs_y": 1067044.0,
+        "sum_y_pred": 644174.5438098722,
+        "wape": 0.6740814334797475
+      },
+      {
+        "fold": 2,
+        "horizon_week": 1,
+        "rows": 398,
+        "sum_y": 634357.0,
+        "sum_abs_y": 634357.0,
+        "sum_y_pred": 500048.0149233151,
+        "wape": 0.4736576482032598
+      },
+      {
+        "fold": 2,
+        "horizon_week": 2,
+        "rows": 398,
+        "sum_y": 833605.0,
+        "sum_abs_y": 833605.0,
+        "sum_y_pred": 502846.62198497343,
+        "wape": 0.6375310258692045
+      },
+      {
+        "fold": 2,
+        "horizon_week": 3,
+        "rows": 399,
+        "sum_y": 916278.0,
+        "sum_abs_y": 916278.0,
+        "sum_y_pred": 543811.4153112448,
+        "wape": 0.6750770742116394
+      },
+      {
+        "fold": 2,
+        "horizon_week": 4,
+        "rows": 399,
+        "sum_y": 1022054.0,
+        "sum_abs_y": 1022054.0,
+        "sum_y_pred": 560092.2258713327,
+        "wape": 0.619589586435509
+      },
+      {
+        "fold": 2,
+        "horizon_week": 5,
+        "rows": 400,
+        "sum_y": 1067044.0,
+        "sum_abs_y": 1067044.0,
+        "sum_y_pred": 647547.2102203361,
+        "wape": 0.6655687416240202
+      },
+      {
+        "fold": 2,
+        "horizon_week": 6,
+        "rows": 401,
+        "sum_y": 807320.0,
+        "sum_abs_y": 807320.0,
+        "sum_y_pred": 680455.0685126372,
+        "wape": 0.5460514909904148
+      },
+      {
+        "fold": 3,
+        "horizon_week": 1,
+        "rows": 398,
+        "sum_y": 833605.0,
+        "sum_abs_y": 833605.0,
+        "sum_y_pred": 510893.8961821338,
+        "wape": 0.6293725608592834
+      },
+      {
+        "fold": 3,
+        "horizon_week": 2,
+        "rows": 399,
+        "sum_y": 916278.0,
+        "sum_abs_y": 916278.0,
+        "sum_y_pred": 553421.4726265783,
+        "wape": 0.6654659054533058
+      },
+      {
+        "fold": 3,
+        "horizon_week": 3,
+        "rows": 399,
+        "sum_y": 1022054.0,
+        "sum_abs_y": 1022054.0,
+        "sum_y_pred": 573304.1276705135,
+        "wape": 0.6115977306415986
+      },
+      {
+        "fold": 3,
+        "horizon_week": 4,
+        "rows": 400,
+        "sum_y": 1067044.0,
+        "sum_abs_y": 1067044.0,
+        "sum_y_pred": 659835.8612022701,
+        "wape": 0.6661188802191534
+      },
+      {
+        "fold": 3,
+        "horizon_week": 5,
+        "rows": 401,
+        "sum_y": 807320.0,
+        "sum_abs_y": 807320.0,
+        "sum_y_pred": 684906.0814074187,
+        "wape": 0.526652609750591
+      },
+      {
+        "fold": 3,
+        "horizon_week": 6,
+        "rows": 401,
+        "sum_y": 1111610.0,
+        "sum_abs_y": 1111610.0,
+        "sum_y_pred": 709326.8889112968,
+        "wape": 0.6362247886808704
+      },
+      {
+        "fold": 4,
+        "horizon_week": 1,
+        "rows": 399,
+        "sum_y": 916278.0,
+        "sum_abs_y": 916278.0,
+        "sum_y_pred": 545360.4783908913,
+        "wape": 0.6585600789214542
+      },
+      {
+        "fold": 4,
+        "horizon_week": 2,
+        "rows": 399,
+        "sum_y": 1022054.0,
+        "sum_abs_y": 1022054.0,
+        "sum_y_pred": 567040.855205403,
+        "wape": 0.6171967007758464
+      },
+      {
+        "fold": 4,
+        "horizon_week": 3,
+        "rows": 400,
+        "sum_y": 1067044.0,
+        "sum_abs_y": 1067044.0,
+        "sum_y_pred": 655632.2782030846,
+        "wape": 0.6629850890831958
+      },
+      {
+        "fold": 4,
+        "horizon_week": 4,
+        "rows": 401,
+        "sum_y": 807320.0,
+        "sum_abs_y": 807320.0,
+        "sum_y_pred": 677370.2454837307,
+        "wape": 0.5241957633900228
+      },
+      {
+        "fold": 4,
+        "horizon_week": 5,
+        "rows": 401,
+        "sum_y": 1111610.0,
+        "sum_abs_y": 1111610.0,
+        "sum_y_pred": 684398.3893578199,
+        "wape": 0.6392461506920951
+      },
+      {
+        "fold": 4,
+        "horizon_week": 6,
+        "rows": 404,
+        "sum_y": 1213549.0,
+        "sum_abs_y": 1213549.0,
+        "sum_y_pred": 765857.5993892457,
+        "wape": 0.6893931572753756
+      }
+    ]
+  },
+  "detailed": {
+    "level": "client_x_sku_x_week_addrAll",
+    "rows": 9587,
+    "sum_abs_y": 22244399.0,
+    "wape": 0.6238925804987426,
+    "bias": -0.3589620403478173,
+    "mae": 1447.59731863499,
+    "rmse": 7066.239110905651
+  },
+  "posthoc_A": {
+    "level": "sku_x_week",
+    "rows": 5533,
+    "sum_y": 22244399.0,
+    "sum_abs_y": 22244399.0,
+    "sum_y_pred": 14259504.148649052,
+    "wape": 0.5611017583342925,
+    "bias": -0.35896204034781726,
+    "mae": 2255.8054205656204,
+    "rmse": 9581.192565845853,
+    "control_sum_match": true,
+    "control_abs_sum_match": true,
+    "unique_sku": 235,
+    "by_horizon": [
+      {
+        "horizon_week": 1,
+        "rows": 917,
+        "sum_abs_y": 2978877.0,
+        "wape": 0.521132143848846,
+        "bias": -0.3117628241509741
+      },
+      {
+        "horizon_week": 2,
+        "rows": 918,
+        "sum_abs_y": 3406294.0,
+        "wape": 0.5536570066552038,
+        "bias": -0.37771549873124416
+      },
+      {
+        "horizon_week": 3,
+        "rows": 920,
+        "sum_abs_y": 3838981.0,
+        "wape": 0.5912652157320796,
+        "bias": -0.4071651723469397
+      },
+      {
+        "horizon_week": 4,
+        "rows": 923,
+        "sum_abs_y": 3812696.0,
+        "wape": 0.562373393367445,
+        "bias": -0.3598681183566966
+      },
+      {
+        "horizon_week": 5,
+        "rows": 925,
+        "sum_abs_y": 4008028.0,
+        "wape": 0.5609686566733839,
+        "bias": -0.35795800646418696
+      },
+      {
+        "horizon_week": 6,
+        "rows": 930,
+        "sum_abs_y": 4199523.0,
+        "wape": 0.5668909291045269,
+        "bias": -0.33330187723152077
+      }
+    ]
+  },
+  "delta_pooling": {
+    "value": -0.06279082216445009,
+    "definition": "WAPE(A_sku_week)-WAPE(detailed_client_sku_week_addrAll); arithmetic pooling effect, NOT model improvement",
+    "bootstrap": {
+      "method": "paired cluster bootstrap over (SKU,fold) clusters; weighted resample",
+      "n": 2000,
+      "seed": 42,
+      "ci95": [
+        -0.08116674276721447,
+        -0.04619985318701535
+      ],
+      "wape_A_ci95": [
+        0.5142222094515286,
+        0.6087522034013677
+      ],
+      "wape_detailed_ci95": [
+        0.5826023798086819,
+        0.6685464078797125
+      ]
+    }
+  },
+  "notes": [
+    "Horizon week derived as ((Дата-test_start).days//7+1) using folds.json boundaries.",
+    "Address is already \"Все\" in hierarchical panel; aggregation removed Client dimension only (SKU x week).",
+    "Pooled WAPE uses abs(sum actual) denominator per project canonical formula."
+  ]
+}

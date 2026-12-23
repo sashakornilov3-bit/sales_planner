@@ -104,9 +104,12 @@ class GuiTests(unittest.TestCase):
             "Пол WAPE (диагностика)",
             "Показать расширенные настройки",
             "Обзор ML",
+            "Обзор файла данных",
             "1. Подготовить данные",
             "2. Обучить модель",
             "2b. Обучить hurdle (риск-прерывистый спрос)",
+            "2c. Обучить WAPE-fast (Данные для теста)",
+            "2d. Обучить BEST WAPE (3-bucket routing)",
             "3. Сравнить с ETS",
             "4. Проверить качество",
             "4b. Promo/nonpromo раздельно",
@@ -131,7 +134,7 @@ class GuiTests(unittest.TestCase):
         app._sync_ml_config_preset()
         app.ml_config_preset_var.set.assert_called_once_with("Старый дневной режим")
 
-        app.ml_config_preset_var = fake_var("Обычный режим (рекомендуется)")
+        app.ml_config_preset_var = fake_var("Обычный режим (hierarchical)")
         app.ml_config_var = fake_var("")
         app._sync_ml_config_preset = Mock()
         app._on_ml_config_preset()
@@ -514,6 +517,8 @@ class GuiTests(unittest.TestCase):
                 "ml-features",
                 "ml-train",
                 "ml-train-hurdle",
+                "ml-train-wape-fast",
+                "ml-train-best-wape",
                 "ml-ets",
                 "ml-evaluate",
                 "ml-promo-split",

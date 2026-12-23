@@ -147,7 +147,7 @@
     "disaggregate_method": "proportional",
     "checks": "hierarchy,sums",
     "export_format": "xlsx",
-    "ml_config": "configs/model.yaml",
+    "ml_config": "configs/exp_best_wape_3bucket.yaml",
     "ml_input": "",
     "ml_metric": "units",
     "ml_horizon": "6w",

@@ -1,0 +1,28 @@
+{
+  "delta_B_minus_A_same_y_rows": 0.007888178231828857,
+  "n_boot": 10000,
+  "cluster": "SKU×fold",
+  "method_percentile": "paired cluster bootstrap percentile 95%",
+  "method_bca": "BCa 95% (jackknife acceleration on clusters)",
+  "seed_42": {
+    "ci95_percentile": [
+      0.0002122606818840663,
+      0.01630701167608358
+    ],
+    "ci95_bca": [
+      0.00025429364310560983,
+      0.016417233250995346
+    ],
+    "share_below_0": 0.0218,
+    "mean": 0.007933442929621825
+  },
+  "seed_123": {
+    "ci95_percentile": [
+      0.0003664601782831764,
+      0.016300745143961896
+    ],
+    "share_below_0": 0.0213,
+    "mean": 0.00797298674449572
+  },
+  "limitation": "B was trained on panel with +6480 units vs 523 (7 rows, Номенклатура166). Comparison uses same_y_true intersection (5526 rows) to reduce but not eliminate this confound."
+}

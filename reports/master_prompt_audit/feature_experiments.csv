@@ -1,0 +1,12 @@
+experiment_id,stage,change,config,run_id,status,pooled_wape,bias,delta_wape_pp_vs_baseline,key_segments,notes
+F01,03,enable_intermittency,configs/exp_f01_intermittency.yaml,,NOT_RUN,,,,"zero_share<=30%;ABC=A;distributors","Blocked by Gate 02 HOLD; no heavy training run in this session"
+F02,03,weekly_calendar_features,,NOT_IMPLEMENTED,,,,,"all","Needs honest definition; no official production calendar"
+F03a,03,add_lags_13_26,configs/exp_f03_lags_13_26.yaml,,NOT_RUN,,,,"all","Safe candidate; compare on same panel"
+F03b,03,add_lag_52,,NOT_RUN,,,,"all","RISK: lag_max.notna() may drop first 52 weeks / short series"
+F04,03,client_sku_point_in_time_aggregates,,NOT_IMPLEMENTED,,,,,"distributors;Cat3;Cat5","Requires new code; past-only aggregates only"
+F05,03,missing_weeks_audit,,NOT_MEASURED,,,,,"zero_share buckets","Needs orders/stock/OOS truth; do not impute demand"
+F06,03,price_promo_ablation,,NOT_RUN,,,,"promo/nonpromo separated","Do not mix gross/nonpromo WAPE"
+F01_run,03,enable_intermittency,configs/exp_f01_intermittency.yaml,84145b97611a,MEASURED,0.6128217659325316,-0.35207794943384707,-1.107081456621111,"zero_share<=30%;ABC=A;distributors","Same panel 9587 rows sum_abs_y 22244399. Bootstrap vs 523 delta=-0.010929 CI95=[-0.023645,0.001917] share_better=0.9532. Better than 2915 by -0.267pp but CI crosses 0."
+F03a_run,03,add_lags_13_26,configs/exp_f03_lags_13_26.yaml,312d6d37cd50,NOT_COMPARABLE,0.6560155012463189,-0.40429333356091074,3.21229207475763,"all","Panel changed: 9211 rows sum_abs_y 21420427 (lag warmup dropped rows). Worse and not comparable."
+F01_oos_testfile,confirm,exp_f01_intermittency_on_Данные_для_теста,configs/exp_f01_intermittency.yaml,fd90932e0d3c,MEASURED_WORSE,0.5128054873558274,-0.1576054407442703,2.35918579329487,"same panel as baseline 0a7232891906","Independent/test file Данные для теста.xlsx as_of 2023-11-21. Baseline 0a7232891906 WAPE 0.4892136294228787. F01 worse by +2.359pp."
+baseline_testfile,confirm,model_hierarchical_baseline_on_Данные_для_теста,configs/model_hierarchical.yaml,0a7232891906,MEASURED,0.4892136294228787,-0.17936615986226748,0.0,"all","Baseline on Данные для теста.xlsx as_of 2023-11-21. rows=7936 sum_abs_y=15231584."

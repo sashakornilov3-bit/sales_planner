@@ -1,0 +1,92 @@
+{
+  "algebraic_floor_wape_minus_abs_bias_pct": 30.98474695606112,
+  "bias_pct": -17.93661598622675,
+  "config": "configs/exp_best_wape_3bucket.yaml",
+  "diagnostic_only": true,
+  "dust_actual_pp": 4.540862960589849,
+  "m1": {
+    "coverage_pct": 75.57987585756288,
+    "dust_component_pp": 60.284209322477146,
+    "eligible_entities_ge_2y": 303,
+    "eligible_rows": 6122,
+    "grain": "Клиент+Номенклатура",
+    "matched_rows": 4627,
+    "note": "Proxy нижней границы: медиана по той же ISO-неделе из прошлых лет (< test year), без leakage. Не покрывает все строки; не ошибка модели.",
+    "status": "ok",
+    "sum_actual_matched": 12582557.0,
+    "sum_actual_nonzero_matched": 12582557.0,
+    "type": "lower_bound_proxy",
+    "wape_nonzero_component_pp": 132.89818595695613,
+    "wape_total_pct": 193.18239527943325
+  },
+  "m2": {
+    "coverage": [
+      {
+        "alpha": 0.1,
+        "empirical": 0.5413306451612904,
+        "n": 7936,
+        "nominal": 0.1
+      },
+      {
+        "alpha": 0.5,
+        "empirical": 0.6504536290322581,
+        "n": 7936,
+        "nominal": 0.5
+      },
+      {
+        "alpha": 0.9,
+        "empirical": 0.8839465725806451,
+        "n": 7936,
+        "nominal": 0.9
+      }
+    ],
+    "dust_actual_pp": 4.540862960589849,
+    "note": "M2 (диагностика квантилей): показаны realized q50 и coverage/PIT. Интеграл E|Y-q50| не публикуется в MVP (требует надёжной калиброванной аппроксимации); см. reports/quantile_calibration.json/noise_floor_v3.json для полной версии. Proxy, не floor.",
+    "pit_histogram": {
+      "bins": [
+        0.0,
+        0.1,
+        0.2,
+        0.30000000000000004,
+        0.4,
+        0.5,
+        0.6000000000000001,
+        0.7000000000000001,
+        0.8,
+        0.9,
+        1.0
+      ],
+      "counts": [
+        4296,
+        82,
+        163,
+        252,
+        369,
+        1040,
+        423,
+        227,
+        163,
+        921
+      ]
+    },
+    "realized_q50_wape_pct": 51.414804688916796,
+    "status": "ok",
+    "type": "quantile_diagnostic"
+  },
+  "m3": {
+    "mean_y": 1919.3024193548388,
+    "note": "M3 (Tweedie median) — верхняя proxy-оценка для strict median при intermittency; требует отдельной подгонки распределения. В этом отчёте фиксируем только входные факты (zero-share/mean/var); численный M3 берётся из noise_floor_v3.json если есть.",
+    "reference_m3_total_pct": null,
+    "status": "ok",
+    "type": "upper_bound_proxy",
+    "var_y": 51657979.44836109,
+    "zero_share_pct": 48.36189516129033
+  },
+  "metric_threshold_changed": false,
+  "run_id": "5c8232747472",
+  "verdict": {
+    "achievability_35pct": "NOT_PROVEN_EITHER_WAY",
+    "text": "Не доказано достижимо и не доказано недостижимо. M1/M2/M3 — proxy; решение по KPI принимает человек."
+  },
+  "wape_pct": 48.92136294228787
+}

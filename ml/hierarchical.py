@@ -73,20 +73,31 @@ def aggregate_weekly_frame(
     metric: str,
     as_of: object,
 ) -> pd.DataFrame:
-    """Агрегирует факт до недель ``client×SKU`` с адресом ``Все``.
+    """Агрегирует факт до недельной панели иерархического режима.
 
-    При ``promo_scenario=none`` (по умолчанию) промо-строки исключаются —
-    поведение совместимо с P3 baseline. При других сценариях промо-строки
-    сохраняются; группировка разделяет promo/non-promo внутри недели, чтобы
-    ``prepare_panel`` корректно посчитал ``y_promo``/``y_nonpromo``.
+    По умолчанию (``aggregation_level=client_sku``) строит ``client×SKU`` с
+    адресом ``Все`` — совместимо с P3 baseline. При ``aggregation_level=sku_week``
+    агрегирует до ``SKU×неделя`` (клиент и адрес схлопываются в ``Все``), что
+    используется для H1-проверки эффекта укрупнения.
+
+    При ``promo_scenario=none`` (по умолчанию) промо-строки исключаются.
+    При других сценариях промо-строки сохраняются; группировка разделяет
+    promo/non-promo внутри недели, чтобы ``prepare_panel`` корректно посчитал
+    ``y_promo``/``y_nonpromo``.
     """
     scenario = promo_scenario(config)
     if panel_frequency(config) != "W":
         raise ValueError("Для иерархического режима нужен data.frequency=W")
+    settings = hierarchical_settings(config)
+    aggregation_level = str(settings.get("aggregation_level", "client_sku")).strip().lower()
+    if aggregation_level not in {"client_sku", "sku_week"}:
+        raise ValueError(
+            "forecast.hierarchical.aggregation_level должен быть client_sku или sku_week"
+        )
     columns = _columns(horizons)
     date_column = columns["date"]
     target_column = resolve_metric_column(metric, config)
-    keys = [ENTITY_KEYS[0], ENTITY_KEYS[1]]
+    keys = [ENTITY_KEYS[1]] if aggregation_level == "sku_week" else [ENTITY_KEYS[0], ENTITY_KEYS[1]]
     work = frame.copy()
     work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
     cutoff = pd.Timestamp(as_of).normalize()
@@ -145,6 +156,8 @@ def aggregate_weekly_frame(
         .reset_index()
         .rename(columns={"_week_end": date_column})
     )
+    if aggregation_level == "sku_week":
+        weekly[ENTITY_KEYS[0]] = "Все"
     weekly[ENTITY_KEYS[2]] = "Все"
     if not keep_promo:
         for pkey in ("promo", "promo_type", "promo_article"):

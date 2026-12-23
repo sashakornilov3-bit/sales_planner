@@ -1,0 +1,703 @@
+{
+  "step": "disaggregation_ab",
+  "baseline_523_detail_wape": 0.6238925804987426,
+  "note": "ABC is computed on overall 523 truth (proxy, not train-only per fold) [ОГРАНИЧЕНИЕ]. Zero-share from 523 features overall. Shares are train-only.",
+  "results": [
+    {
+      "mode": "static",
+      "rows": 9587,
+      "wape": 0.9178120937478337,
+      "bias": -0.3589620403478173,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9390963791863549,
+          "bias": -0.35378202164313044
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8209754865275705,
+          "bias": -0.41850453091751655
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.8784607203773249,
+          "bias": -0.2614561910816794
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.8926713516605869,
+          "bias": -0.3445010746925222
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1027701448712446,
+          "bias": -0.45743981215251367
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.43429158705940696,
+          "bias": -0.2997101261917587
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4901264621700878,
+          "bias": -0.3131529272518775
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8737038499628447,
+          "bias": -0.3472684412544105
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.0833621383604481,
+          "bias": -0.40285124756795043
+        }
+      ],
+      "model": "A_posthoc"
+    },
+    {
+      "mode": "static",
+      "rows": 9587,
+      "wape": 0.930542411188917,
+      "bias": -0.33091814957092863,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9460492601119669,
+          "bias": -0.3399486014904457
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8515488467491467,
+          "bias": -0.33897332513915984
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.927002222906144,
+          "bias": -0.16795041742156205
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.9114024227739261,
+          "bias": -0.3121418435741497
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1193585689984027,
+          "bias": -0.4101952466808662
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.4210227441310198,
+          "bias": -0.2937077279607087
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4705073927178185,
+          "bias": -0.3551115292257733
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8879474340418159,
+          "bias": -0.325231937570417
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.090412761079739,
+          "bias": -0.35226002513845783
+        }
+      ],
+      "model": "B_retrain"
+    },
+    {
+      "mode": "recency",
+      "rows": 9587,
+      "wape": 0.9178120937478337,
+      "bias": -0.3589620403478173,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9390963791863549,
+          "bias": -0.35378202164313044
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8209754865275705,
+          "bias": -0.41850453091751655
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.8784607203773249,
+          "bias": -0.2614561910816794
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.8926713516605869,
+          "bias": -0.3445010746925222
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1027701448712446,
+          "bias": -0.45743981215251367
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.43429158705940696,
+          "bias": -0.2997101261917587
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4901264621700878,
+          "bias": -0.3131529272518775
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8737038499628447,
+          "bias": -0.3472684412544105
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.0833621383604481,
+          "bias": -0.40285124756795043
+        }
+      ],
+      "model": "A_posthoc"
+    },
+    {
+      "mode": "recency",
+      "rows": 9587,
+      "wape": 0.930542411188917,
+      "bias": -0.33091814957092863,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9460492601119669,
+          "bias": -0.3399486014904457
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8515488467491467,
+          "bias": -0.33897332513915984
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.927002222906144,
+          "bias": -0.16795041742156205
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.9114024227739261,
+          "bias": -0.3121418435741497
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1193585689984027,
+          "bias": -0.4101952466808662
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.4210227441310198,
+          "bias": -0.2937077279607087
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4705073927178185,
+          "bias": -0.3551115292257733
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8879474340418159,
+          "bias": -0.325231937570417
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.090412761079739,
+          "bias": -0.35226002513845783
+        }
+      ],
+      "model": "B_retrain"
+    },
+    {
+      "mode": "seasonal_shrinkage",
+      "rows": 9587,
+      "wape": 0.9178120937478337,
+      "bias": -0.3589620403478173,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9390963791863549,
+          "bias": -0.35378202164313044
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8209754865275705,
+          "bias": -0.41850453091751655
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.8784607203773249,
+          "bias": -0.2614561910816794
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.8926713516605869,
+          "bias": -0.3445010746925222
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1027701448712446,
+          "bias": -0.45743981215251367
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.43429158705940696,
+          "bias": -0.2997101261917587
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4901264621700878,
+          "bias": -0.3131529272518775
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8737038499628447,
+          "bias": -0.3472684412544105
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.0833621383604481,
+          "bias": -0.40285124756795043
+        }
+      ],
+      "model": "A_posthoc"
+    },
+    {
+      "mode": "seasonal_shrinkage",
+      "rows": 9587,
+      "wape": 0.930542411188917,
+      "bias": -0.33091814957092863,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9460492601119669,
+          "bias": -0.3399486014904457
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8515488467491467,
+          "bias": -0.33897332513915984
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.927002222906144,
+          "bias": -0.16795041742156205
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.9114024227739261,
+          "bias": -0.3121418435741497
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1193585689984027,
+          "bias": -0.4101952466808662
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.4210227441310198,
+          "bias": -0.2937077279607087
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4705073927178185,
+          "bias": -0.3551115292257733
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8879474340418159,
+          "bias": -0.325231937570417
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.090412761079739,
+          "bias": -0.35226002513845783
+        }
+      ],
+      "model": "B_retrain"
+    },
+    {
+      "mode": "dense_tail_route",
+      "rows": 9587,
+      "wape": 0.9178120937478337,
+      "bias": -0.3589620403478173,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9390963791863549,
+          "bias": -0.35378202164313044
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8209754865275705,
+          "bias": -0.41850453091751655
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.8784607203773249,
+          "bias": -0.2614561910816794
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.8926713516605869,
+          "bias": -0.3445010746925222
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1027701448712446,
+          "bias": -0.45743981215251367
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.43429158705940696,
+          "bias": -0.2997101261917587
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4901264621700878,
+          "bias": -0.3131529272518775
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8737038499628447,
+          "bias": -0.3472684412544105
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.0833621383604481,
+          "bias": -0.40285124756795043
+        }
+      ],
+      "model": "A_posthoc"
+    },
+    {
+      "mode": "dense_tail_route",
+      "rows": 9587,
+      "wape": 0.930542411188917,
+      "bias": -0.33091814957092863,
+      "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+      "sum_preserved": true,
+      "by_ABC": [
+        {
+          "segment": "ABC",
+          "value": "A",
+          "rows": 2016,
+          "sum_abs_y": 17677223.0,
+          "wape": 0.9460492601119669,
+          "bias": -0.3399486014904457
+        },
+        {
+          "segment": "ABC",
+          "value": "B",
+          "rows": 1584,
+          "sum_abs_y": 3418659.0,
+          "wape": 0.8515488467491467,
+          "bias": -0.33897332513915984
+        },
+        {
+          "segment": "ABC",
+          "value": "C",
+          "rows": 5987,
+          "sum_abs_y": 1148517.0,
+          "wape": 0.927002222906144,
+          "bias": -0.16795041742156205
+        }
+      ],
+      "by_zero_share": [
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(0-30%]",
+          "rows": 3360,
+          "sum_abs_y": 14466956.0,
+          "wape": 0.9114024227739261,
+          "bias": -0.3121418435741497
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(30-60%]",
+          "rows": 1953,
+          "sum_abs_y": 4138388.0,
+          "wape": 1.1193585689984027,
+          "bias": -0.4101952466808662
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "0% (no zeros)",
+          "rows": 295,
+          "sum_abs_y": 2353021.0,
+          "wape": 0.4210227441310198,
+          "bias": -0.2937077279607087
+        },
+        {
+          "segment": "zero_share_4bucket",
+          "value": "(60-100%]",
+          "rows": 3979,
+          "sum_abs_y": 1286034.0,
+          "wape": 1.4705073927178185,
+          "bias": -0.3551115292257733
+        }
+      ],
+      "by_channel": [
+        {
+          "segment": "channel",
+          "value": "Сеть национальная",
+          "rows": 5542,
+          "sum_abs_y": 17564587.0,
+          "wape": 0.8879474340418159,
+          "bias": -0.325231937570417
+        },
+        {
+          "segment": "channel",
+          "value": "Дистрибьютор",
+          "rows": 4045,
+          "sum_abs_y": 4679812.0,
+          "wape": 1.090412761079739,
+          "bias": -0.35226002513845783
+        }
+      ],
+      "model": "B_retrain"
+    }
+  ]
+}

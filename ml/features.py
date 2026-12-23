@@ -569,7 +569,7 @@ def prepare_panel(
         if name in panel:
             panel[name] = panel[name].fillna(0.0)
     panel["unit_price"] = panel["unit_price"].fillna(0.0)
-    panel = add_promo_profile(panel, model_config)
+    panel = add_promo_profile(panel, model_config, reference_date=as_of)
     return panel
 
 
@@ -727,11 +727,11 @@ def _add_promo_timing_features(frame: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFrame:
+def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any], reference_date: pd.Timestamp | None = None) -> pd.DataFrame:
     """Строит исторический промо-профиль без утечки будущего.
 
     Профиль считается только по строкам с известным фактом (`y` не NaN) и по
-    датам до `as_of`. Для будущих дат берётся наиболее специфичный доступный
+    датам до reference_date/as_of. Для будущих дат берётся наиболее специфичный доступный
     уровень: категория+день недели+месяц, затем категория+месяц, затем категория.
     """
     profile_cfg = _promo_profile_config(config)
@@ -747,7 +747,16 @@ def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd
         out["promo_rate_hist"] = 0.0
         out["promo_share_hist"] = 0.0
         return out
-    max_date = known[DATE].max().normalize()
+    if reference_date is not None:
+        max_date = pd.Timestamp(reference_date).normalize()
+        known = known[known[DATE] <= max_date].copy()
+        if known.empty:
+            out = source[[*ENTITY_KEYS, DATE]].copy()
+            out["promo_rate_hist"] = 0.0
+            out["promo_share_hist"] = 0.0
+            return out
+    else:
+        max_date = known[DATE].max().normalize()
     history_start = max_date - pd.Timedelta(days=window_days - 1)
     hist = known[known[DATE] >= history_start].copy()
     if hist.empty or hist[DATE].nunique() < min_history_days:
@@ -794,7 +803,7 @@ def _historical_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd
     return merged[[*ENTITY_KEYS, DATE, "promo_rate_hist", "promo_share_hist"]]
 
 
-def add_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFrame:
+def add_promo_profile(panel: pd.DataFrame, config: dict[str, Any], reference_date: pd.Timestamp | None = None) -> pd.DataFrame:
     """Добавляет исторический промо-профиль к панели."""
     if (
         "promo_rate_hist" in panel.columns
@@ -812,7 +821,7 @@ def add_promo_profile(panel: pd.DataFrame, config: dict[str, Any]) -> pd.DataFra
         return result
     if source != "historical":
         raise ValueError(f"Неизвестный источник промо-профиля: {source}")
-    profile = _historical_promo_profile(panel, config)
+    profile = _historical_promo_profile(panel, config, reference_date=reference_date)
     merged = panel.merge(profile, on=[*ENTITY_KEYS, DATE], how="left")
     merged["promo_rate_hist"] = pd.to_numeric(merged["promo_rate_hist"], errors="coerce").fillna(0.0)
     merged["promo_share_hist"] = pd.to_numeric(merged["promo_share_hist"], errors="coerce").fillna(0.0)
@@ -1053,7 +1062,7 @@ def build_features(
     profile_cfg = _promo_profile_config(model_config)
     if promo_mode(model_config) == "separate_models" and str(profile_cfg.get("source", "historical")).lower() == "historical":
         if "promo_rate_hist" not in frame:
-            frame = add_promo_profile(frame, model_config)
+            frame = add_promo_profile(frame, model_config, reference_date=pd.to_datetime(frame[date_column], errors='coerce').max())
         if "promo_share_hist" not in frame:
             frame["promo_share_hist"] = 0.0
         for name in ("promo_rate_hist", "promo_share_hist"):
@@ -1277,7 +1286,10 @@ def make_feature_matrix(
     matrix = pd.DataFrame(index=frame.index)
     for name in columns:
         if name not in frame:
-            matrix[name] = pd.NA
+            if name in categorical:
+                matrix[name] = pd.Categorical(["не указано"] * len(frame), categories=["не указано"])
+            else:
+                matrix[name] = np.nan
             continue
         if name in categorical:
             values = frame[name].astype("string").fillna("не указано").astype(str)
@@ -1288,6 +1300,10 @@ def make_feature_matrix(
             matrix[name] = pd.Categorical(values, categories=levels)
         else:
             matrix[name] = pd.to_numeric(frame[name], errors="coerce")
+    # safety: ensure no object dtypes remain
+    for name in matrix.columns:
+        if matrix[name].dtype == object:
+            matrix[name] = pd.to_numeric(matrix[name], errors="coerce")
     return matrix
 
 
@@ -1396,7 +1412,7 @@ def extend_future_panel(
             history = result[result[date_column] <= cutoff].copy()
         profile_source = pd.concat([history, result[result[TARGET].isna()].copy()], ignore_index=True, sort=False)
         profile_source = profile_source.drop(columns=["promo_rate_hist", "promo_share_hist"], errors="ignore")
-        result = add_promo_profile(profile_source, model_config)
+        result = add_promo_profile(profile_source, model_config, reference_date=cutoff)
         future_mask = result[TARGET].isna()
         rate = pd.to_numeric(result.loc[future_mask, "promo_rate_hist"], errors="coerce").fillna(0.0)
         share = pd.to_numeric(result.loc[future_mask, "promo_share_hist"], errors="coerce").fillna(0.0)

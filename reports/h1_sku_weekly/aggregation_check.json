@@ -1,0 +1,12 @@
+{
+  "config": "configs/exp_h1_sku_weekly.yaml",
+  "as_of": "2024-12-30",
+  "source": "data/cleaned_fact.parquet",
+  "rows_weekly": 15532,
+  "unique_sku": 248,
+  "unique_client": 1,
+  "unique_address": 1,
+  "sum_y_weekly": 102456259.0,
+  "sum_y_raw_nonpromo": 102456259.0,
+  "control_sum_match": true
+}

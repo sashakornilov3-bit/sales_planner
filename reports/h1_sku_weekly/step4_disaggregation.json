@@ -1,0 +1,13 @@
+{
+  "truth_rows": 9587,
+  "missing_pred": 0,
+  "sum_y_true": 22244399.0,
+  "sum_pred_disagg": 14883323.644602584,
+  "sum_pred_B": 14883323.644602586,
+  "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+  "wape": 0.930542411188917,
+  "bias": -0.33091814957092863,
+  "baseline_523_wape": 0.6238925804987426,
+  "delta_vs_523": 0.3066498306901744,
+  "method": "Train-only historical shares per (SKU,client,addr) within SKU for each fold (date<=train_end, promo excluded). Distributed over exact 523 truth keys per SKU×date×fold; missing-share fallback uniform over those keys; renormalized per SKU×date×fold. Sum preserved."
+}

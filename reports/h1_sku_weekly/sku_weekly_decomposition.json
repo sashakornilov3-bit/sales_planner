@@ -1,0 +1,391 @@
+{
+  "step": "decomposition",
+  "gate_cross_level_publish": false,
+  "detail_523": {
+    "rows": 9587,
+    "sum_abs_y": 22244399.0,
+    "wape": 0.6238925804987426,
+    "bias": -0.3589620403478173
+  },
+  "A_agg_523": {
+    "name": "A_posthoc_523agg",
+    "rows": 5533,
+    "sum_abs_y": 22244399.0,
+    "sum_y_pred": 14259504.148649052,
+    "wape": 0.5611017583342925,
+    "bias": -0.3589620403478173,
+    "mae": 2255.8054205656204,
+    "rmse": 9581.192565845855,
+    "relMAE_vs_y_baseline": 0.8485928227262439,
+    "mase_canonical_unweighted": 0.8702050290527993,
+    "mase_canonical_weighted_by_abs_y": 4.002118320332587,
+    "mase_valid_rows": 4632,
+    "mase_invalid_rows": 901,
+    "mase_invalid_abs_y_mass": 236532.0
+  },
+  "B_sku_week": {
+    "name": "B_retrain_sku_week",
+    "rows": 5533,
+    "sum_abs_y": 22250879.0,
+    "sum_y_pred": 14883323.644602586,
+    "wape": 0.5689643068856773,
+    "bias": -0.33111300256486115,
+    "mae": 2288.0816822396664,
+    "rmse": 9582.795939111582,
+    "relMAE_vs_y_baseline": 0.8606229210263606,
+    "mase_canonical_unweighted": 0.8618763623796111,
+    "mase_canonical_weighted_by_abs_y": 3.4087142592413544,
+    "mase_valid_rows": 4656,
+    "mase_invalid_rows": 877,
+    "mase_invalid_abs_y_mass": 241320.0
+  },
+  "C_baselines_on_523agg_panel": [
+    {
+      "name": "C_naive_last",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 6710832.0,
+      "wape": 0.9053774390578051,
+      "bias": -0.6983136294219502,
+      "mae": 3639.9018615579253,
+      "rmse": 13595.196088408215,
+      "relMAE_vs_y_baseline": 1.3692646391333991,
+      "mase_canonical_unweighted": 1.3469876604403108,
+      "mase_canonical_weighted_by_abs_y": 5.635568791651075,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_seasonal_naive_52w",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 9674809.0,
+      "wape": 0.9869585597704843,
+      "bias": -0.5650676379253942,
+      "mae": 3967.8836074462315,
+      "rmse": 14812.099212482563,
+      "relMAE_vs_y_baseline": 1.4926453851005104,
+      "mase_canonical_unweighted": 1.591632320169347,
+      "mase_canonical_weighted_by_abs_y": 5.548373781440786,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_ma4",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 7406161.5,
+      "wape": 0.8208351909170484,
+      "bias": -0.6670549966308372,
+      "mae": 3300.015452738117,
+      "rmse": 12435.789808479996,
+      "relMAE_vs_y_baseline": 1.2414055762739935,
+      "mase_canonical_unweighted": 1.2804545171338904,
+      "mase_canonical_weighted_by_abs_y": 5.362084971961598,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_ma8",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 6776988.0,
+      "wape": 0.8176790818219004,
+      "bias": -0.6953395773920438,
+      "mae": 3287.3269022230256,
+      "rmse": 12421.769497630054,
+      "relMAE_vs_y_baseline": 1.236632375181496,
+      "mase_canonical_unweighted": 1.2734837494269147,
+      "mase_canonical_weighted_by_abs_y": 5.4165395573556046,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_med4",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 5153985.0,
+      "wape": 0.8636354257087369,
+      "bias": -0.7683018992781059,
+      "mae": 3472.085848545093,
+      "rmse": 13252.623782117184,
+      "relMAE_vs_y_baseline": 1.3061353182784488,
+      "mase_canonical_unweighted": 1.3003728689063596,
+      "mase_canonical_weighted_by_abs_y": 5.689508164682133,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_croston_alpha0.1",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 9487441.106318016,
+      "wape": 0.9404312119802842,
+      "bias": -0.573490787217132,
+      "mae": 3780.829045968376,
+      "rmse": 12557.535522722255,
+      "relMAE_vs_y_baseline": 1.4222788734851102,
+      "mase_canonical_unweighted": 4.017437692501174,
+      "mase_canonical_weighted_by_abs_y": 5.443872450061651,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_sba_alpha0.1",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 9013069.051002115,
+      "wape": 0.9404966853271477,
+      "bias": -0.5948162478562754,
+      "mae": 3781.092269400781,
+      "rmse": 12618.991104523728,
+      "relMAE_vs_y_baseline": 1.422377893335615,
+      "mase_canonical_unweighted": 3.8945946121014456,
+      "mase_canonical_weighted_by_abs_y": 5.48561896278209,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    },
+    {
+      "name": "C_tsb_a0.1_b0.1",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "sum_y_pred": 6605063.23061662,
+      "wape": 0.8266446328553475,
+      "bias": -0.7030684789183731,
+      "mae": 3323.3712352146863,
+      "rmse": 12429.613909011041,
+      "relMAE_vs_y_baseline": 1.2501915953153888,
+      "mase_canonical_unweighted": 1.3299035467895428,
+      "mase_canonical_weighted_by_abs_y": 5.477343253020303,
+      "mase_valid_rows": 4632,
+      "mase_invalid_rows": 901,
+      "mase_invalid_abs_y_mass": 236532.0
+    }
+  ],
+  "C_baselines_on_B_panel": [
+    {
+      "name": "C_naive_last",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 15432228.0,
+      "wape": 0.6749049779112097,
+      "bias": -0.306444118454826,
+      "mae": 2714.1205494306887,
+      "rmse": 10294.975046366726,
+      "relMAE_vs_y_baseline": 1.0208701784554743,
+      "mase_canonical_unweighted": 1.0926684698917035,
+      "mase_canonical_weighted_by_abs_y": 3.5576426266657597,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_seasonal_naive_52w",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 21227367.0,
+      "wape": 0.9409259742053336,
+      "bias": -0.04599872211789925,
+      "mae": 3783.9201156696186,
+      "rmse": 13791.564002429544,
+      "relMAE_vs_y_baseline": 1.423257048974917,
+      "mase_canonical_unweighted": 1.5642342897031487,
+      "mase_canonical_weighted_by_abs_y": 3.775227075396953,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_ma4",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 15394126.5,
+      "wape": 0.6127506693106372,
+      "bias": -0.30815647777330507,
+      "mae": 2464.1679016808243,
+      "rmse": 9034.792007533835,
+      "relMAE_vs_y_baseline": 0.9268547508182065,
+      "mase_canonical_unweighted": 1.0386667737540856,
+      "mase_canonical_weighted_by_abs_y": 3.506307746798974,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_ma8",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 15179145.0,
+      "wape": 0.6363610961166972,
+      "bias": -0.3178181859691925,
+      "mae": 2559.116889571661,
+      "rmse": 9550.598715312983,
+      "relMAE_vs_y_baseline": 0.9625681940669292,
+      "mase_canonical_unweighted": 1.041534321199461,
+      "mase_canonical_weighted_by_abs_y": 3.6143425577663395,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_med4",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 14103987.0,
+      "wape": 0.6029194621929318,
+      "bias": -0.3661379849308425,
+      "mae": 2424.631845291885,
+      "rmse": 9264.09478111113,
+      "relMAE_vs_y_baseline": 0.9119839371582649,
+      "mase_canonical_unweighted": 1.016150814176243,
+      "mase_canonical_weighted_by_abs_y": 3.615028178010931,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_croston_alpha0.1",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 18260417.307997137,
+      "wape": 0.7990507053150866,
+      "bias": -0.17933950798091453,
+      "mae": 3213.370785980598,
+      "rmse": 10214.188406934154,
+      "relMAE_vs_y_baseline": 1.2086546444724873,
+      "mase_canonical_unweighted": 4.041117215050024,
+      "mase_canonical_weighted_by_abs_y": 3.636402656739561,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_sba_alpha0.1",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 17347396.44259728,
+      "wape": 0.7960469457541521,
+      "bias": -0.2203725325818688,
+      "mae": 3201.291210608206,
+      "rmse": 10281.145008410804,
+      "relMAE_vs_y_baseline": 1.2041111181104518,
+      "mase_canonical_unweighted": 3.9100140346863634,
+      "mase_canonical_weighted_by_abs_y": 3.7043372388881175,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    },
+    {
+      "name": "C_tsb_a0.1_b0.1",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "sum_y_pred": 14235404.640080161,
+      "wape": 0.6585840939371334,
+      "bias": -0.36023180746791356,
+      "mae": 2648.4863519826113,
+      "rmse": 10218.256743459011,
+      "relMAE_vs_y_baseline": 0.9961829939176853,
+      "mase_canonical_unweighted": 1.1072149149586734,
+      "mase_canonical_weighted_by_abs_y": 3.7062325467533177,
+      "mase_valid_rows": 4656,
+      "mase_invalid_rows": 877,
+      "mase_invalid_abs_y_mass": 241320.0
+    }
+  ],
+  "same_y_true_intersection": {
+    "rows": 5526,
+    "sum_abs_y": 22184381.0,
+    "A_wape": 0.5603100007313082,
+    "B_wape": 0.5681981789631371,
+    "delta_B_minus_A": 0.007888178231828857
+  },
+  "bootstrap": {
+    "pooling_Aagg_minus_detail": {
+      "delta": -0.06279082216445009,
+      "ci95": [
+        -0.08191855695623375,
+        -0.04589854847146095
+      ],
+      "wape_A_agg": 0.5611017583342925,
+      "wape_detail": 0.6238925804987426,
+      "n_boot": 2000,
+      "seed": 42,
+      "method": "paired cluster bootstrap over (SKU,fold), weighted resample, percentile 95%",
+      "note": "Arithmetic pooling effect only; NOT model improvement."
+    },
+    "learning_B_minus_A_on_same_y_rows": {
+      "delta": 0.007888178231828857,
+      "ci95": [
+        0.0004223305671591848,
+        0.01668359834070912
+      ],
+      "wape_a": 0.5681981789631371,
+      "wape_b": 0.5603100007313082,
+      "ci95_a": [
+        0.5221870444807826,
+        0.6202594632336776
+      ],
+      "ci95_b": [
+        0.5145141302955749,
+        0.6104207314923883
+      ],
+      "n_boot": 2000,
+      "seed": 42,
+      "method": "paired cluster bootstrap over (SKU,fold), weighted resample, percentile 95%"
+    },
+    "B_minus_MA4_on_B_panel": {
+      "delta": -0.04378636242495981,
+      "ci95": [
+        -0.08381544068969012,
+        -0.0034010862896739964
+      ],
+      "wape_a": 0.5689643068856773,
+      "wape_b": 0.6127506693106372,
+      "ci95_a": [
+        0.5172903211298451,
+        0.6180218923368994
+      ],
+      "ci95_b": [
+        0.5555257853458054,
+        0.6715768880946849
+      ],
+      "n_boot": 2000,
+      "seed": 42,
+      "method": "paired cluster bootstrap over (SKU,fold), weighted resample, percentile 95%"
+    },
+    "A_minus_MA4_on_523agg_panel": {
+      "delta": -0.25973343258275583,
+      "ci95": [
+        -0.3040089047956041,
+        -0.21231932252829788
+      ],
+      "wape_a": 0.5611017583342925,
+      "wape_b": 0.8208351909170484,
+      "ci95_a": [
+        0.5122686022448633,
+        0.6114290181093014
+      ],
+      "ci95_b": [
+        0.7906555441367941,
+        0.8530994857175798
+      ],
+      "n_boot": 2000,
+      "seed": 42,
+      "method": "paired cluster bootstrap over (SKU,fold), weighted resample, percentile 95%"
+    }
+  },
+  "notes": [
+    "MASE canonical = mean(|y-yhat|/scale) where scale = in-sample MAE of naive lag-1 by train series; zero/invalid scale excluded with mass reported.",
+    "relMAE_vs_y_baseline = MAE_model/MAE_y_baseline (renamed; not MASE).",
+    "Seasonal naive m=52 weeks, fallback naive_last.",
+    "Croston/SBA/TSB fixed alpha=0.1 (working assumption, no train tuning in this script) [ОГРАНИЧЕНИЕ].",
+    "No cross-level WAPE comparison published as same-level."
+  ]
+}

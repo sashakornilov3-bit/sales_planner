@@ -216,7 +216,7 @@ forecast:
     max_ratio: 2.5
   ensemble:
     enabled: true
-    weight_mode: validation
+    weight_mode: fixed
     fixed_weight: 0.35
     min_weight: 0.0
     max_weight: 0.8

@@ -1,0 +1,18 @@
+{
+  "A_detail_rows": 9587,
+  "A_agg_rows": 5533,
+  "B_rows": 5533,
+  "keys_both": 5533,
+  "keys_left_only_523": 0,
+  "keys_right_only_B": 0,
+  "same_y_true_rows": 5526,
+  "diff_y_true_rows": 7,
+  "same_y_true_sum_abs_y": 22184381.0,
+  "diff_sum_delta": 6480.0,
+  "A_mase_valid_rows": 4632,
+  "A_mase_invalid_rows": 901,
+  "A_mase_invalid_abs_y_mass": 236532.0,
+  "B_mase_valid_rows": 4656,
+  "B_mase_invalid_rows": 877,
+  "B_mase_invalid_abs_y_mass": 241320.0
+}

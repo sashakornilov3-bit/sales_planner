@@ -1,0 +1,292 @@
+{
+  "experiment": "h1_sku_weekly",
+  "generated_at": "2026-12-23T12:44:46",
+  "baseline_run_id": "523fd779c764",
+  "new_run_id": "dafad8731afe",
+  "config_new": "configs/exp_h1_sku_weekly.yaml",
+  "config_baseline": "configs/model_hierarchical.yaml",
+  "gates": {
+    "control_sum_aggregation_step1": {
+      "pass": true,
+      "detail": "Σy raw non-promo == Σy weekly aggregated == Σy client×SKU weekly = 102456259 (as_of=2024-12-30)"
+    },
+    "control_sum_A_vs_523": {
+      "pass": true,
+      "detail": "Post-hoc aggregation of 523 fold_predictions preserves sum_y and sum_abs_y exactly (22244399.0)."
+    },
+    "control_sum_B_vs_523_panel": {
+      "pass": false,
+      "detail": "B retrain panel has sum_y=22250879 (+6480, 7 rows) vs 523 fold_predictions sum_y=22244399. Same 5533 row keys; mismatch in Номенклатура166 2024-12-03/2024-12-10. Likely cleaned_fact changed after 523. Comparability of Δ_learning is limited; intersection/same-y_true comparison reported."
+    },
+    "denominator_comparable": {
+      "pass": false,
+      "detail": "Pooled WAPE denominators differ (22,244,399 vs 22,250,879). All Δ_learning/Δ_vs_rule computed on B panel (same denominator). Δ_pooling computed on 523 panel."
+    },
+    "step4_sum_preservation": {
+      "pass": true,
+      "detail": "max_abs_diff=1.455e-11, sum_pred_disagg==sum_pred_B within float precision"
+    }
+  },
+  "step0": {
+    "as_of": "2024-12-30",
+    "grain_baseline": "Клиент×Номенклатура×Адрес доставки(=Все)×Дата(week_end W-TUE)",
+    "grain_h1": "Номенклатура×Дата(week_end W-TUE), Клиент=Все, Адрес доставки=Все (schema-compatible constants)",
+    "week_boundary": "W-TUE period end, normalized timestamp (ml/hierarchical.py aggregate_weekly_frame)",
+    "promo_scenario": "none",
+    "return_policy": "exclude_gross",
+    "target": "Отгружено шт",
+    "folds": [
+      {
+        "fold": 1,
+        "train_start": "2022-03-29",
+        "train_end": "2024-10-08",
+        "test_start": "2024-10-16",
+        "test_end": "2024-11-26",
+        "embargo_days": 7
+      },
+      {
+        "fold": 2,
+        "train_start": "2022-03-29",
+        "train_end": "2024-10-15",
+        "test_start": "2024-10-23",
+        "test_end": "2024-12-03",
+        "embargo_days": 7
+      },
+      {
+        "fold": 3,
+        "train_start": "2022-03-29",
+        "train_end": "2024-10-22",
+        "test_start": "2024-10-30",
+        "test_end": "2024-12-10",
+        "embargo_days": 7
+      },
+      {
+        "fold": 4,
+        "train_start": "2022-03-29",
+        "train_end": "2024-10-29",
+        "test_start": "2024-11-06",
+        "test_end": "2024-12-17",
+        "embargo_days": 7
+      }
+    ],
+    "horizon_weeks": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "control_sums_523_fold_predictions": {
+      "rows": 9587,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "by_fold": [
+        {
+          "fold": 1,
+          "rows": 2390,
+          "sum_y": 5067975.0,
+          "sum_abs_y": 5067975.0
+        },
+        {
+          "fold": 2,
+          "rows": 2395,
+          "sum_y": 5280658.0,
+          "sum_abs_y": 5280658.0
+        },
+        {
+          "fold": 3,
+          "rows": 2398,
+          "sum_y": 5757911.0,
+          "sum_abs_y": 5757911.0
+        },
+        {
+          "fold": 4,
+          "rows": 2404,
+          "sum_y": 6137855.0,
+          "sum_abs_y": 6137855.0
+        }
+      ]
+    }
+  },
+  "step1_aggregation": {
+    "script": "inline smoke + ml/hierarchical.py aggregation_level=sku_week",
+    "panel_rows_sku_week": 15532,
+    "panel_rows_client_sku_week": 25909,
+    "unique_sku": 248,
+    "sum_y_match_raw_nonpromo": true,
+    "sum_y": 102456259.0
+  },
+  "results": {
+    "detailed_523": {
+      "level": "client×SKU×week (addr=Все)",
+      "rows": 9587,
+      "sum_abs_y": 22244399.0,
+      "wape_pooled": 0.6238925804987426,
+      "bias_pooled": -0.3589620403478174
+    },
+    "A_posthoc_sku_week": {
+      "level": "SKU×week",
+      "rows": 5533,
+      "sum_abs_y": 22244399.0,
+      "wape_pooled": 0.5611017583342925,
+      "bias_pooled": -0.3589689837033917,
+      "mae": 3154.558186690208,
+      "rmse": 10967.610171374
+    },
+    "B_retrain_sku_week": {
+      "level": "SKU×week",
+      "run_id": "dafad8731afe",
+      "rows": 5533,
+      "sum_abs_y": 22250879.0,
+      "wape_pooled": 0.5689643068856773,
+      "bias_pooled": -0.33111300256486115,
+      "mae": 2288.0816822396664,
+      "rmse": 9582.795939111582
+    },
+    "C_baselines_sku_week_Bpanel": {
+      "naive_last": {
+        "wape": 0.6749049779112097,
+        "bias": -0.306444118454826
+      },
+      "seasonal_naive_52w": {
+        "wape": 0.9409259742053336,
+        "bias": -0.04599872211789925,
+        "note": "lag 52 weeks; fallback to naive_last when history missing"
+      },
+      "ma4": {
+        "wape": 0.6127506693106372,
+        "bias": -0.30815647777330507
+      },
+      "ma8": {
+        "wape": 0.6363610961166972,
+        "bias": -0.3178181859691925
+      },
+      "croston_alpha0_1": {
+        "wape": 0.7990507053150866,
+        "bias": -0.17933950798091453
+      }
+    }
+  },
+  "deltas": {
+    "delta_pooling_A_minus_detailed_on_523_panel": {
+      "value": -0.06279082216445009,
+      "ci95": [
+        -0.08116674276721447,
+        -0.04619985318701535
+      ],
+      "method": "paired cluster bootstrap (SKU,fold), weighted resample, n=2000, seed=42",
+      "interpretation": "ARITHMETIC POOLING EFFECT ONLY (triangle inequality). NOT model improvement."
+    },
+    "delta_learning_B_minus_A_on_B_panel": {
+      "value": 0.0077646683906401615,
+      "ci95": [
+        9.850635478062531e-05,
+        0.01597908068044576
+      ],
+      "method": "paired cluster bootstrap (SKU,fold), weighted resample, n=2000, seed=42",
+      "interpretation": "Retrained SKU-week model is slightly WORSE than post-hoc pooled 523 predictions on comparable B panel; CI excludes 0 (positive)."
+    },
+    "delta_vs_rule_B_minus_MA4": {
+      "value": -0.04378636242495981,
+      "ci95": [
+        -0.08311739908554656,
+        -0.007075321183296957
+      ],
+      "method": "paired cluster bootstrap (SKU,fold), weighted resample, n=2000, seed=42",
+      "interpretation": "B is better than best simple baseline (MA4) on B panel; CI excludes 0."
+    },
+    "delta_vs_rule_A_minus_MA4": {
+      "value": -0.051551030815599974,
+      "ci95": [
+        -0.0914467674260993,
+        -0.012959970417013765
+      ],
+      "method": "paired cluster bootstrap (SKU,fold), weighted resample, n=2000, seed=42",
+      "interpretation": "A (post-hoc pooled 523) is also better than MA4 on B panel."
+    }
+  },
+  "step4_disaggregation": {
+    "method": "Train-only historical shares per (SKU,client,addr) within SKU for each fold (date<=train_end, promo excluded). Distributed over exact 523 truth keys per SKU×date×fold; missing-share fallback uniform over those keys; renormalized per SKU×date×fold.",
+    "target_grain": "client×SKU×week (addr=Все) — matches 523 baseline grain",
+    "result_wape_on_original_grain": 0.930542411188917,
+    "result_bias_on_original_grain": -0.33091814957092863,
+    "baseline_523_wape_on_original_grain": 0.6238925804987426,
+    "delta_vs_523": 0.3066498306901744,
+    "sum_pred_disagg": 14883323.644602584,
+    "sum_pred_B": 14883323.644602586,
+    "sum_preserved_exact": true,
+    "max_abs_sum_preservation_diff": 1.4551915228366852e-11,
+    "note": "Sum preserved exactly. Disaggregated B is much worse than 523 on original client×SKU×week grain (+0.307 WAPE). Previous draft had a bug (distributed over fold-wide SKU keys, not per-date truth keys) — corrected."
+  },
+  "limitations": [
+    "Control-sum mismatch between 523 panel and B panel: 7 rows / +6480 y_true for Номенклатура166 on 2024-12-03/2024-12-10. Likely cleaned_fact changed after 523 run.",
+    "Δ_learning computed on B panel (not 523 panel) because of mismatch; direction is adverse for B.",
+    "No MASE computed for C baselines in this smoke report (only WAPE/BIAS).",
+    "Seasonal naive uses 52-week lag with fallback to naive_last; seasonality not declared in config.",
+    "No ABC/zero_share 4-bucket recomputation for B in this report (requires train-only per-fold classification on new panel).",
+    "No code tests added for new aggregation_level option.",
+    "B run used same LightGBM params as baseline (no tuning; tuning disabled in config).",
+    "Step 4 corrected: sum preserved exactly; disaggregation still worse (+0.307 WAPE)."
+  ],
+  "updated_at": "2026-12-23T13:06:11",
+  "step5_b_metrics": {
+    "run": "dafad8731afe",
+    "overall": {
+      "wape": 0.5689643068856773,
+      "bias": -0.33111300256486115,
+      "mae": 2288.0816822396664,
+      "rmse": 9582.795939111582,
+      "mase": 0.8606229210263606,
+      "rows": 5533,
+      "sum_abs_y": 22250879.0
+    },
+    "zero_share_4bucket_canonical": {
+      "sum_contribution_pp": 56.89643068856775,
+      "pooled_wape_pct": 56.89643068856773,
+      "sum_contribution_equals_pooled_wape": true,
+      "buckets": [
+        {
+          "bucket": "(0-30%]",
+          "rows": 1656,
+          "sum_abs_y": 10651835.0,
+          "share_actual_pct": 47.87152453617675,
+          "wape_pct": 61.197407709422336,
+          "bias_pct": -34.736715130904145,
+          "contribution_pp": 29.29613204712023,
+          "share_error_pct": 51.490281011611394
+        },
+        {
+          "bucket": "(30-60%]",
+          "rows": 946,
+          "sum_abs_y": 2573775.0,
+          "share_actual_pct": 11.567071125594634,
+          "wape_pct": 98.0167116422082,
+          "bias_pct": -67.80048573458252,
+          "contribution_pp": 11.337662750623217,
+          "share_error_pct": 19.926843588276807
+        },
+        {
+          "bucket": "0% (no zeros)",
+          "rows": 511,
+          "sum_abs_y": 7751095.0,
+          "share_actual_pct": 34.83500584403879,
+          "wape_pct": 30.234121784387025,
+          "bias_pct": -11.981606518128071,
+          "contribution_pp": 10.532058090485027,
+          "share_error_pct": 18.51092935536507
+        },
+        {
+          "bucket": "(60-100%]",
+          "rows": 2420,
+          "sum_abs_y": 1274174.0,
+          "share_actual_pct": 5.726398494189825,
+          "wape_pct": 100.07298315256416,
+          "bias_pct": -77.98935779351342,
+          "contribution_pp": 5.7305778003392716,
+          "share_error_pct": 10.071946044746745
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "step": "panel_reconciliation",
+  "gate": {
+    "keys_match": true,
+    "no_negative_y": true,
+    "value_sum_match": false,
+    "value_sum_diff": 6480.0,
+    "cross_level_wape_publish_allowed": false,
+    "reason": "Denominators/actuals differ by +6480 (7 rows). Cross-level WAPE must not be published as same-level comparison; use same-panel or same-y_true intersection only."
+  },
+  "panels": [
+    {
+      "name": "A_detail_523fd779c764",
+      "rows": 9587,
+      "n_series": 404,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "count_y_neg": 0,
+      "sum_y_neg": 0.0,
+      "sum_y_pred": 14259504.148649052,
+      "sum_abs_err": 13878115.49375365,
+      "wape": 0.6238925804987426,
+      "bias": -0.3589620403478173
+    },
+    {
+      "name": "B_sku_week_dafad8731afe",
+      "rows": 5533,
+      "n_series": 235,
+      "sum_y": 22250879.0,
+      "sum_abs_y": 22250879.0,
+      "count_y_neg": 0,
+      "sum_y_neg": 0.0,
+      "sum_y_pred": 14883323.644602586,
+      "sum_abs_err": 12659955.947832074,
+      "wape": 0.5689643068856773,
+      "bias": -0.33111300256486115
+    },
+    {
+      "name": "A_agg_to_sku_week_from_523",
+      "rows": 5533,
+      "n_series": 235,
+      "sum_y": 22244399.0,
+      "sum_abs_y": 22244399.0,
+      "count_y_neg": 0,
+      "sum_y_neg": 0.0,
+      "sum_y_pred": 14259504.148649052,
+      "sum_abs_err": 12481371.391989578,
+      "wape": 0.5611017583342925,
+      "bias": -0.3589620403478173
+    }
+  ],
+  "key_coverage_sku_date_fold": {
+    "both": 5533,
+    "left_only_523": 0,
+    "right_only_B": 0
+  },
+  "y_true_diffs_count": 7,
+  "y_true_diffs": [
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-03",
+      "fold": 2,
+      "y_true_523_agg": 16002.0,
+      "y_true_B": 16644.0,
+      "delta": 642.0
+    },
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-03",
+      "fold": 3,
+      "y_true_523_agg": 16002.0,
+      "y_true_B": 16644.0,
+      "delta": 642.0
+    },
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-03",
+      "fold": 4,
+      "y_true_523_agg": 16002.0,
+      "y_true_B": 16644.0,
+      "delta": 642.0
+    },
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-10",
+      "fold": 3,
+      "y_true_523_agg": 3504.0,
+      "y_true_B": 4164.0,
+      "delta": 660.0
+    },
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-10",
+      "fold": 4,
+      "y_true_523_agg": 3504.0,
+      "y_true_B": 4164.0,
+      "delta": 660.0
+    },
+    {
+      "Номенклатура": "Номенклатура166",
+      "Дата": "2024-12-17",
+      "fold": 4,
+      "y_true_523_agg": 5004.0,
+      "y_true_B": 6546.0,
+      "delta": 1542.0
+    },
+    {
+      "Номенклатура": "Номенклатура90",
+      "Дата": "2024-10-22",
+      "fold": 1,
+      "y_true_523_agg": 0.0,
+      "y_true_B": 1692.0,
+      "delta": 1692.0
+    }
+  ],
+  "bias_decomposition": {
+    "sum_y_pred_B": 14883323.644602586,
+    "sum_y_B_panel": 22250879.0,
+    "sum_abs_y_B_panel": 22250879.0,
+    "sum_y_523_detail": 22244399.0,
+    "sum_abs_y_523_detail": 22244399.0,
+    "bias_B_on_B_panel": -0.3311130025648611,
+    "bias_B_disagg_on_523_truth_same_pred_sum": -0.3309181495709286,
+    "delta_bias_explained": 0.00019485299393251498,
+    "explanation": "Same numerator sum_y_pred preserved by disaggregation; denominator and y_true differ. delta_bias = sum_y_pred*(1/sum_abs_y_523 - 1/sum_abs_y_B) - (sum_y_523/sum_abs_y_523 - sum_y_B/sum_abs_y_B).",
+    "formula_check_delta": 0.00019485299393251536
+  },
+  "notes": [
+    "H-A not supported: no negative y in either panel.",
+    "H-B partially supported: key coverage perfect but 7 value rows differ (+6480 total)."
+  ]
+}

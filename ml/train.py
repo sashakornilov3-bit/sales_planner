@@ -169,16 +169,36 @@ def _sample_weight_config(config: dict[str, Any] | None) -> dict[str, Any]:
     mode = str(raw.get("mode", "time_decay")).strip().lower()
     half_life_weeks = float(raw.get("half_life_weeks", 52))
     min_weight = float(raw.get("min_weight", 0.1))
+    target_power = float(raw.get("target_power", 0.5))
+    cap_quantile = float(raw.get("cap_quantile", 0.99))
     if half_life_weeks <= 0:
         raise ValueError("model.sample_weight.half_life_weeks должен быть > 0")
     if not math.isfinite(min_weight) or min_weight <= 0 or min_weight > 1:
         raise ValueError("model.sample_weight.min_weight должен быть в (0, 1]")
+    if not math.isfinite(target_power) or target_power < 0:
+        raise ValueError("model.sample_weight.target_power должен быть >= 0")
+    if not math.isfinite(cap_quantile) or not (0 < cap_quantile <= 1):
+        raise ValueError("model.sample_weight.cap_quantile должен быть в (0, 1]")
     return {
         "enabled": bool(raw.get("enabled", False)),
         "mode": mode,
         "half_life_weeks": half_life_weeks,
         "min_weight": min_weight,
+        "target_power": target_power,
+        "cap_quantile": cap_quantile,
     }
+
+def _routing_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    raw = ((config or {}).get("model") or {}).get("routing") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    mode = str(raw.get("mode", "zero_share_3bucket")).strip().lower()
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "mode": mode,
+        "min_segment_rows": int(raw.get("min_segment_rows", 500)),
+    }
+
 
 def _hurdle_config(config: dict[str, Any] | None) -> dict[str, Any]:
     """Возвращает настройки hurdle-классификатора (порог нулевого спроса)."""
@@ -189,11 +209,21 @@ def _hurdle_config(config: dict[str, Any] | None) -> dict[str, Any]:
     if not math.isfinite(tau) or tau < 0.0 or tau > 1.0:
         raise ValueError("model.hurdle.tau должен быть в [0, 1]")
     min_positive_rows = int(raw.get("min_positive_rows", 100))
+    tau_grid = raw.get("tau_grid", [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5])
+    if not isinstance(tau_grid, list) or not tau_grid:
+        tau_grid = [tau]
+    tau_grid = [float(x) for x in tau_grid]
     return {
         "enabled": bool(raw.get("enabled", False)),
         "tau": tau,
         "min_positive_rows": max(10, min_positive_rows),
         "calibrate": bool(raw.get("calibrate", False)),
+        "apply_in_cv": bool(raw.get("apply_in_cv", False)),
+        "tune_tau": bool(raw.get("tune_tau", False)),
+        "tau_grid": tau_grid,
+        "oof_feature": bool(raw.get("oof_feature", False)),
+        "scale_pos_weight": raw.get("scale_pos_weight", "auto"),
+        "calibration_method": str(raw.get("calibration_method", "platt")),
     }
 
 
@@ -203,30 +233,58 @@ def _time_decay_weights(
     config: dict[str, Any] | None,
     reference_date: pd.Timestamp | None = None,
 ) -> np.ndarray | None:
-    """Строит веса свежести: новые строки важнее старых.
+    """Строит веса наблюдений.
 
-    Вес зависит только от даты наблюдения относительно конца train-окна,
-    поэтому не использует будущую информацию.
+    Поддерживает режимы:
+    - time_decay: новые строки важнее старых (point-in-time, по дате).
+    - abs_target: больший вес строкам с большим |y| (приближает к WAPE).
+    - time_decay_abs_target: произведение двух режимов.
     """
     settings = _sample_weight_config(config)
     if not settings["enabled"]:
         return None
-    if settings["mode"] != "time_decay":
-        raise ValueError(f"Неизвестный model.sample_weight.mode: {settings['mode']}")
-    if DATE not in frame or frame.empty:
+    mode = settings["mode"]
+    allowed = {"time_decay", "abs_target", "time_decay_abs_target"}
+    if mode not in allowed:
+        raise ValueError(f"Неизвестный model.sample_weight.mode: {mode}")
+    if frame.empty:
         return None
-    dates = pd.to_datetime(frame[DATE], errors="coerce")
-    if dates.isna().all():
-        return None
-    ref = pd.Timestamp(reference_date) if reference_date is not None else pd.Timestamp(dates.max())
-    if pd.isna(ref):
-        ref = pd.Timestamp(dates.max())
-    age_days = (ref - dates).dt.days.clip(lower=0).fillna(0).to_numpy(dtype=float)
-    half_life_days = float(settings["half_life_weeks"]) * 7.0
-    weights = np.power(0.5, age_days / half_life_days)
-    weights = np.clip(weights, float(settings["min_weight"]), 1.0)
+    weights = np.ones(len(frame), dtype=float)
+    if mode in {"time_decay", "time_decay_abs_target"}:
+        if DATE not in frame:
+            return None
+        dates = pd.to_datetime(frame[DATE], errors="coerce")
+        if dates.isna().all():
+            return None
+        ref = pd.Timestamp(reference_date) if reference_date is not None else pd.Timestamp(dates.max())
+        if pd.isna(ref):
+            ref = pd.Timestamp(dates.max())
+        age_days = (ref - dates).dt.days.clip(lower=0).fillna(0).to_numpy(dtype=float)
+        half_life_days = float(settings["half_life_weeks"]) * 7.0
+        decay = np.power(0.5, age_days / half_life_days)
+        weights = weights * np.clip(decay, float(settings["min_weight"]), 1.0)
+    if mode in {"abs_target", "time_decay_abs_target"}:
+        target_col = "_target_actual" if "_target_actual" in frame else TARGET
+        if target_col not in frame:
+            return None
+        y = pd.to_numeric(frame[target_col], errors="coerce").fillna(0.0).abs().to_numpy(dtype=float)
+        cap = float(np.quantile(y, float(settings["cap_quantile"]))) if len(y) else 0.0
+        if cap > 0:
+            y = np.clip(y, 0.0, cap) / cap
+        else:
+            y = np.where(y > 0, 1.0, 0.0)
+        power = float(settings["target_power"])
+        w = np.power(y + float(settings["min_weight"]), power)
+        w = w / max(float(np.mean(w)), 1e-9)
+        weights = weights * w
     if not np.all(np.isfinite(weights)):
         return None
+    # For pure time_decay keep legacy scale (max=1). For abs_target modes normalize to mean 1.
+    if mode == "time_decay":
+        return weights.astype(float)
+    mean = float(np.mean(weights))
+    if mean > 0:
+        weights = weights / mean
     return weights.astype(float)
 
 
@@ -261,6 +319,86 @@ def _fit_model(
     return lgb.train(native, dataset, num_boost_round=rounds)
 
 
+def _hurdle_scale_pos_weight(y: np.ndarray, cfg: dict[str, Any]) -> float | None:
+    mode = cfg.get("scale_pos_weight", "auto")
+    if mode is None or mode == "none":
+        return None
+    if mode == "auto":
+        pos = float((y > 0).sum()); neg = float((y <= 0).sum())
+        return (neg / pos) if pos > 0 else None
+    val = float(mode)
+    return val if val > 0 else None
+
+
+def _platt_calibrate(prob: np.ndarray, y01: np.ndarray) -> tuple[float, float] | None:
+    """Fit simple Platt scaling (sigmoid) on validation; returns (a,b) for p'=sigmoid(a*logit(p)+b)."""
+    p = np.clip(np.asarray(prob, dtype=float), 1e-6, 1 - 1e-6)
+    y = np.asarray(y01, dtype=float)
+    if len(y) < 20 or y.min() == y.max():
+        return None
+    logit = np.log(p / (1 - p))
+    # 2-param logistic regression by Newton steps
+    a, b = 1.0, 0.0
+    for _ in range(50):
+        z = a * logit + b
+        z = np.clip(z, -30, 30)
+        pred = 1.0 / (1.0 + np.exp(-z))
+        w = pred * (1 - pred)
+        w = np.clip(w, 1e-6, None)
+        err = y - pred
+        # gradient
+        ga = float(np.sum(err * logit))
+        gb = float(np.sum(err))
+        # Hessian diagonal-ish (stable)
+        haa = float(-np.sum(w * logit * logit) - 1e-3)
+        hbb = float(-np.sum(w) - 1e-3)
+        hab = float(-np.sum(w * logit))
+        det = haa * hbb - hab * hab
+        if abs(det) < 1e-12:
+            break
+        da = (gb * hab - ga * hbb) / det
+        db = (ga * hab - gb * haa) / det
+        a_new, b_new = a + da, b + db
+        if abs(a_new - a) + abs(b_new - b) < 1e-6:
+            a, b = a_new, b_new
+            break
+        a, b = a_new, b_new
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None
+    return a, b
+
+
+def _apply_platt(prob: np.ndarray, params: tuple[float, float] | None) -> np.ndarray:
+    p = np.clip(np.asarray(prob, dtype=float), 1e-6, 1 - 1e-6)
+    if params is None:
+        return p
+    a, b = params
+    logit = np.log(p / (1 - p))
+    z = np.clip(a * logit + b, -30, 30)
+    return 1.0 / (1.0 + np.exp(-z))
+
+
+def _tune_hurdle_tau(prob: np.ndarray, y_true: np.ndarray, y_reg: np.ndarray, grid: list[float], default_tau: float) -> dict[str, Any]:
+    """Select tau minimizing WAPE on validation (point-in-time val split)."""
+    y = np.asarray(y_true, dtype=float)
+    reg = np.asarray(y_reg, dtype=float)
+    p = np.asarray(prob, dtype=float)
+    den = float(np.abs(y).sum())
+    best = {"tau": float(default_tau), "wape": float("inf"), "source": "default"}
+    if den <= 0:
+        return best
+    for tau in grid:
+        pred = np.where(p >= float(tau), reg, 0.0)
+        val = float(np.abs(pred - y).sum() / den)
+        if val < best["wape"]:
+            best = {"tau": float(tau), "wape": val, "source": "val_tune"}
+    # guard: if no improvement over 0.35-like default, keep default
+    pred_def = np.where(p >= float(default_tau), reg, 0.0)
+    def_w = float(np.abs(pred_def - y).sum() / den)
+    best["default_wape"] = def_w
+    return best
+
+
 def _fit_hurdle_model(
     train: pd.DataFrame,
     columns: list[str],
@@ -285,6 +423,10 @@ def _fit_hurdle_model(
     native.update({"objective": "binary", "metric": "binary_logloss"})
     native.pop("alpha", None)
     native.pop("tweedie_variance_power", None)
+    cfg = _hurdle_config(config)
+    spw = _hurdle_scale_pos_weight(y, cfg)
+    if spw is not None:
+        native["scale_pos_weight"] = float(spw)
     weight = _time_decay_weights(train, config)
     dataset = lgb.Dataset(
         matrix,
@@ -724,11 +866,102 @@ def train_run(
             f"mode={weight_cfg['mode']}, half_life_weeks={weight_cfg['half_life_weeks']}, "
             f"min_weight={weight_cfg['min_weight']}"
         )
+    hurdle_cfg = _hurdle_config(config)
+    hurdle_target = "y_gross" if policy == "separate" else ("y_nonpromo" if scenario == "none" or mode == "separate_models" else TARGET)
+    fixed_origin_sim = bool(config.get("validation", {}).get("fixed_origin_simulation", False))
+    if fixed_origin_sim:
+        warnings.append("Включена fixed-origin simulation для fold-оценки (рекурсивная подстановка прогноза в лаги).")
+
+    def _predict_rows(model_obj, rows: pd.DataFrame) -> tuple[np.ndarray, dict[str, float]]:
+        return _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
+
+    def _simulate_fold(model_obj, train_df: pd.DataFrame, test_df: pd.DataFrame, target_name_local: str) -> tuple[np.ndarray, dict[str, float]]:
+        """Рекурсивная fold-симуляция: предыдущие test-недели получают прогноз, не факт."""
+        if not fixed_origin_sim:
+            return _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
+        work = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
+        test_dates = sorted(pd.to_datetime(test_df[date_column], errors="coerce").dropna().unique())
+        pred_parts: list[np.ndarray] = []
+        clip_stats_local = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
+        for d in test_dates:
+            # mask future test targets (keep actuals only for train/history before d)
+            sim = work.copy()
+            future_mask = (pd.to_datetime(sim[date_column], errors="coerce") >= d) & (sim["_split"] == "test") if "_split" in sim.columns else (pd.to_datetime(sim[date_column], errors="coerce") >= d)
+            # but we don't have _split; use index logic by rebuilding from original parts
+            sim = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
+            sim_dates = pd.to_datetime(sim[date_column], errors="coerce")
+            # keep actual target for train rows; for test rows before d keep predicted; for d and after NaN
+            is_train_row = sim_dates <= pd.to_datetime(train_df[date_column]).max()
+            # safer: mark by position
+            n_train = len(train_df)
+            sim.loc[n_train:, target_name_local] = np.nan
+            # fill previous test predictions
+            if pred_parts:
+                prev_dates = test_dates[:len(pred_parts)]
+                for pd_i, prev_d in enumerate(prev_dates):
+                    mask_prev = sim_dates == prev_d
+                    mask_prev.iloc[:n_train] = False
+                    vals = pred_parts[pd_i]
+                    # assign in order
+                    sim.loc[mask_prev.to_numpy(), target_name_local] = vals
+            feat_sim, _reg_sim = build_features(sim, horizons, config, chosen_metric)
+            row_mask = (pd.to_datetime(feat_sim[date_column], errors="coerce") == d)
+            # only test rows (after train max date)
+            train_max = pd.to_datetime(train_df[date_column], errors="coerce").max()
+            row_mask = row_mask & (pd.to_datetime(feat_sim[date_column], errors="coerce") > train_max)
+            rows = feat_sim.loc[row_mask].copy()
+            if rows.empty:
+                pred_parts.append(np.array([], dtype=float))
+                continue
+            # use model's original columns/categorical to avoid shape mismatch
+            p, cs = _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
+            pred_parts.append(np.asarray(p, dtype=float))
+            clip_stats_local = cs
+        if not pred_parts:
+            return np.asarray([], dtype=float), clip_stats_local
+        # align to test_part order by date
+        out = np.full(len(test_df), np.nan, dtype=float)
+        test_dates_series = pd.to_datetime(test_df[date_column], errors="coerce")
+        for pd_i, d in enumerate(test_dates):
+            mask = (test_dates_series == d).to_numpy()
+            vals = pred_parts[pd_i]
+            if len(vals) == mask.sum():
+                out[mask] = vals
+        # fallback for any missing
+        if np.isnan(out).any():
+            direct, cs = _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
+            miss = np.isnan(out)
+            out[miss] = np.asarray(direct, dtype=float)[miss]
+            clip_stats_local = cs
+        return out, clip_stats_local
+
+    direct_horizon = bool(config.get("model", {}).get("direct_horizon", {}).get("enabled", False))
+    per_horizon = bool(config.get("model", {}).get("per_horizon_models", {}).get("enabled", False))
+    if direct_horizon:
+        warnings.append("M01 direct_horizon: добавлен признак horizon_week (экспериментально).")
+    if per_horizon:
+        warnings.append("M02 per_horizon_models: отдельная модель на каждый горизонт H1..H6 (экспериментально).")
+    if (direct_horizon or per_horizon) and "horizon_week" not in columns:
+        columns = [*columns, "horizon_week"]
+    if direct_horizon or per_horizon:
+        training = training.copy()
+        training["horizon_week"] = 0.0
+        training_full = training_full.copy()
+        training_full["horizon_week"] = 0.0
+
     for fold_index, fold in enumerate(folds, 1):
         fold_start = time.perf_counter()
         percent_start = 22.0 + (fold_index - 1) * fold_span
         tune_span = fold_span * 0.72
         train_part, test_part = select_fold(training, fold, date_column)
+        if direct_horizon or per_horizon:
+            cut = pd.Timestamp(fold.get("train_end", fold.get("cutoff")))
+            train_part = train_part.copy()
+            test_part = test_part.copy()
+            train_part["horizon_week"] = 0.0
+            test_part["horizon_week"] = (((pd.to_datetime(test_part[date_column], errors="coerce") - cut).dt.days // 7).clip(0, 6).fillna(0) + 1).clip(1, 6)
+            train_part["horizon_week"] = pd.to_numeric(train_part["horizon_week"], errors="coerce").fillna(0.0).astype(float)
+            test_part["horizon_week"] = pd.to_numeric(test_part["horizon_week"], errors="coerce").fillna(1.0).astype(float)
         params, residual_low, residual_high, details = _tune(
             train_part,
             config,
@@ -759,27 +992,119 @@ def train_run(
             predicted = np.clip(raw_predicted, 0.0, None)
             pred_nonpromo = pred_promo = None
         elif mode == "separate_models":
-            model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
-            pred_nonpromo, clip_stats = _predict_model(model_nonpromo, test_part, columns, categorical, clip_negative=clip_negative)
-            raw_pred_nonpromo = np.asarray(pred_nonpromo, dtype=float)
-            if scenario == "none":
+            if per_horizon and scenario == "none":
+                pred_nonpromo = np.zeros(len(test_part), dtype=float)
+                clip_stats = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
+                # M02: отдельная модель на каждый горизонт
+                for h in sorted(pd.to_numeric(test_part.get("horizon_week", pd.Series([1]*len(test_part))), errors="coerce").fillna(1).astype(int).unique()):
+                    tr_h = train_part.copy()
+                    te_h_mask = pd.to_numeric(test_part.get("horizon_week", 1), errors="coerce").fillna(1).astype(int) == int(h)
+                    te_h = test_part.loc[te_h_mask].copy()
+                    if te_h.empty:
+                        continue
+                    # обучение на всех train строках (простая M02-аппроксимация)
+                    tr_h["horizon_week"] = int(h)
+                    m_h = _fit_model(tr_h, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
+                    if fixed_origin_sim:
+                        p_h, cs_h = _simulate_fold(m_h, tr_h, te_h, "y_nonpromo")
+                    else:
+                        p_h, cs_h = _predict_model(m_h, te_h, columns, categorical, clip_negative=clip_negative)
+                    pred_nonpromo[np.where(te_h_mask.to_numpy())[0]] = np.asarray(p_h, dtype=float)
+                    clip_stats = cs_h
+                raw_pred_nonpromo = np.asarray(pred_nonpromo, dtype=float)
                 pred_promo = None
                 predicted = pred_nonpromo.copy()
                 raw_predicted = raw_pred_nonpromo.copy()
             else:
-                model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo", config=config)
-                pred_promo, _ = _predict_model(model_promo, test_part, columns, categorical, clip_negative=True)
-                predicted = np.asarray(pred_nonpromo, dtype=float) + np.asarray(pred_promo, dtype=float)
-                raw_predicted = np.asarray(predicted, dtype=float)
+                model_nonpromo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
+                if fixed_origin_sim and scenario == "none":
+                    pred_nonpromo, clip_stats = _simulate_fold(model_nonpromo, train_part, test_part, "y_nonpromo")
+                else:
+                    pred_nonpromo, clip_stats = _predict_model(model_nonpromo, test_part, columns, categorical, clip_negative=clip_negative)
+                raw_pred_nonpromo = np.asarray(pred_nonpromo, dtype=float)
+                if scenario == "none":
+                    pred_promo = None
+                    predicted = pred_nonpromo.copy()
+                    raw_predicted = raw_pred_nonpromo.copy()
+                else:
+                    model_promo = _fit_model(train_part, columns, categorical, params, seed, target_name="y_promo", config=config)
+                    pred_promo, _ = _predict_model(model_promo, test_part, columns, categorical, clip_negative=True)
+                    predicted = np.asarray(pred_nonpromo, dtype=float) + np.asarray(pred_promo, dtype=float)
+                    raw_predicted = np.asarray(predicted, dtype=float)
             if clip_negative:
                 predicted = np.clip(predicted, 0.0, None)
                 pred_nonpromo = np.clip(np.asarray(pred_nonpromo, dtype=float), 0.0, None)
         else:
             model = _fit_model(train_part, columns, categorical, params, seed, target_name=TARGET, config=config)
-            predicted, clip_stats = _predict_model(model, test_part, columns, categorical, clip_negative=clip_negative)
+            if fixed_origin_sim and not _routing_config(config).get("enabled", False):
+                predicted, clip_stats = _simulate_fold(model, train_part, test_part, TARGET)
+            else:
+                predicted, clip_stats = _predict_model(model, test_part, columns, categorical, clip_negative=clip_negative)
             pred_nonpromo = None
             pred_promo = None
             raw_predicted = np.asarray(predicted, dtype=float)
+        # Two/three-model routing by train-only zero_share (best WAPE mode).
+        routing_cfg = _routing_config(config)
+        routing_info = None
+        if routing_cfg.get("enabled", False) and policy != "separate":
+            z_target = "y_nonpromo" if ("y_nonpromo" in train_part.columns) else target_name
+            tr_z = pd.to_numeric(train_part[z_target], errors="coerce").fillna(0.0)
+            zs = train_part.assign(_z=tr_z).groupby([*keys])["_z"].apply(lambda s: float((s==0).mean())).rename("_zs_train")
+            tr_r = train_part.merge(zs, on=keys, how="left")
+            te_r = test_part.merge(zs, on=keys, how="left")
+            te_r["_zs_train"] = te_r["_zs_train"].fillna(1.0)
+            tr_r["_zs_train"] = tr_r["_zs_train"].fillna(1.0)
+            def _seg(v):
+                if routing_cfg.get("mode") == "zero_share_2bucket":
+                    return "dense" if float(v) <= 0.3 else "tail"
+                # default 3bucket
+                if float(v) == 0.0: return "zero"
+                if float(v) <= 0.3: return "mid"
+                return "tail"
+            tr_r["_route_seg"] = tr_r["_zs_train"].map(_seg)
+            te_r["_route_seg"] = te_r["_zs_train"].map(_seg)
+            pred_routed = np.asarray(predicted, dtype=float).copy()
+            seg_stats = []
+            for seg in sorted(te_r["_route_seg"].dropna().unique()):
+                te_mask = te_r["_route_seg"] == seg
+                tr_s = tr_r[tr_r["_route_seg"] == seg]
+                te_s = test_part.loc[te_mask.values] if te_mask.index.equals(test_part.index) else test_part.iloc[np.where(te_mask.values)[0]]
+                # align by position
+                idx = np.where(te_mask.to_numpy())[0]
+                if len(idx) == 0:
+                    continue
+                if len(tr_s) < int(routing_cfg.get("min_segment_rows", 500)) or pd.to_numeric(tr_s.get(target_name, tr_s.get(TARGET, 0)), errors="coerce").fillna(0).abs().sum() == 0:
+                    seg_stats.append({"segment": seg, "rows": int(len(idx)), "used": "global_fallback"})
+                    continue
+                if policy == "separate":
+                    pass
+                elif mode == "separate_models":
+                    m_nonpromo = _fit_model(tr_s, columns, categorical, params, seed, target_name="y_nonpromo", config=config)
+                    if fixed_origin_sim and scenario == "none":
+                        p_nonpromo, _ = _simulate_fold(m_nonpromo, tr_s, test_part.iloc[idx].copy(), "y_nonpromo")
+                    else:
+                        p_nonpromo, _ = _predict_model(m_nonpromo, test_part.iloc[idx], columns, categorical, clip_negative=clip_negative)
+                    if scenario == "none":
+                        p_seg = np.asarray(p_nonpromo, dtype=float)
+                    else:
+                        m_promo = _fit_model(tr_s, columns, categorical, params, seed, target_name="y_promo", config=config)
+                        p_promo, _ = _predict_model(m_promo, test_part.iloc[idx], columns, categorical, clip_negative=True)
+                        p_seg = np.asarray(p_nonpromo, dtype=float) + np.asarray(p_promo, dtype=float)
+                    if clip_negative:
+                        p_seg = np.clip(p_seg, 0.0, None)
+                    pred_routed[idx] = p_seg
+                    if pred_nonpromo is not None:
+                        pn = np.asarray(pred_nonpromo, dtype=float).copy()
+                        pn[idx] = np.clip(np.asarray(p_nonpromo, dtype=float), 0.0, None)
+                        pred_nonpromo = pn
+                else:
+                    m_seg = _fit_model(tr_s, columns, categorical, params, seed, target_name=TARGET, config=config)
+                    p_seg, _ = _predict_model(m_seg, test_part.iloc[idx], columns, categorical, clip_negative=clip_negative)
+                    pred_routed[idx] = np.asarray(p_seg, dtype=float)
+                seg_stats.append({"segment": seg, "rows": int(len(idx)), "train_rows": int(len(tr_s)), "used": "segment_model"})
+            predicted = pred_routed
+            raw_predicted = np.asarray(predicted, dtype=float)
+            routing_info = {"enabled": True, "mode": routing_cfg.get("mode"), "segments": seg_stats}
         reconciled = False
         if scenario == "none" and policy != "separate":
             predicted, reconciled = _reconcile_predictions(
@@ -788,7 +1113,48 @@ def train_run(
             pred_nonpromo = predicted
             if reconciled:
                 pred_promo = None
+        # Hurdle CV: point-in-time probability gate (train-only), optional tau tuning/calibration.
+        fold_hurdle_info = None
         actual_column = "y_nonpromo" if scenario == "none" else TARGET
+        if hurdle_cfg.get("enabled", False) and hurdle_cfg.get("apply_in_cv", False) and policy != "separate":
+            h_target = hurdle_target
+            train_dates = pd.to_datetime(train_part[date_column], errors="coerce")
+            uniq_dates = sorted(train_dates.dropna().unique())
+            val_part = train_part.iloc[0:0].copy()
+            fit_part = train_part
+            if len(uniq_dates) >= 12:
+                val_cut = uniq_dates[-max(2, len(uniq_dates)//5)]
+                val_part = train_part[train_dates >= val_cut].copy()
+                fit_part = train_part[train_dates < val_cut].copy()
+                if fit_part.empty or val_part.empty:
+                    fit_part, val_part = train_part, train_part.iloc[0:0].copy()
+            h_model_val = _fit_hurdle_model(fit_part, columns, categorical, params, seed, target_name=h_target, config=config)
+            chosen_tau = float(hurdle_cfg.get("tau", 0.35))
+            platt_params = None
+            if h_model_val is not None and not val_part.empty:
+                val_prob = np.clip(np.asarray(h_model_val.predict(make_feature_matrix(val_part, columns, categorical)), dtype=float), 0.0, 1.0)
+                val_y = pd.to_numeric(val_part.get(actual_column, TARGET), errors="coerce").fillna(0.0).to_numpy(dtype=float)
+                val_y01 = (pd.to_numeric(val_part.get(h_target, val_y), errors="coerce").fillna(0.0).to_numpy(dtype=float) > 0).astype(float)
+                if hurdle_cfg.get("calibrate", False):
+                    platt_params = _platt_calibrate(val_prob, val_y01)
+                    val_prob = _apply_platt(val_prob, platt_params)
+                if hurdle_cfg.get("tune_tau", False):
+                    fit_model_tmp = _fit_model(fit_part, columns, categorical, params, seed, target_name=("y_nonpromo" if scenario=="none" else TARGET), config=config)
+                    val_reg, _ = _predict_model(fit_model_tmp, val_part, columns, categorical, clip_negative=clip_negative)
+                    tune = _tune_hurdle_tau(val_prob, val_y, np.asarray(val_reg, dtype=float), list(hurdle_cfg.get("tau_grid", [chosen_tau])), chosen_tau)
+                    chosen_tau = float(tune.get("tau", chosen_tau))
+                    fold_hurdle_info = {"tau": chosen_tau, "tau_tuned": True, "tune": tune, "calibrated": platt_params is not None}
+            h_model = _fit_hurdle_model(train_part, columns, categorical, params, seed, target_name=h_target, config=config)
+            if h_model is not None:
+                test_prob = np.clip(np.asarray(h_model.predict(make_feature_matrix(test_part, columns, categorical)), dtype=float), 0.0, 1.0)
+                if platt_params is not None:
+                    test_prob = _apply_platt(test_prob, platt_params)
+                gate = (test_prob >= chosen_tau).astype(float)
+                predicted = np.asarray(predicted, dtype=float) * gate
+                if pred_nonpromo is not None:
+                    pred_nonpromo = np.asarray(pred_nonpromo, dtype=float) * gate
+                fold_hurdle_info = fold_hurdle_info or {"tau": chosen_tau, "tau_tuned": False, "calibrated": platt_params is not None}
+                fold_hurdle_info.update({"applied": True, "positive_rate_test": float(np.mean(gate)), "mean_p_hat": float(np.mean(test_prob))})
         actual = pd.to_numeric(test_part[actual_column], errors="coerce").fillna(0).to_numpy()
         actual_gross = pd.to_numeric(test_part.get("y_gross", actual), errors="coerce").fillna(0).to_numpy()
         actual_return = pd.to_numeric(

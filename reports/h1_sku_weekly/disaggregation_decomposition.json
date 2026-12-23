@@ -1,0 +1,11 @@
+{
+  "cell_structure": {
+    "single_client_cells_rows": 3543,
+    "single_client_cells_sum_abs_y": 7188434.0,
+    "multi_client_cells_rows": 6044,
+    "multi_client_cells_sum_abs_y": 15055965.0,
+    "single_share_rows": 0.36956294982789195,
+    "single_share_mass": 0.32315703382231187
+  },
+  "note": "Recency/seasonal_shrinkage/dense_tail_route can change disaggregation only on multi-client/address cells; single-client cells identical by construction. 64% rows are single-client; mass share reported. Identical WAPE across variants is explained by this structure plus limited multi-client share."
+}

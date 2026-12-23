@@ -1,0 +1,13 @@
+{
+  "n_boot": 10000,
+  "seed": 42,
+  "clusters": 1606,
+  "delta_cand_minus_base": -0.010928531030326665,
+  "ci95_percentile": [
+    -0.023645336206768626,
+    0.0019165959408597587
+  ],
+  "share_better": 0.9532,
+  "base_pooled_wape": 0.6238925804987427,
+  "cand_pooled_wape": 0.6128217659325316
+}
