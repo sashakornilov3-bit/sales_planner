@@ -102,6 +102,11 @@ def aggregate_weekly_frame(
     work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
     cutoff = pd.Timestamp(as_of).normalize()
     work = work[(work[date_column].notna()) & (work[date_column] <= cutoff)].copy()
+    if config.get("validation", {}).get("fixed_origin_simulation", False) and not work.empty:
+        first = work[date_column].min().normalize()
+        first_wednesday = first + pd.Timedelta(days=(2 - first.dayofweek) % 7)
+        last_tuesday = cutoff - pd.Timedelta(days=(cutoff.dayofweek - 1) % 7)
+        work = work[(work[date_column] >= first_wednesday) & (work[date_column] <= last_tuesday)].copy()
     promo_col = columns["promo"]
     keep_promo = scenario != "none"
     if promo_col in work:

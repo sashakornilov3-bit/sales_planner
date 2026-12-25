@@ -22,6 +22,7 @@ from ml.hierarchical import (
     is_hierarchical,
     smooth_nonpromo_demand,
 )
+from ml.recovery import PROTOCOL, config_hash, validate_recovery_config
 from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
@@ -494,6 +495,81 @@ def _future_one_day(
     return working, prediction
 
 
+def _recovery_recursive(
+    history: pd.DataFrame,
+    dates: pd.DatetimeIndex,
+    horizons: dict[str, Any],
+    config: dict[str, Any],
+    metric: str,
+    columns: list[str],
+    categorical: list[str],
+    levels: dict[str, list[str]],
+    booster: Any,
+    residual_low: float = -1.0,
+    residual_high: float = 1.0,
+    dimensions: list[str] | None = None,
+    progress: ProgressCallback | None = None,
+) -> pd.DataFrame:
+    """Shared CV/serve kernel; simulate embargo steps before requested dates."""
+    if history.empty or len(dates) == 0:
+        raise ValueError("Recovery: пустая история или горизонт")
+    step = pd.Timedelta(days=panel_step_days(config))
+    cutoff = pd.Timestamp(history[DATE].max())
+    dates = pd.DatetimeIndex(dates).sort_values().unique()
+    calendar = pd.date_range(cutoff + step, dates[-1], freq=step)
+    if not dates.isin(calendar).all():
+        raise ValueError("Recovery: даты горизонта не совпадают с календарём панели")
+    working = history.copy()
+    parts = []
+    for index, date in enumerate(calendar):
+        working, prediction = _future_one_day(
+            working, horizons, config, metric, columns, categorical,
+            levels, booster, None, residual_low, residual_high,
+            dimensions or [], "none", None, 2.5,
+        )
+        if not prediction[DATE].eq(date).all() or prediction.empty:
+            raise ValueError("Recovery: шаг прогноза не совпадает с календарём")
+        if date in dates:
+            parts.append(prediction)
+        report_progress(progress, 22 + 63 * (index + 1) / len(calendar),
+                        f"ML-прогноз: шаг {index + 1}/{len(calendar)}")
+    return pd.concat(parts, ignore_index=True)
+
+
+def _simulate_fixed_fold(
+    panel: pd.DataFrame, evaluation: pd.DataFrame, available_through: object,
+    horizons: dict[str, Any], config: dict[str, Any], metric: str,
+    columns: list[str], categorical: list[str], levels: dict[str, list[str]],
+    booster: Any,
+) -> tuple[np.ndarray, int]:
+    """Freeze available history, then forecast and key-align the whole evaluation panel."""
+    from ml.recovery import align_predictions
+
+    history = panel.loc[panel[DATE] <= pd.Timestamp(available_through)].copy()
+    dates = pd.DatetimeIndex(evaluation[DATE].unique())
+    forecast = _recovery_recursive(
+        history, dates, horizons, config, metric, columns, categorical, levels, booster,
+    )
+    return align_predictions(evaluation, forecast)
+
+
+def _load_run_config(paths: dict[str, Any], run_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
+    """Resolve the immutable run config, not the current GUI preset."""
+    import yaml
+
+    path = resolve_writable(f"{paths['models']}/{run_id}/resolved_config.yaml")
+    if not path.is_file():
+        path = resolve_writable(f"{paths['models']}/{run_id}/config_snapshot.yaml")
+    if not path.is_file():
+        raise ValueError("Recovery: отсутствует сохранённый конфиг запуска; переобучите модель")
+    config = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(config, dict) or config_hash(config) != metadata.get("config_hash"):
+        raise ValueError("Recovery: хеш сохранённой конфигурации не совпадает с metadata")
+    if config["paths"]["models"] != paths["models"]:
+        raise ValueError("Recovery: каталог модели не соответствует сохранённому конфигу")
+    return config
+
+
 def predict_run(
     run_id: str | None = None,
     horizon: str | int | None = None,
@@ -510,11 +586,21 @@ def predict_run(
         config_path,
         required=("data", "forecast", "paths", "target", "features"),
     )
-    if as_of is not None and str(as_of).strip():
-        config["data"]["as_of"] = str(as_of).strip()
+    if not run_id or not str(run_id).strip():
+        raise ValueError("Recovery: укажите явный run_id, автоматический выбор модели отключён")
     paths = config["paths"]
     selected_run = _resolve_run_id(run_id, paths)
     metadata = read_json(f"{paths['models']}/{selected_run}/metadata.json")
+    if metadata.get("run_id") != selected_run:
+        raise ValueError("Recovery: run_id в metadata не совпадает")
+    requested_config_hash = config_hash(config)
+    config = _load_run_config(paths, selected_run, metadata)
+    config_changed = requested_config_hash != metadata["config_hash"]
+    fixed_origin = validate_recovery_config(config)
+    if fixed_origin and metadata.get("validation_protocol") != PROTOCOL:
+        raise ValueError("Recovery: этот run создан до исправления fixed-origin; переобучите модель")
+    config["data"]["as_of"] = str(as_of).strip() if as_of is not None and str(as_of).strip() else metadata.get("as_of")
+    paths = config["paths"]
     scenario = promo_scenario(config)
     if scenario == "none" and str(metadata.get("promo_mode", "")).lower() != "separate_models":
         raise ValueError(
@@ -545,14 +631,31 @@ def predict_run(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
     hierarchical = is_hierarchical(config)
+    forecast_origin = as_of
+    if fixed_origin:
+        if metadata.get("as_of") and forecast_origin < parse_as_of(metadata["as_of"]):
+            raise ValueError("Recovery: origin раньше даты обучения; это утечка будущего")
+        if forecast_origin.dayofweek != 1:
+            raise ValueError("Recovery: для недельного прогноза дата origin должна быть вторником (W-TUE)")
+        available = forecast_origin - pd.Timedelta(days=int(config["target"].get("censoring_days", 7)))
+        available = available - pd.Timedelta(days=(available.dayofweek - 1) % 7)
+        frame = frame[frame[DATE] <= available].copy()
+        if frame.empty:
+            raise ValueError("Recovery: нет доступной истории до цензурирования")
+    else:
+        available = as_of
     raw_frame = frame
     if hierarchical:
-        frame = aggregate_weekly_frame(frame, horizons, config, metric, as_of)
+        frame = aggregate_weekly_frame(frame, horizons, config, metric, available)
     frame, entity_sampling = limit_entities(
         frame, config, int(metadata.get("seed", config.get("model", {}).get("seed", 42)))
     )
     report_progress(progress, 18, "ML-прогноз: подготовка панели")
     slice_warnings: list[str] = []
+    if config_changed:
+        slice_warnings.append("Использован сохранённый конфиг run_id, а не текущий пресет GUI/CLI")
+    if fixed_origin:
+        slice_warnings.append(f"Recovery: origin={forecast_origin.date()}, доступная история по {available.date()}; статус HOLD")
     if ingest_summary and ingest_summary.get("rows_excluded") is not None:
         exclusions = ingest_summary.get("exclusions", {})
         slice_warnings.append(
@@ -569,13 +672,15 @@ def predict_run(
         slice_warnings.append(
             f"Дата среза {as_of.date()} отличается от даты обучения {trained_as_of}"
         )
-    panel = prepare_panel(frame, horizons, config, metric, as_of)
+    panel = prepare_panel(frame, horizons, config, metric, available, allow_empty_tail=fixed_origin)
     if scenario == "none" and not (
         hierarchical and not smooth_nonpromo_demand(config)
     ):
         panel[TARGET] = add_nonpromo_demand(panel, config)
     days = parse_horizon_days(horizon, int(config["forecast"].get("default_horizon_weeks", 6)))
     step_days = panel_step_days(config)
+    if fixed_origin and (days % 7 or days > 42 or metric != "units"):
+        raise ValueError("Recovery: поддерживаются полные 1–6 недель, метрика units")
     periods = max(1, math.ceil(days / step_days))
     future_dates = pd.date_range(
         as_of + pd.Timedelta(days=step_days), periods=periods, freq=f"{step_days}D"
@@ -680,7 +785,7 @@ def predict_run(
     working = panel.copy()
     future_parts: list[pd.DataFrame] = []
     day_count = max(1, periods)
-    for day_index in range(periods):
+    for day_index in range(0 if fixed_origin else periods):
         reference_value = reference.iloc[day_index]
         reference_total = (
             float(reference_value)
@@ -716,7 +821,13 @@ def predict_run(
             22 + 63 * (day_index + 1) / day_count,
             f"ML-прогноз: шаг {day_index + 1}/{periods}",
         )
-    future = pd.concat(future_parts, ignore_index=True)
+    if fixed_origin:
+        future = _recovery_recursive(
+            panel, future_dates, horizons, config, metric, columns, categorical,
+            levels_map, booster, float(residual_low), float(residual_high), dimensions, progress,
+        )
+    else:
+        future = pd.concat(future_parts, ignore_index=True)
     ensemble_warnings: list[str] = []
     if ensemble_ctx is not None:
         raw_weekly = future.groupby(DATE)["_primary"].sum()
@@ -755,7 +866,7 @@ def predict_run(
             f"{total_before:.0f} → {total_after:.0f} ({metric})"
         )
     report_progress(progress, 87, "ML-прогноз: агрегация результата")
-    history = panel[panel[DATE] > as_of - pd.Timedelta(days=28)]
+    history = panel[panel[DATE] > available - pd.Timedelta(days=28)]
     ratios = _ratio_table(history)
     future = future.merge(ratios, on=list(ENTITY_KEYS), how="left")
     for name in ("kg_per_unit", "amount_per_unit", "amount_per_kg"):
@@ -815,7 +926,7 @@ def predict_run(
     output = future[[*columns_out, *dimensions]].copy()
     if hierarchical:
         output = disaggregate_forecast(
-            output, raw_frame, horizons, config, metric, as_of
+            output, raw_frame, horizons, config, metric, available
         )
     if set(levels) != set(ENTITY_KEYS):
         valid_levels = [name for name in levels if name in output]
@@ -862,6 +973,8 @@ def predict_run(
     weeks = max(1, math.ceil(days / 7))
     relative = f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w.parquet"
     report_progress(progress, 93, "ML-прогноз: запись Parquet")
+    if fixed_origin and resolve_writable(relative).exists():
+        raise ValueError(f"Recovery: прогноз {relative} уже существует; перенесите его в архив перед повторным запуском")
     write_parquet_atomic(relative, output)
     summary = (
         output.assign(_week=((output[DATE] - as_of).dt.days + 6) // 7)
@@ -896,6 +1009,10 @@ def predict_run(
         f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w_metadata.json",
         {
             "run_id": selected_run,
+            "config_hash": metadata["config_hash"],
+            "validation_protocol": metadata.get("validation_protocol", "legacy_one_step_diagnostic"),
+            "promotion_status": "HOLD",
+            "available_through": available.strftime("%Y-%m-%d"),
             "as_of": as_of.strftime("%Y-%m-%d"),
             "horizon_days": days,
             "levels": levels,
@@ -948,6 +1065,10 @@ def predict_run(
         "forecast": output,
         "metadata": {
             "run_id": selected_run,
+            "config_hash": metadata["config_hash"],
+            "validation_protocol": metadata.get("validation_protocol", "legacy_one_step_diagnostic"),
+            "promotion_status": "HOLD",
+            "available_through": available.strftime("%Y-%m-%d"),
             "as_of": as_of.strftime("%Y-%m-%d"),
             "rows": int(len(output)),
             "levels": levels,

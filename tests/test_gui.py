@@ -107,9 +107,9 @@ class GuiTests(unittest.TestCase):
             "Обзор файла данных",
             "1. Подготовить данные",
             "2. Обучить модель",
-            "2b. Обучить hurdle (риск-прерывистый спрос)",
-            "2c. Обучить WAPE-fast (Данные для теста)",
-            "2d. Обучить BEST WAPE (3-bucket routing)",
+            "2b. Hurdle (HOLD)",
+            "2c. WAPE-fast (HOLD)",
+            "2d. Routing (HOLD)",
             "3. Сравнить с ETS",
             "4. Проверить качество",
             "4b. Promo/nonpromo раздельно",
@@ -134,7 +134,7 @@ class GuiTests(unittest.TestCase):
         app._sync_ml_config_preset()
         app.ml_config_preset_var.set.assert_called_once_with("Старый дневной режим")
 
-        app.ml_config_preset_var = fake_var("Обычный режим (hierarchical)")
+        app.ml_config_preset_var = fake_var("Recovery reference (hierarchical; требует проверки)")
         app.ml_config_var = fake_var("")
         app._sync_ml_config_preset = Mock()
         app._on_ml_config_preset()
@@ -478,7 +478,7 @@ class GuiTests(unittest.TestCase):
         self.assertIsNone(params["run_id"])
         self.assertIsNone(params["output"])
         self.assertIsNone(params["as_of"])
-        self.assertEqual(params["config_path"], "configs/model.yaml")
+        self.assertEqual(params["config_path"], "configs/model_hierarchical.yaml")
         self.assertEqual(params["input_path"], "data.parquet")
 
     def test_collect_ml_params_accepts_russian_labels_and_date(self) -> None:
@@ -560,12 +560,12 @@ class GuiTests(unittest.TestCase):
             run.call_args.kwargs["overrides"],
             {
                 "promo_mode": "separate_models",
-                "promo_profile_source": "historical",
+                "promo_profile_source": "none",
                 "promo_profile_window_days": 56,
                 "bias_correction_enabled": False,
                 "bias_correction_folds": 2,
                 "bias_correction_clip_max": 1.3,
-                "ensemble_enabled": True,
+                "ensemble_enabled": False,
                 "ensemble_weight_mode": "fixed",
                 "ensemble_fixed_weight": 0.35,
             },
@@ -751,12 +751,12 @@ class GuiTests(unittest.TestCase):
             progress=ANY,
             overrides={
                 "promo_mode": "separate_models",
-                "promo_profile_source": "historical",
+                "promo_profile_source": "none",
                 "promo_profile_window_days": 56,
                 "bias_correction_enabled": False,
                 "bias_correction_folds": 2,
                 "bias_correction_clip_max": 1.3,
-                "ensemble_enabled": True,
+                "ensemble_enabled": False,
                 "ensemble_weight_mode": "fixed",
                 "ensemble_fixed_weight": 0.35,
             },
@@ -810,7 +810,7 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(args.handler.__name__, "handle_ml_ets")
         self.assertEqual(args.run_id, "abc123")
         self.assertEqual(args.input, "data.parquet")
-        self.assertEqual(args.config, "configs/model.yaml")
+        self.assertEqual(args.config, "configs/model_hierarchical.yaml")
 
     def test_ml_train_handler_uses_workflow(self) -> None:
         """CLI-обучение идёт через workflow, чтобы регистрировать запуск."""
@@ -822,7 +822,7 @@ class GuiTests(unittest.TestCase):
         ):
             args.handler(args, load_config())
         run.assert_called_once_with(
-            config_path="configs/model.yaml",
+            config_path="configs/model_hierarchical.yaml",
             seed=42,
             input_path=None,
             metric=None,
@@ -833,7 +833,7 @@ class GuiTests(unittest.TestCase):
         """CLI обучения и прогноза принимает единую дату среза."""
         parser = build_parser(load_config())
         train = parser.parse_args(["ml-train", "--as-of", "2026-06-01"])
-        predict = parser.parse_args(["ml-predict", "--as-of", "2026-06-01"])
+        predict = parser.parse_args(["ml-predict", "--run-id", "abc123", "--as-of", "2026-06-01"])
         self.assertEqual(train.as_of, "2026-06-01")
         self.assertEqual(predict.as_of, "2026-06-01")
 

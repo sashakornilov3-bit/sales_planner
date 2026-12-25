@@ -56,9 +56,9 @@ COMMANDS = (
 ML_COMMANDS = (
     ("ml-features", "1. Подготовить данные"),
     ("ml-train", "2. Обучить модель"),
-    ("ml-train-hurdle", "2b. Обучить hurdle (риск-прерывистый спрос)"),
-    ("ml-train-wape-fast", "2c. Обучить WAPE-fast (Данные для теста)"),
-    ("ml-train-best-wape", "2d. Обучить BEST WAPE (3-bucket routing)"),
+    ("ml-train-hurdle", "2b. Hurdle (HOLD)"),
+    ("ml-train-wape-fast", "2c. WAPE-fast (HOLD)"),
+    ("ml-train-best-wape", "2d. Routing (HOLD)"),
     ("ml-ets", "3. Сравнить с ETS"),
     ("ml-evaluate", "4. Проверить качество"),
     ("ml-promo-split", "4b. Promo/nonpromo раздельно"),
@@ -186,14 +186,14 @@ ML_BUTTON_HINTS = {
     "Обзор файла данных": "Выбрать файл с данными для ML (XLSX/CSV/Parquet).",
     "1. Подготовить данные": "Проверить файл и подготовить признаки для модели. Обычно это необязательный шаг — обучение сделает подготовку само.",
     "2. Обучить модель": "Главная кнопка: модель обучается на истории и сохраняет запуск. После этого заполнится «Номер запуска».",
-    "2b. Обучить hurdle (риск-прерывистый спрос)": "Эксперимент WAPE-плана (п.2): двухступенчатая модель P(y>0)*E[y|y>0] для прерывистого спроса. Использует configs/model_hierarchical_hurdle.yaml. Запуск создаёт новый run_id; сравнивать только по сопоставимому протоколу.",
-    "2c. Обучить WAPE-fast (Данные для теста)": "Быстрый эксперимент на Данных для теста/похожем файле: hierarchical client×SKU, abs_target sample weight + hurdle, as-of из поля. Использует configs/exp_hurdle_wape_fast.yaml. Создаёт новый run_id; результат сравнивать с 523 по той же схеме фолдов.",
-    "2d. Обучить BEST WAPE (3-bucket routing)": "Лучший по WAPE режим для данных, аналогичных 'Данные для теста': 3 отдельные модели (zero/mid/tail) по train-only zero_share, параметры как у 523. Использует configs/exp_best_wape_3bucket.yaml. Сравнивать с 523 по той же схеме фолдов.",
+    "2b. Hurdle (HOLD)": "Исторический эксперимент, заблокирован до подтверждения совпадения CV и прогноза.",
+    "2c. WAPE-fast (HOLD)": "Исторический эксперимент, заблокирован до подтверждения совпадения CV и прогноза.",
+    "2d. Routing (HOLD)": "Исторический эксперимент; заблокирован до совпадения CV и реального прогноза.",
     "3. Сравнить с ETS": "Дополнительная проверка: сравнить модель с простым ETS-бенчмарком. Может занять долго, запускать не обязательно.",
     "4. Проверить качество": "Показать качество модели (ошибка WAPE/MASE). Нужен номер запуска.",
     "4b. Promo/nonpromo раздельно": "Фиксация контракта (п.1): показывает WAPE/BIAS отдельно для promo, nonpromo и all rows (gross и nonpromo target). Нужен run_id.",
     "5. KPI портфель×месяц": "Проверить главную цель: ошибка по всему портфелю за месяц < 5% (среднее по фолдам и pooled). Номер запуска не нужен — проверка считается по факту.",
-    "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Нужен номер запуска (или берётся последний).",
+    "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Укажите явный номер запуска.",
     "7. Проверить утечки": "Техническая проверка: не подсматривала ли модель в будущее. Обычно нужна перед доверием к результату.",
     "8. Выгрузить в Excel": "Сохранить прогноз и данные запуска в Excel-файл.",
     "Смещение после среза": "Сравнить прогноз с фактом после среза и показать bias/WAPE. Нужен run_id и прогноз.",
@@ -204,10 +204,10 @@ ML_BUTTON_HINTS = {
 }
 
 ML_CONFIG_PRESETS = {
-    "BEST WAPE: 3-bucket routing (рекомендуется, мин. WAPE)": "configs/exp_best_wape_3bucket.yaml",
-    "Обычный режим (hierarchical)": "configs/model_hierarchical.yaml",
-    "Hurdle: прерывистый спрос (WAPE-план п.2)": "configs/model_hierarchical_hurdle.yaml",
-    "Быстрый WAPE-эксперимент (abs_target + hurdle)": "configs/exp_hurdle_wape_fast.yaml",
+    "Recovery reference (hierarchical; требует проверки)": "configs/model_hierarchical.yaml",
+    "3-bucket routing (HOLD: несовпадение CV и прогноза)": "configs/exp_best_wape_3bucket.yaml",
+    "Hurdle (HOLD: эксперимент)": "configs/model_hierarchical_hurdle.yaml",
+    "WAPE-fast (HOLD: эксперимент)": "configs/exp_hurdle_wape_fast.yaml",
     "Экспериментальный режим (для редких продаж)": "configs/model_hierarchical_exp_r3.yaml",
     "Проверка плана по месяцам (<5%)": "configs/model_monthly.yaml",
     "Старый дневной режим": "configs/model.yaml",
@@ -1615,7 +1615,7 @@ class App(tk.Tk):
         )
         self.ml_input_var = tk.StringVar(value=defaults.get("ml_input", ""))
         self.ml_config_var = tk.StringVar(
-            value=defaults.get("ml_config", "configs/exp_best_wape_3bucket.yaml")
+            value=defaults.get("ml_config", "configs/model_hierarchical.yaml")
         )
         self.ml_config_preset_var = tk.StringVar(value="")
         self.ml_metric_var = tk.StringVar(
@@ -1648,7 +1648,7 @@ class App(tk.Tk):
             value=label("ml_promo_mode", defaults.get("ml_promo_mode", "separate_models"))
         )
         self.ml_promo_profile_var = tk.StringVar(
-            value=label("ml_promo_profile", defaults.get("ml_promo_profile", "historical"))
+            value=label("ml_promo_profile", defaults.get("ml_promo_profile", "none"))
         )
         self.ml_promo_window_var = tk.StringVar(
             value=str(defaults.get("ml_promo_window_days", 56))
@@ -1663,7 +1663,7 @@ class App(tk.Tk):
             value=str(defaults.get("ml_bias_correction_clip_max", 1.3))
         )
         self.ml_ensemble_enabled_var = tk.StringVar(
-            value="Выкл" if not defaults.get("ml_ensemble_enabled", True) else "Вкл"
+            value="Выкл" if not defaults.get("ml_ensemble_enabled", False) else "Вкл"
         )
         self.ml_ensemble_weight_var = tk.StringVar(
             value=str(defaults.get("ml_ensemble_fixed_weight", 0.35))
@@ -1930,7 +1930,7 @@ class App(tk.Tk):
             simple,
             text=(
                 "1) Выберите файл данных. 2) Выберите режим/конфиг. 3) Укажите дату среза (as-of) и горизонт. "
-                "4) Нажмите «Получить прогноз». Для данных, аналогичных «Данные для теста», обычно выбирают режим BEST WAPE."
+                "4) Нажмите «Получить прогноз». Используйте Recovery reference; качество остаётся непроверенным на независимых данных."
             ),
             style="Hint.TLabel",
             wraplength=980,
@@ -2494,7 +2494,7 @@ class App(tk.Tk):
         ensemble_enabled_text = (
             str(ensemble_enabled_var.get()).strip().casefold()
             if ensemble_enabled_var is not None
-            else "вкл"
+            else "выкл"
         )
         ensemble_enabled = ensemble_enabled_text in {"1", "true", "вкл", "on", "yes", "да"}
         ensemble_weight_var = self.__dict__.get("ml_ensemble_weight_var")
@@ -2512,7 +2512,7 @@ class App(tk.Tk):
             value(promo_profile_var) if promo_profile_var is not None else None
         )
         return {
-            "config_path": value(self.ml_config_var) or "configs/model.yaml",
+            "config_path": value(self.ml_config_var) or "configs/model_hierarchical.yaml",
             "input_path": value(self.ml_input_var),
             "metric": canonical("metric", metric) if metric else None,
             "horizon": canonical(
@@ -2537,7 +2537,7 @@ class App(tk.Tk):
                     "ml_promo_mode", promo_mode or "separate_models"
                 ),
                 "promo_profile_source": canonical(
-                    "ml_promo_profile", promo_profile or "historical"
+                    "ml_promo_profile", promo_profile or "none"
                 ),
                 "promo_profile_window_days": promo_window_days,
                 "bias_correction_enabled": bias_enabled,
@@ -3065,7 +3065,7 @@ class App(tk.Tk):
 
     def _config_path(self) -> str:
         """Возвращает путь ML-конфига из поля или значение по умолчанию."""
-        return self.ml_config_var.get().strip() or "configs/model.yaml"
+        return self.ml_config_var.get().strip() or "configs/model_hierarchical.yaml"
 
     def _dashboard_run_id(self) -> str | None:
         """Возвращает run_id для дашборда или None для latest-запуска."""

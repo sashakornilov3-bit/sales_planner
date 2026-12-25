@@ -105,6 +105,7 @@ def _load_run(path: str, run_id: str | None) -> dict[str, Any]:
     evals = str(config["paths"].get("evaluations", "data/evaluations"))
     dust = _safe_json(f"{evals}/{rid}_dust.json") if rid else None
     bias = _safe_json(f"{evals}/{rid}_bias_after_asof.json") if rid else None
+    evaluation = _safe_json(f"{evals}/{rid}.json") if rid else None
     return {
         "context": context,
         "children": {
@@ -116,6 +117,7 @@ def _load_run(path: str, run_id: str | None) -> dict[str, Any]:
         "manifest_path": context.get("manifest_path") or report.UNVERIFIED,
         "dust": dust,
         "bias": bias,
+        "evaluation": evaluation,
     }
 
 
@@ -276,6 +278,64 @@ def _bias_chart(payload: dict[str, Any]) -> Any:
     fig.add_hline(y=0, line_color="#334155")
     fig.update_layout(title="Bias ( + перепрогноз / - недопрогноз )", yaxis_tickformat=".0%", template="plotly_white", height=340,
                       margin={"l": 40, "r": 20, "t": 60, "b": 40})
+    return fig
+
+
+def _fold_wape_bias_chart(payload: dict[str, Any]) -> Any:
+    """Комбинированный график WAPE и Bias по фолдам (entity_week)."""
+    evaluation = payload.get("evaluation") or {}
+    rows = ((evaluation.get("bias_diagnostics") or {}).get("rows") or [])
+    selected = None
+    for row in rows:
+        if row.get("stage") == "raw_model" and row.get("level") == "entity_week":
+            selected = row
+            break
+    if selected is None and rows:
+        selected = rows[0]
+    folds = (selected or {}).get("folds") or []
+    if not folds or go is None:
+        return None
+    labels = [f"fold {int(f.get('fold', i + 1))}" for i, f in enumerate(folds)]
+    wapes = [dashboard_view.number_value(f.get("wape")) for f in folds]
+    biases = [dashboard_view.number_value(f.get("bias")) for f in folds]
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            name="WAPE",
+            x=labels,
+            y=wapes,
+            marker_color="#ef4444",
+            text=[_fmt_pct(v) for v in wapes],
+            textposition="outside",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            name="Bias",
+            x=labels,
+            y=biases,
+            marker_color="#2563eb",
+            text=[f"{v:+.2%}" if v is not None else "—" for v in biases],
+            textposition="outside",
+        )
+    )
+    fig.add_hline(y=0, line_color="#334155", line_width=1)
+    fig.add_hline(y=0.35, line_dash="dash", line_color="#f97316", annotation_text="порог WAPE 0.35", annotation_position="top left")
+    last = folds[-1]
+    tail = (
+        f"Хвост fold {int(last.get('fold', len(folds)))}: "
+        f"WAPE {_fmt_pct(last.get('wape'))}, "
+        f"Bias {f'{float(last.get('bias')):+.2%}' if last.get('bias') is not None else '—'}"
+    )
+    fig.update_layout(
+        title=f"WAPE и Bias по фолдам (entity_week, raw_model)<br><sup>{tail}</sup>",
+        barmode="group",
+        yaxis_tickformat=".0%",
+        template="plotly_white",
+        height=440,
+        margin={"l": 40, "r": 20, "t": 90, "b": 40},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "x": 0},
+    )
     return fig
 
 
@@ -515,6 +575,12 @@ def _page_metrics(payload: dict[str, Any]) -> None:
                 } for row in dim.get("rows") or []]), width="stretch", hide_index=True)
     else:
         st.info("Разрез вклада не рассчитан (запустите ml-evaluate).")
+
+    fig = _fold_wape_bias_chart(payload)
+    if fig is not None:
+        st.subheader("Хвостовой фолд: WAPE и Bias")
+        st.plotly_chart(fig, width="stretch")
+        st.caption("WAPE и Bias рассчитаны по fold-метрикам entity_week (raw_model) из evaluation; хвост — последний fold.")
 
     c1, c2 = st.columns(2)
     with c1:

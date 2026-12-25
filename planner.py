@@ -81,12 +81,12 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_features.add_argument("--input", help="CSV, XLSX или Parquet")
     ml_features.add_argument("--as-of", help="дата среза YYYY-MM-DD")
     ml_features.add_argument("--metric", choices=("units", "kg", "amount"))
-    ml_features.add_argument("--config", default="configs/model.yaml")
+    ml_features.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_features.set_defaults(handler=handle_ml_features)
 
     ml_suff = commands.add_parser("ml-sufficiency", help="проверить достаточность истории для ML/ETS")
     ml_suff.add_argument("--input", help="CSV, XLSX или Parquet")
-    ml_suff.add_argument("--config", default="configs/model.yaml")
+    ml_suff.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_suff.set_defaults(handler=handle_ml_sufficiency)
 
     ml_returns = commands.add_parser("ml-returns", help="выбрать класс модели возвратов по MASE/MAE")
@@ -96,7 +96,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_returns.set_defaults(handler=handle_ml_returns)
 
     ml_train = commands.add_parser("ml-train", help="обучить ML-модель")
-    ml_train.add_argument("--config", default="configs/model.yaml")
+    ml_train.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_train.add_argument("--input", help="CSV, XLSX или Parquet")
     ml_train.add_argument("--as-of", help="дата среза YYYY-MM-DD")
     ml_train.add_argument("--seed", type=int, default=42)
@@ -106,13 +106,13 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_ets = commands.add_parser("ml-ets", help="рассчитать ETS-бенчмарк")
     ml_ets.add_argument("--run-id")
     ml_ets.add_argument("--input", help="CSV, XLSX или Parquet")
-    ml_ets.add_argument("--config", default="configs/model.yaml")
+    ml_ets.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_ets.set_defaults(handler=handle_ml_ets)
 
     ml_evaluate = commands.add_parser("ml-evaluate", help="оценить модель на rolling-origin")
     ml_evaluate.add_argument("--run-id")
     ml_evaluate.add_argument("--segments", help="client,category,region")
-    ml_evaluate.add_argument("--config", default="configs/model.yaml")
+    ml_evaluate.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_evaluate.set_defaults(handler=handle_ml_evaluate)
 
     ml_bias = commands.add_parser(
@@ -122,7 +122,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_bias.add_argument("--run-id")
     ml_bias.add_argument("--horizon", default="6w")
     ml_bias.add_argument("--segments", help="client,category,region")
-    ml_bias.add_argument("--config", default="configs/model.yaml")
+    ml_bias.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_bias.set_defaults(handler=handle_ml_bias)
 
     ml_monthly = commands.add_parser(
@@ -143,18 +143,18 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_metric.set_defaults(handler=handle_ml_metric_choice)
 
     ml_predict = commands.add_parser("ml-predict", help="построить ML-прогноз")
-    ml_predict.add_argument("--run-id")
+    ml_predict.add_argument("--run-id", required=True)
     ml_predict.add_argument("--horizon", default="6w")
     ml_predict.add_argument("--level", help="sku,client,delivery_point")
     ml_predict.add_argument("--input", help="CSV, XLSX или Parquet")
     ml_predict.add_argument("--as-of", help="дата среза YYYY-MM-DD")
-    ml_predict.add_argument("--config", default="configs/model.yaml")
+    ml_predict.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_predict.set_defaults(handler=handle_ml_predict)
 
     ml_audit = commands.add_parser("ml-audit", help="проверить утечки ML-модели")
     ml_audit.add_argument("--run-id")
     ml_audit.add_argument("--check", help="point-in-time,group-overlap,post-hoc")
-    ml_audit.add_argument("--config", default="configs/model.yaml")
+    ml_audit.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_audit.set_defaults(handler=handle_ml_audit)
 
     ml_export = commands.add_parser("ml-export", help="экспортировать обучение и прогноз в Excel")
@@ -162,7 +162,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
     ml_export.add_argument("--horizon", default=defaults["ml_horizon"])
     ml_export.add_argument("--output", default=defaults.get("ml_output") or None)
     ml_export.add_argument("--max-rows", type=int)
-    ml_export.add_argument("--config", default="configs/model.yaml")
+    ml_export.add_argument("--config", default="configs/model_hierarchical.yaml")
     ml_export.set_defaults(handler=handle_ml_export)
 
     dashboard = commands.add_parser(

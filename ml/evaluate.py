@@ -854,11 +854,25 @@ def _resolve_run_id(run_id: str | None, paths: dict[str, Any]) -> str:
     """Берёт явный run_id или последнюю обученную модель."""
     if run_id:
         return run_id
-    latest = read_json(str(paths["latest_model"]))
+    try:
+        latest = read_json(str(paths["latest_model"]))
+    except ValueError:
+        latest = {}
     value = latest.get("run_id") if isinstance(latest, dict) else None
-    if not value:
-        raise ValueError("В latest_model.json нет run_id")
-    return str(value)
+    if value:
+        return str(value)
+    models_dir = Path(resolve_writable(str(paths["models"])))
+    candidates = sorted(
+        (
+            (path.stat().st_mtime, path.parent.name)
+            for path in models_dir.glob("*/metadata.json")
+            if path.is_file()
+        ),
+        reverse=True,
+    )
+    if candidates:
+        return candidates[0][1]
+    raise ValueError("В latest_model.json нет run_id")
 
 
 def _metric_payload(actual: np.ndarray, predicted: np.ndarray, baseline: np.ndarray | None = None) -> dict[str, float]:

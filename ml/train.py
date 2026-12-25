@@ -20,6 +20,7 @@ from ml.hierarchical import (
     is_hierarchical,
     smooth_nonpromo_demand,
 )
+from ml.recovery import PROTOCOL, benchmark_metrics, frozen_benchmarks, validate_recovery_config
 from ml.progress import ProgressCallback, report_progress
 from ml.features import (
     DATE,
@@ -485,6 +486,8 @@ def _tune(
     span: float = 0.0,
     label: str = "",
     target_name: str = TARGET,
+    simulation: Any | None = None,
+    evaluation_pool: pd.DataFrame | None = None,
 ) -> tuple[dict[str, Any], float, float, list[dict[str, Any]]]:
     """Подбирает параметры только по внутренним фолдам train-окна."""
     candidates = _candidate_params(config, seed)
@@ -499,6 +502,8 @@ def _tune(
         values: list[float] = []
         for fold_index, fold in enumerate(inner, 1):
             inner_train, inner_test = select_fold(train, fold)
+            if evaluation_pool is not None:
+                _, inner_test = select_fold(evaluation_pool, fold)
             if not inner_train.empty and not inner_test.empty:
                 model = _fit_model(
                     inner_train,
@@ -509,13 +514,13 @@ def _tune(
                     target_name=target_name,
                     config=config,
                 )
-                predicted, _ = _predict_model(
-                    model,
-                    inner_test,
-                    columns,
-                    categorical,
-                    clip_negative=return_policy(config) != "net",
-                )
+                if simulation is not None:
+                    predicted, _ = simulation(model, inner_train, inner_test, target_name)
+                else:
+                    predicted, _ = _predict_model(
+                        model, inner_test, columns, categorical,
+                        clip_negative=return_policy(config) != "net",
+                    )
                 actual = (
                     pd.to_numeric(inner_test[target_name], errors="coerce")
                     .fillna(0)
@@ -556,35 +561,38 @@ def _ets_total(
     train: pd.DataFrame,
     test: pd.DataFrame,
     config: dict[str, Any],
-) -> dict[str, float] | None:
-    """Считает ETS baseline только на верхнеуровневом агрегате."""
-    total = train.groupby(DATE)[TARGET].sum().sort_index()
-    if len(total) < 14 or test.empty:
-        return None
-    weekly = str(config.get("data", {}).get("frequency", "D")).upper() in {
-        "W", "WEEK", "WEEKLY", "W-TUE"
-    }
-    seasonal_periods = 52 if weekly else 7
-    if len(total) < seasonal_periods * 2:
-        return None
-    try:
-        from statsmodels.tsa.holtwinters import ExponentialSmoothing
+) -> dict[str, Any]:
+    """Aggregate ETS diagnostic, aligned to dates including the embargo gap."""
+    from ml.features import panel_step_days
+    from src.ets import _fit_ets
 
-        fitted = ExponentialSmoothing(
-            total.to_numpy(),
-            trend=None,
-            seasonal="add",
-            seasonal_periods=seasonal_periods,
-            initialization_method="estimated",
-        ).fit()
-        horizon = int(test[DATE].dt.normalize().nunique())
-        forecast = np.clip(np.asarray(fitted.forecast(horizon), dtype=float), 0, None)
-        actual = (
-            test.groupby(DATE)[TARGET].sum().sort_index().to_numpy(dtype=float)[:horizon]
-        )
-        return {"wape": wape(actual, forecast), "mae": mae(actual, forecast)}
-    except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
-        return None
+    target = "y_nonpromo" if promo_scenario(config) == "none" else TARGET
+    status = {"grain": "portfolio_period", "target": target}
+    if train.empty or test.empty:
+        return {**status, "status": "UNAVAILABLE", "reason": "empty input"}
+    step = pd.Timedelta(days=panel_step_days(config))
+    total = train.groupby(DATE)[target].sum().sort_index()
+    total.index = pd.DatetimeIndex(total.index)
+    total = total.asfreq(step)
+    actual = test.groupby(DATE)[target].sum().sort_index()
+    actual.index = pd.DatetimeIndex(actual.index)
+    dates = pd.date_range(total.index[-1] + step, actual.index[-1], freq=step)
+    if len(total) < 14 or total.isna().any() or not actual.index.isin(dates).all():
+        return {**status, "status": "UNAVAILABLE", "reason": "short, gapped or misaligned history"}
+    seasonal = step.days == 7 and len(total) >= 104
+    try:
+        forecast = np.asarray(_fit_ets(total.to_numpy(float), len(dates), seasonal), dtype=float)
+        if len(forecast) != len(dates) or not np.isfinite(forecast).all():
+            raise ValueError("invalid ETS forecast")
+        values = pd.Series(forecast, index=dates).loc[actual.index].to_numpy()
+        target_values = actual.to_numpy(float)
+        return {**status, "status": "OK", "seasonal_periods": 52 if seasonal else None,
+                "available_through": str(total.index[-1].date()),
+                "forecast_dates": [str(date.date()) for date in actual.index],
+                "actual": target_values.tolist(), "forecast": values.tolist(),
+                "wape": wape(target_values, values), "mae": mae(target_values, values)}
+    except (ImportError, ValueError, TypeError, RuntimeError, np.linalg.LinAlgError) as exc:
+        return {**status, "status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _reconcile_predictions(
@@ -711,8 +719,11 @@ def train_run(
         config_path,
         required=("data", "target", "validation", "model", "features", "paths"),
     )
+    fixed_origin_sim = validate_recovery_config(config)
     from src.sufficiency import run_sufficiency, apply_sufficiency_to_model_config
-    suff = run_sufficiency(input_path or str(config.get('data', {}).get('input') or config['paths'].get('input')), config_path)
+    suff_source = input_path or str(config.get("data", {}).get("input") or config["paths"].get("input"))
+    requested_origin = as_of or config.get("data", {}).get("as_of")
+    suff = run_sufficiency(suff_source, config_path, as_of=requested_origin) if fixed_origin_sim else run_sufficiency(suff_source, config_path)
     verdict = suff.get('verdict', {})
     config = apply_sufficiency_to_model_config(config, verdict)
     mode = verdict.get('selected_mode')
@@ -728,6 +739,8 @@ def train_run(
     if as_of is not None and str(as_of).strip():
         config["data"]["as_of"] = str(as_of).strip()
     chosen_metric = metric or str(config["data"].get("metric", "units"))
+    if fixed_origin_sim and chosen_metric != "units":
+        raise ValueError("Recovery: reference проверяется только на валовой отгрузке в штуках")
     target_column = resolve_metric_column(chosen_metric, config)
     source = input_path or str(config["data"].get("input", config["paths"]["input"]))
     from ml.features import read_ml_fact
@@ -755,6 +768,8 @@ def train_run(
             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
         )
     hierarchical = is_hierarchical(config)
+    if fixed_origin_sim and as_of.dayofweek != 1:
+        raise ValueError("Recovery: дата обучения должна быть вторником (W-TUE); выберите последнюю полную неделю")
     if hierarchical:
         frame = aggregate_weekly_frame(frame, horizons, config, chosen_metric, as_of)
         warnings.append(
@@ -762,7 +777,7 @@ def train_run(
         )
     frame, entity_sampling = limit_entities(frame, config, seed)
     report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
-    panel = prepare_panel(frame, horizons, config, chosen_metric, as_of)
+    panel = prepare_panel(frame, horizons, config, chosen_metric, as_of, allow_empty_tail=fixed_origin_sim)
     scenario = promo_scenario(config)
     policy = return_policy(config)
     target_name = primary_target_name(config)
@@ -779,7 +794,8 @@ def train_run(
     lags = list(config.get("features", {}).get("lags", [7]))
     minimal_lag = max(int(lag) for lag in lags) if lags else 1
     ready_column = f"lag_{minimal_lag}"
-    training = training_full[training_full[DATE] <= cutoff].copy()
+    evaluation_pool = training_full[training_full[DATE] <= cutoff].copy()
+    training = evaluation_pool.copy()
     if ready_column in training:
         training = training[training[ready_column].notna()].copy()
     if scenario == "none":
@@ -836,14 +852,18 @@ def train_run(
     if training.empty:
         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] после ограничения окна обучения не осталось строк")
     hash_target = "_target_actual" if "_target_actual" in training else TARGET
-    data_hash = _hash_frame(
-        training[[*keys, date_column, hash_target]].sort_values([*keys, date_column])
-    )
+    hash_columns = list(dict.fromkeys([*keys, date_column, hash_target, *columns])) if fixed_origin_sim else [*keys, date_column, hash_target]
+    data_hash = _hash_frame(training[hash_columns].sort_values([*keys, date_column]))
+    if fixed_origin_sim:
+        source_hash = _hash_frame(panel.loc[panel[DATE] <= cutoff, [*keys, DATE, "y_nonpromo"]].sort_values([*keys, DATE]))
+        data_hash = hashlib.sha256(f"{data_hash}|{source_hash}".encode()).hexdigest()[:16]
     config_hash = _hash_config(config)
     library_version = _library_version()
     run_id = hashlib.sha256(
-        f"{data_hash}|{config_hash}|{seed}|{library_version}|{chosen_metric}".encode()
+        f"{data_hash}|{config_hash}|{seed}|{library_version}|{chosen_metric}|recovery-v2".encode()
     ).hexdigest()[:12]
+    if resolve_writable(f"{config['paths']['models']}/{run_id}").exists():
+        raise ValueError(f"Recovery: запуск {run_id} уже существует; исторические артефакты не перезаписываются")
     mode = promo_mode(config)
     folds = rolling_origin_folds(training, config, date_column)
     fold_predictions: list[pd.DataFrame] = []
@@ -868,72 +888,26 @@ def train_run(
         )
     hurdle_cfg = _hurdle_config(config)
     hurdle_target = "y_gross" if policy == "separate" else ("y_nonpromo" if scenario == "none" or mode == "separate_models" else TARGET)
-    fixed_origin_sim = bool(config.get("validation", {}).get("fixed_origin_simulation", False))
     if fixed_origin_sim:
-        warnings.append("Включена fixed-origin simulation для fold-оценки (рекурсивная подстановка прогноза в лаги).")
+        if sampling.get("illustrative"):
+            raise ValueError("[HOLD Recovery] выборка сущностей/строк на всей панели может менять состав фолда")
+        warnings.append("Recovery: fixed-origin CV использует тот же рекурсивный шаг, что и прогноз.")
+    else:
+        warnings.append("LEGACY: метрики one-step диагностические; не использовать для выбора модели.")
 
     def _predict_rows(model_obj, rows: pd.DataFrame) -> tuple[np.ndarray, dict[str, float]]:
         return _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
 
     def _simulate_fold(model_obj, train_df: pd.DataFrame, test_df: pd.DataFrame, target_name_local: str) -> tuple[np.ndarray, dict[str, float]]:
-        """Рекурсивная fold-симуляция: предыдущие test-недели получают прогноз, не факт."""
-        if not fixed_origin_sim:
-            return _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
-        work = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
-        test_dates = sorted(pd.to_datetime(test_df[date_column], errors="coerce").dropna().unique())
-        pred_parts: list[np.ndarray] = []
-        clip_stats_local = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
-        for d in test_dates:
-            # mask future test targets (keep actuals only for train/history before d)
-            sim = work.copy()
-            future_mask = (pd.to_datetime(sim[date_column], errors="coerce") >= d) & (sim["_split"] == "test") if "_split" in sim.columns else (pd.to_datetime(sim[date_column], errors="coerce") >= d)
-            # but we don't have _split; use index logic by rebuilding from original parts
-            sim = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
-            sim_dates = pd.to_datetime(sim[date_column], errors="coerce")
-            # keep actual target for train rows; for test rows before d keep predicted; for d and after NaN
-            is_train_row = sim_dates <= pd.to_datetime(train_df[date_column]).max()
-            # safer: mark by position
-            n_train = len(train_df)
-            sim.loc[n_train:, target_name_local] = np.nan
-            # fill previous test predictions
-            if pred_parts:
-                prev_dates = test_dates[:len(pred_parts)]
-                for pd_i, prev_d in enumerate(prev_dates):
-                    mask_prev = sim_dates == prev_d
-                    mask_prev.iloc[:n_train] = False
-                    vals = pred_parts[pd_i]
-                    # assign in order
-                    sim.loc[mask_prev.to_numpy(), target_name_local] = vals
-            feat_sim, _reg_sim = build_features(sim, horizons, config, chosen_metric)
-            row_mask = (pd.to_datetime(feat_sim[date_column], errors="coerce") == d)
-            # only test rows (after train max date)
-            train_max = pd.to_datetime(train_df[date_column], errors="coerce").max()
-            row_mask = row_mask & (pd.to_datetime(feat_sim[date_column], errors="coerce") > train_max)
-            rows = feat_sim.loc[row_mask].copy()
-            if rows.empty:
-                pred_parts.append(np.array([], dtype=float))
-                continue
-            # use model's original columns/categorical to avoid shape mismatch
-            p, cs = _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
-            pred_parts.append(np.asarray(p, dtype=float))
-            clip_stats_local = cs
-        if not pred_parts:
-            return np.asarray([], dtype=float), clip_stats_local
-        # align to test_part order by date
-        out = np.full(len(test_df), np.nan, dtype=float)
-        test_dates_series = pd.to_datetime(test_df[date_column], errors="coerce")
-        for pd_i, d in enumerate(test_dates):
-            mask = (test_dates_series == d).to_numpy()
-            vals = pred_parts[pd_i]
-            if len(vals) == mask.sum():
-                out[mask] = vals
-        # fallback for any missing
-        if np.isnan(out).any():
-            direct, cs = _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
-            miss = np.isnan(out)
-            out[miss] = np.asarray(direct, dtype=float)[miss]
-            clip_stats_local = cs
-        return out, clip_stats_local
+        """Only available history enters the shared serving kernel."""
+        from ml.predict import _simulate_fixed_fold
+
+        values, cold_start = _simulate_fixed_fold(
+            panel, test_df, train_df[date_column].max(), horizons, config,
+            chosen_metric, columns, categorical, category_levels(train_df, categorical), model_obj,
+        )
+        return values, {"cold_start_rows": cold_start, "clipped_rows": None,
+                        "clipping_loss_sum": None, "clipping_loss_share": None}
 
     direct_horizon = bool(config.get("model", {}).get("direct_horizon", {}).get("enabled", False))
     per_horizon = bool(config.get("model", {}).get("per_horizon_models", {}).get("enabled", False))
@@ -954,6 +928,8 @@ def train_run(
         percent_start = 22.0 + (fold_index - 1) * fold_span
         tune_span = fold_span * 0.72
         train_part, test_part = select_fold(training, fold, date_column)
+        if fixed_origin_sim:
+            _, test_part = select_fold(evaluation_pool, fold, date_column)
         if direct_horizon or per_horizon:
             cut = pd.Timestamp(fold.get("train_end", fold.get("cutoff")))
             train_part = train_part.copy()
@@ -973,6 +949,8 @@ def train_run(
             span=tune_span,
             label=f"fold {fold_index}/{fold_count}",
             target_name="y_nonpromo" if scenario == "none" else TARGET,
+            simulation=_simulate_fold if fixed_origin_sim else None,
+            evaluation_pool=evaluation_pool if fixed_origin_sim else None,
         )
         report_progress(
             progress,
@@ -982,6 +960,7 @@ def train_run(
         best_params = params
         tuning_details.append({"fold": fold["fold"], "candidates": details})
         pred_gross = pred_return = None
+        raw_pred_nonpromo = None
         clip_stats: dict[str, float] = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
         if policy == "separate":
             model_gross = _fit_model(train_part, columns, categorical, params, seed, target_name="y_gross", config=config)
@@ -1162,12 +1141,16 @@ def train_run(
             errors="coerce",
         ).fillna(0).to_numpy()
         actual_net = pd.to_numeric(test_part.get("y_net", actual_gross), errors="coerce").fillna(0).to_numpy()
-        baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
-        baseline = (
-            pd.to_numeric(test_part.get(baseline_column, 0), errors="coerce")
-            .fillna(0)
-            .to_numpy()
-        )
+        if fixed_origin_sim:
+            history = panel.loc[panel[DATE] <= train_part[date_column].max()].copy()
+            naive_predictions, seasonal_fallback = frozen_benchmarks(history, test_part, actual_column)
+            baseline = naive_predictions["naive_last"]
+        else:
+            baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
+            baseline = pd.to_numeric(
+                test_part.get(baseline_column, pd.Series(0, index=test_part.index)),
+                errors="coerce",
+            ).fillna(0).to_numpy()
         if clip_negative:
             baseline = np.clip(baseline, 0.0, None)
         output = test_part[[*keys, date_column]].copy()
@@ -1206,7 +1189,7 @@ def train_run(
             output["y_pred_return"] = pred_return
         if pred_nonpromo is not None:
             output["y_pred_nonpromo"] = pred_nonpromo
-            output["y_pred_nonpromo_raw"] = raw_pred_nonpromo if "raw_pred_nonpromo" in locals() else raw_predicted
+            output["y_pred_nonpromo_raw"] = raw_pred_nonpromo if raw_pred_nonpromo is not None else raw_predicted
             output["y_lower_nonpromo"] = pred_nonpromo + residual_low
             output["y_upper_nonpromo"] = pred_nonpromo + residual_high
             if clip_negative:
@@ -1215,12 +1198,22 @@ def train_run(
         if pred_promo is not None:
             output["y_pred_promo"] = pred_promo
         output["y_baseline"] = baseline
+        if fixed_origin_sim:
+            for name, values in naive_predictions.items():
+                output[f"benchmark_{name}"] = values
+            output["benchmark_seasonal_fallback"] = seasonal_fallback
+            known = pd.MultiIndex.from_frame(history[keys].drop_duplicates())
+            output["forecast_cold_start"] = ~pd.MultiIndex.from_frame(output[keys]).isin(known)
         output["y_lower"] = predicted + residual_low
         output["y_upper"] = predicted + residual_high
         if clip_negative:
             output["y_lower"] = np.clip(output["y_lower"], 0, None)
             output["y_upper"] = np.clip(output["y_upper"], 0, None)
         output["fold"] = int(fold["fold"])
+        if fixed_origin_sim:
+            output["available_through"] = pd.Timestamp(train_part[date_column].max())
+            output["origin"] = pd.Timestamp(fold["test_start"]) - pd.Timedelta(days=1)
+            output["horizon_week"] = ((output[DATE] - output["origin"]).dt.days + 6) // 7
         output["_reconciled"] = bool(reconciled)
         fold_predictions.append(output)
         score = wape(actual, predicted)
@@ -1244,7 +1237,7 @@ def train_run(
                 "wape_denominator": "abs_sum_actual",
             }
         )
-        ets = _ets_total(train_part, test_part, config)
+        ets = _ets_total(history if fixed_origin_sim else train_part, test_part, config)
         ets_metrics.append({"fold": int(fold["fold"]), "metrics": ets})
         train_seconds.append(round(time.perf_counter() - fold_start, 3))
         report_progress(
@@ -1312,12 +1305,26 @@ def train_run(
     feature_cols = [c for c in columns if c in training.columns]
     snapshot_cols = [*keys, date_column, *[c for c in ("y_promo", "y_nonpromo", "y_gross", "y_return", "y_net") if c in training], *dimensions, *feature_cols]
     snapshot_cols = list(dict.fromkeys(snapshot_cols))
-    snapshot = training[snapshot_cols].copy()
+    snapshot_source = evaluation_pool if fixed_origin_sim else training
+    snapshot = snapshot_source[snapshot_cols].copy()
     snapshot[TARGET] = pd.to_numeric(
-        training.get("_target_actual", training[TARGET]), errors="coerce"
+        snapshot_source.get("_target_actual", snapshot_source[TARGET]), errors="coerce"
     ).fillna(0.0).to_numpy()
     snapshot = snapshot.drop_duplicates(subset=[*keys, date_column])
     write_parquet_atomic(f"{run_dir}/fold_predictions.parquet", all_predictions)
+    if fixed_origin_sim:
+        metrics_rows = []
+        columns_by_model = {"LightGBM": "y_pred", **{
+            name.removeprefix("benchmark_"): name for name in all_predictions
+            if name.startswith("benchmark_") and name != "benchmark_seasonal_fallback"
+        }}
+        for label, part in [("pooled", all_predictions), *[(f"H{h}", group) for h, group in all_predictions.groupby("horizon_week")]]:
+            for model_name, prediction_column in columns_by_model.items():
+                metrics_rows.append({
+                    "model": model_name, "grain": "client×SKU×week", "slice": label,
+                    **benchmark_metrics(part["y_true_nonpromo"].to_numpy(), part[prediction_column].to_numpy()),
+                })
+        write_text_atomic(f"{run_dir}/recovery_benchmark_metrics.csv", pd.DataFrame(metrics_rows).to_csv(index=False))
     write_parquet_atomic(f"{run_dir}/features.parquet", snapshot)
     write_json_atomic(f"{run_dir}/folds.json", {"folds": folds, "inner": tuning_details})
     write_json_atomic(f"{run_dir}/feature_registry.json", {"features": registry})
@@ -1362,6 +1369,9 @@ def train_run(
         "category_levels": level_values,
         "folds": folds,
         "fold_scheme": str(config["validation"].get("scheme", "rolling_origin")),
+        "validation_protocol": PROTOCOL if fixed_origin_sim else "legacy_one_step_diagnostic",
+        "promotion_status": "HOLD",
+        "pooled_wape": wape(all_predictions["y_true_nonpromo" if scenario == "none" else "y_true"].to_numpy(), all_predictions["y_pred"].to_numpy()),
         "fold_metrics": fold_metrics,
         "ets_total": ets_metrics,
         "fold_train_seconds": train_seconds,
@@ -1394,10 +1404,7 @@ def train_run(
         },
     }
     write_json_atomic(f"{run_dir}/metadata.json", metadata)
-    write_json_atomic(
-        str(config["paths"]["latest_model"]),
-        {"run_id": run_id, "updated_at": created_at},
-    )
+    # A newly trained run is not an approved production model; select it by ID.
     experiments = _load_experiments(str(config["paths"]["experiments"]))
     record = experiments.setdefault("runs", {}).setdefault(run_id, {})
     record.update(
@@ -1420,7 +1427,10 @@ def train_run(
             "метрика": chosen_metric,
             "строк обучения": int(len(training)),
             "фолдов": len(folds),
+            "WAPE (pooled)": metadata["pooled_wape"],
             "WAPE (среднее)": float(np.nanmean([item["wape"] for item in fold_metrics])),
+            "Статус": "HOLD",
+            "Протокол": metadata["validation_protocol"],
             "seed": seed,
             "модель": f"data/models/{run_id}/model.txt",
         }

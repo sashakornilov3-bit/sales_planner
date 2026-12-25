@@ -35,7 +35,7 @@ from storage import (
 
 WEEK_DAYS = 7
 SEASONAL_PERIODS = 52
-MIN_SEASONAL_WEEKS = 52
+MIN_SEASONAL_WEEKS = 104
 
 
 def _sufficiency_mode(config_path: str = "configs/model.yaml") -> dict[str, Any]:
@@ -111,8 +111,12 @@ def _fit_ets(values: np.ndarray, steps: int, seasonal: bool) -> np.ndarray:
             initialization_method="estimated",
         )
         fitted = model.fit(disp=False, maxiter=1000)
+        if not (getattr(fitted, "mle_retvals", None) or {}).get("converged", True):
+            raise ValueError("ETS fit did not converge")
         forecast = np.asarray(fitted.forecast(steps), dtype=float)
-    return np.clip(np.nan_to_num(forecast, nan=0.0), 0.0, None)
+    if len(forecast) != steps or not np.isfinite(forecast).all():
+        raise ValueError("ETS returned invalid forecast")
+    return np.clip(forecast, 0.0, None)
 
 
 def _croston_sba(values: np.ndarray, steps: int, alpha: float = 0.1) -> np.ndarray:
@@ -166,7 +170,7 @@ def _fit_forecast(
         except (ValueError, TypeError, RuntimeError, ZeroDivisionError):
             naive = np.repeat(clean[-1], steps)
             return np.clip(naive, 0.0, None), "none", 1.0, True, False
-    seasonal = allow_yearly_seasonality and len(clean) >= MIN_SEASONAL_WEEKS
+    seasonal = allow_yearly_seasonality and len(clean) >= 2 * SEASONAL_PERIODS
     if seasonal:
         try:
             return _fit_ets(clean, steps, True), "add", None, False, False
@@ -526,6 +530,9 @@ def run_ets(
         snapshot = read_parquet(f"{run_dir}/features.parquet")
     except ValueError as exc:
         raise ValueError(f"Нет артефактов LightGBM-прогона {selected}: {exc}") from exc
+    from ml.recovery import PROTOCOL
+    if metadata.get("validation_protocol") == PROTOCOL:
+        raise ValueError("Recovery HOLD: отдельный ETS-бенчмарк пока не сопоставим с fixed-origin. Диагностика aggregate ETS записана в metadata.json обучения.")
     report_progress(progress, 8, "ETS: чтение артефактов LightGBM")
     folds = metadata.get("folds")
     if not isinstance(folds, list) or not folds:

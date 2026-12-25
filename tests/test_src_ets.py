@@ -68,7 +68,7 @@ class EtsBenchmarkTests(unittest.TestCase):
         return run_id, metadata
 
     def test_short_history_disables_seasonality_and_writes_json(self) -> None:
-        """История <52 недель даёт сезонный индекс 1.0 и warning."""
+        """История <104 недель даёт сезонный индекс 1.0 и warning."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             run_id, metadata = self._prepare_run(root)
@@ -90,7 +90,7 @@ class EtsBenchmarkTests(unittest.TestCase):
         self.assertEqual(len(payload["forecast"]), 24)
         self.assertTrue(all(row["seasonality"] == "none" for row in payload["forecast"]))
         self.assertTrue(all(row["seasonal_index"] == 1.0 for row in payload["forecast"]))
-        self.assertTrue(any("<52" in item for item in payload["warnings"]))
+        self.assertTrue(any("<104" in item for item in payload["warnings"]))
         self.assertEqual(len(payload["totals"]), 6)
 
     def test_hierarchical_run_builds_weekly_series_from_fact(self) -> None:

@@ -321,12 +321,16 @@ def load_sufficiency_override(config: dict[str, Any]) -> dict[str, str | None]:
 def run_sufficiency(
     input_path: str | None = None,
     config_path: str = "configs/model.yaml",
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Считает покрытие истории и сохраняет артефакты sufficiency."""
     config = load_yaml_config(config_path, required=("paths", "data"))
     horizons = load_config("configs/horizons.yaml")
     source = input_path or str(config.get("data", {}).get("input") or config["paths"].get("cleaned_fact"))
     frame = read_fact(source, horizons)
+    if as_of and str(as_of).lower() != "auto":
+        dates = datetime_series(frame[horizons["columns"]["date"]])
+        frame = frame[dates <= pd.Timestamp(as_of).normalize()].copy()
     coverage = build_history_coverage(frame, horizons)
     override = load_sufficiency_override(config)
     verdict = build_sufficiency_verdict(

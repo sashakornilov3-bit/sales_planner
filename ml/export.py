@@ -481,6 +481,19 @@ def export_run(
     if not isinstance(metadata, dict):
         raise ValueError("Метаданные модели имеют неожиданную структуру")
     warnings: list[str] = []
+    from ml.recovery import PROTOCOL
+    if metadata.get("validation_protocol") == PROTOCOL:
+        from ml.predict import _load_run_config
+        model_config = _load_run_config(paths, selected, metadata)
+        paths = model_config["paths"]
+        token = _horizon_token(horizon or "6w")
+        forecast_relative = f"{paths['forecasts']}/{selected}/forecast_{token}.parquet"
+        if not resolve_writable(forecast_relative).is_file():
+            raise ValueError(f"Recovery: отсутствует точный прогноз {token} для {selected}; другой горизонт не подставляется")
+        forecast_meta = read_json(f"{paths['forecasts']}/{selected}/forecast_{token}_metadata.json")
+        if forecast_meta.get("run_id") != selected or forecast_meta.get("config_hash") != metadata.get("config_hash"):
+            raise ValueError("Recovery: метаданные прогноза не соответствуют модели")
+        warnings.append("Recovery: экспорт исследовательского прогноза, статус HOLD")
     report_progress(progress, 10, "ML-экспорт: сбор листов Excel")
     sheets = _build_sheets(
         horizons, model_config, selected, metadata, relative, horizon, limit, warnings

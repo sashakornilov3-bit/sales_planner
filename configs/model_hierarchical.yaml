@@ -38,6 +38,7 @@ horizon:
 validation:
   schema_id: validation_schema_v2_horizon_weeks_1_6
   scheme: rolling_origin
+  fixed_origin_simulation: true
   min_train_weeks: 52
   test_window_weeks: 6
   horizon_weeks: [1, 2, 3, 4, 5, 6]
@@ -85,7 +86,7 @@ model:
   include_promo: true
   promo_mode: separate_models  # legacy | separate_models
   promo_profile:
-    source: historical  # historical | none
+    source: none  # fixed-origin reference: no future-dependent profile
     window_days: 56
     min_history_days: 28
     fallback: category_dow_month
@@ -121,7 +122,7 @@ features:
     shelf_life: "Остаточный срок годности %"
     return_amount: "Доля согласованного возврата, руб. с НДС"
     shortfall_qty: "Недогруз шт"
-    unit_price: true
+    unit_price: false
   forbidden:
     - "Сумма с НДС"
   no_global_aggregates: true
@@ -171,7 +172,7 @@ forecast:
     fixed_weight: 0.35
     min_weight: 0.0
     max_weight: 0.8
-  status: draft
+  status: draft  # Recovery candidate; not approved
   hierarchical:
     enabled: true
     frequency: W

@@ -1,0 +1,1693 @@
+diff --git a/configs/horizons.yaml b/configs/horizons.yaml
+index 4d7492e..28f6a26 100644
+--- a/configs/horizons.yaml
++++ b/configs/horizons.yaml
+@@ -147,7 +147,7 @@
+     "disaggregate_method": "proportional",
+     "checks": "hierarchy,sums",
+     "export_format": "xlsx",
+-    "ml_config": "configs/exp_best_wape_3bucket.yaml",
++    "ml_config": "configs/model_hierarchical.yaml",
+     "ml_input": "",
+     "ml_metric": "units",
+     "ml_horizon": "6w",
+@@ -159,8 +159,9 @@
+     "ml_segments": "client,category,region",
+     "ml_checks": "point-in-time,group-overlap,post-hoc",
+     "ml_promo_mode": "separate_models",
+-    "ml_promo_profile": "historical",
+-    "ml_promo_window_days": 56
++    "ml_promo_profile": "none",
++    "ml_promo_window_days": 56,
++    "ml_ensemble_enabled": false
+   },
+   "gui": {
+     "title": "Планировщик продаж",
+diff --git a/configs/model_hierarchical.yaml b/configs/model_hierarchical.yaml
+index af205fd..a3f195e 100644
+--- a/configs/model_hierarchical.yaml
++++ b/configs/model_hierarchical.yaml
+@@ -38,6 +38,7 @@ horizon:
+ validation:
+   schema_id: validation_schema_v2_horizon_weeks_1_6
+   scheme: rolling_origin
++  fixed_origin_simulation: true
+   min_train_weeks: 52
+   test_window_weeks: 6
+   horizon_weeks: [1, 2, 3, 4, 5, 6]
+@@ -85,7 +86,7 @@ model:
+   include_promo: true
+   promo_mode: separate_models  # legacy | separate_models
+   promo_profile:
+-    source: historical  # historical | none
++    source: none  # fixed-origin reference: no future-dependent profile
+     window_days: 56
+     min_history_days: 28
+     fallback: category_dow_month
+@@ -121,7 +122,7 @@ features:
+     shelf_life: "Остаточный срок годности %"
+     return_amount: "Доля согласованного возврата, руб. с НДС"
+     shortfall_qty: "Недогруз шт"
+-    unit_price: true
++    unit_price: false
+   forbidden:
+     - "Сумма с НДС"
+   no_global_aggregates: true
+@@ -171,7 +172,7 @@ forecast:
+     fixed_weight: 0.35
+     min_weight: 0.0
+     max_weight: 0.8
+-  status: draft
++  status: draft  # Recovery candidate; not approved
+   hierarchical:
+     enabled: true
+     frequency: W
+diff --git a/gui.py b/gui.py
+index c6a3106..74df5d6 100644
+--- a/gui.py
++++ b/gui.py
+@@ -56,9 +56,9 @@ COMMANDS = (
+ ML_COMMANDS = (
+     ("ml-features", "1. Подготовить данные"),
+     ("ml-train", "2. Обучить модель"),
+-    ("ml-train-hurdle", "2b. Обучить hurdle (риск-прерывистый спрос)"),
+-    ("ml-train-wape-fast", "2c. Обучить WAPE-fast (Данные для теста)"),
+-    ("ml-train-best-wape", "2d. Обучить BEST WAPE (3-bucket routing)"),
++    ("ml-train-hurdle", "2b. Hurdle (HOLD)"),
++    ("ml-train-wape-fast", "2c. WAPE-fast (HOLD)"),
++    ("ml-train-best-wape", "2d. Routing (HOLD)"),
+     ("ml-ets", "3. Сравнить с ETS"),
+     ("ml-evaluate", "4. Проверить качество"),
+     ("ml-promo-split", "4b. Promo/nonpromo раздельно"),
+@@ -186,14 +186,14 @@ ML_BUTTON_HINTS = {
+     "Обзор файла данных": "Выбрать файл с данными для ML (XLSX/CSV/Parquet).",
+     "1. Подготовить данные": "Проверить файл и подготовить признаки для модели. Обычно это необязательный шаг — обучение сделает подготовку само.",
+     "2. Обучить модель": "Главная кнопка: модель обучается на истории и сохраняет запуск. После этого заполнится «Номер запуска».",
+-    "2b. Обучить hurdle (риск-прерывистый спрос)": "Эксперимент WAPE-плана (п.2): двухступенчатая модель P(y>0)*E[y|y>0] для прерывистого спроса. Использует configs/model_hierarchical_hurdle.yaml. Запуск создаёт новый run_id; сравнивать только по сопоставимому протоколу.",
+-    "2c. Обучить WAPE-fast (Данные для теста)": "Быстрый эксперимент на Данных для теста/похожем файле: hierarchical client×SKU, abs_target sample weight + hurdle, as-of из поля. Использует configs/exp_hurdle_wape_fast.yaml. Создаёт новый run_id; результат сравнивать с 523 по той же схеме фолдов.",
+-    "2d. Обучить BEST WAPE (3-bucket routing)": "Лучший по WAPE режим для данных, аналогичных 'Данные для теста': 3 отдельные модели (zero/mid/tail) по train-only zero_share, параметры как у 523. Использует configs/exp_best_wape_3bucket.yaml. Сравнивать с 523 по той же схеме фолдов.",
++    "2b. Hurdle (HOLD)": "Исторический эксперимент, заблокирован до подтверждения совпадения CV и прогноза.",
++    "2c. WAPE-fast (HOLD)": "Исторический эксперимент, заблокирован до подтверждения совпадения CV и прогноза.",
++    "2d. Routing (HOLD)": "Исторический эксперимент; заблокирован до совпадения CV и реального прогноза.",
+     "3. Сравнить с ETS": "Дополнительная проверка: сравнить модель с простым ETS-бенчмарком. Может занять долго, запускать не обязательно.",
+     "4. Проверить качество": "Показать качество модели (ошибка WAPE/MASE). Нужен номер запуска.",
+     "4b. Promo/nonpromo раздельно": "Фиксация контракта (п.1): показывает WAPE/BIAS отдельно для promo, nonpromo и all rows (gross и nonpromo target). Нужен run_id.",
+     "5. KPI портфель×месяц": "Проверить главную цель: ошибка по всему портфелю за месяц < 5% (среднее по фолдам и pooled). Номер запуска не нужен — проверка считается по факту.",
+-    "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Нужен номер запуска (или берётся последний).",
++    "6. Сделать прогноз": "Построить прогноз на выбранный горизонт. Укажите явный номер запуска.",
+     "7. Проверить утечки": "Техническая проверка: не подсматривала ли модель в будущее. Обычно нужна перед доверием к результату.",
+     "8. Выгрузить в Excel": "Сохранить прогноз и данные запуска в Excel-файл.",
+     "Смещение после среза": "Сравнить прогноз с фактом после среза и показать bias/WAPE. Нужен run_id и прогноз.",
+@@ -204,10 +204,10 @@ ML_BUTTON_HINTS = {
+ }
+ 
+ ML_CONFIG_PRESETS = {
+-    "BEST WAPE: 3-bucket routing (рекомендуется, мин. WAPE)": "configs/exp_best_wape_3bucket.yaml",
+-    "Обычный режим (hierarchical)": "configs/model_hierarchical.yaml",
+-    "Hurdle: прерывистый спрос (WAPE-план п.2)": "configs/model_hierarchical_hurdle.yaml",
+-    "Быстрый WAPE-эксперимент (abs_target + hurdle)": "configs/exp_hurdle_wape_fast.yaml",
++    "Recovery reference (hierarchical; требует проверки)": "configs/model_hierarchical.yaml",
++    "3-bucket routing (HOLD: несовпадение CV и прогноза)": "configs/exp_best_wape_3bucket.yaml",
++    "Hurdle (HOLD: эксперимент)": "configs/model_hierarchical_hurdle.yaml",
++    "WAPE-fast (HOLD: эксперимент)": "configs/exp_hurdle_wape_fast.yaml",
+     "Экспериментальный режим (для редких продаж)": "configs/model_hierarchical_exp_r3.yaml",
+     "Проверка плана по месяцам (<5%)": "configs/model_monthly.yaml",
+     "Старый дневной режим": "configs/model.yaml",
+@@ -1615,7 +1615,7 @@ class App(tk.Tk):
+         )
+         self.ml_input_var = tk.StringVar(value=defaults.get("ml_input", ""))
+         self.ml_config_var = tk.StringVar(
+-            value=defaults.get("ml_config", "configs/exp_best_wape_3bucket.yaml")
++            value=defaults.get("ml_config", "configs/model_hierarchical.yaml")
+         )
+         self.ml_config_preset_var = tk.StringVar(value="")
+         self.ml_metric_var = tk.StringVar(
+@@ -1648,7 +1648,7 @@ class App(tk.Tk):
+             value=label("ml_promo_mode", defaults.get("ml_promo_mode", "separate_models"))
+         )
+         self.ml_promo_profile_var = tk.StringVar(
+-            value=label("ml_promo_profile", defaults.get("ml_promo_profile", "historical"))
++            value=label("ml_promo_profile", defaults.get("ml_promo_profile", "none"))
+         )
+         self.ml_promo_window_var = tk.StringVar(
+             value=str(defaults.get("ml_promo_window_days", 56))
+@@ -1663,7 +1663,7 @@ class App(tk.Tk):
+             value=str(defaults.get("ml_bias_correction_clip_max", 1.3))
+         )
+         self.ml_ensemble_enabled_var = tk.StringVar(
+-            value="Выкл" if not defaults.get("ml_ensemble_enabled", True) else "Вкл"
++            value="Выкл" if not defaults.get("ml_ensemble_enabled", False) else "Вкл"
+         )
+         self.ml_ensemble_weight_var = tk.StringVar(
+             value=str(defaults.get("ml_ensemble_fixed_weight", 0.35))
+@@ -1930,7 +1930,7 @@ class App(tk.Tk):
+             simple,
+             text=(
+                 "1) Выберите файл данных. 2) Выберите режим/конфиг. 3) Укажите дату среза (as-of) и горизонт. "
+-                "4) Нажмите «Получить прогноз». Для данных, аналогичных «Данные для теста», обычно выбирают режим BEST WAPE."
++                "4) Нажмите «Получить прогноз». Используйте Recovery reference; качество остаётся непроверенным на независимых данных."
+             ),
+             style="Hint.TLabel",
+             wraplength=980,
+@@ -2494,7 +2494,7 @@ class App(tk.Tk):
+         ensemble_enabled_text = (
+             str(ensemble_enabled_var.get()).strip().casefold()
+             if ensemble_enabled_var is not None
+-            else "вкл"
++            else "выкл"
+         )
+         ensemble_enabled = ensemble_enabled_text in {"1", "true", "вкл", "on", "yes", "да"}
+         ensemble_weight_var = self.__dict__.get("ml_ensemble_weight_var")
+@@ -2512,7 +2512,7 @@ class App(tk.Tk):
+             value(promo_profile_var) if promo_profile_var is not None else None
+         )
+         return {
+-            "config_path": value(self.ml_config_var) or "configs/model.yaml",
++            "config_path": value(self.ml_config_var) or "configs/model_hierarchical.yaml",
+             "input_path": value(self.ml_input_var),
+             "metric": canonical("metric", metric) if metric else None,
+             "horizon": canonical(
+@@ -2537,7 +2537,7 @@ class App(tk.Tk):
+                     "ml_promo_mode", promo_mode or "separate_models"
+                 ),
+                 "promo_profile_source": canonical(
+-                    "ml_promo_profile", promo_profile or "historical"
++                    "ml_promo_profile", promo_profile or "none"
+                 ),
+                 "promo_profile_window_days": promo_window_days,
+                 "bias_correction_enabled": bias_enabled,
+@@ -3065,7 +3065,7 @@ class App(tk.Tk):
+ 
+     def _config_path(self) -> str:
+         """Возвращает путь ML-конфига из поля или значение по умолчанию."""
+-        return self.ml_config_var.get().strip() or "configs/model.yaml"
++        return self.ml_config_var.get().strip() or "configs/model_hierarchical.yaml"
+ 
+     def _dashboard_run_id(self) -> str | None:
+         """Возвращает run_id для дашборда или None для latest-запуска."""
+diff --git a/ml/export.py b/ml/export.py
+index 01cbeff..7be3bcc 100644
+--- a/ml/export.py
++++ b/ml/export.py
+@@ -481,6 +481,19 @@ def export_run(
+     if not isinstance(metadata, dict):
+         raise ValueError("Метаданные модели имеют неожиданную структуру")
+     warnings: list[str] = []
++    from ml.recovery import PROTOCOL
++    if metadata.get("validation_protocol") == PROTOCOL:
++        from ml.predict import _load_run_config
++        model_config = _load_run_config(paths, selected, metadata)
++        paths = model_config["paths"]
++        token = _horizon_token(horizon or "6w")
++        forecast_relative = f"{paths['forecasts']}/{selected}/forecast_{token}.parquet"
++        if not resolve_writable(forecast_relative).is_file():
++            raise ValueError(f"Recovery: отсутствует точный прогноз {token} для {selected}; другой горизонт не подставляется")
++        forecast_meta = read_json(f"{paths['forecasts']}/{selected}/forecast_{token}_metadata.json")
++        if forecast_meta.get("run_id") != selected or forecast_meta.get("config_hash") != metadata.get("config_hash"):
++            raise ValueError("Recovery: метаданные прогноза не соответствуют модели")
++        warnings.append("Recovery: экспорт исследовательского прогноза, статус HOLD")
+     report_progress(progress, 10, "ML-экспорт: сбор листов Excel")
+     sheets = _build_sheets(
+         horizons, model_config, selected, metadata, relative, horizon, limit, warnings
+diff --git a/ml/features.py b/ml/features.py
+index 288e098..871b59d 100644
+--- a/ml/features.py
++++ b/ml/features.py
+@@ -309,6 +309,8 @@ def prepare_panel(
+     model_config: dict[str, Any],
+     metric: str,
+     as_of: object,
++    *,
++    allow_empty_tail: bool = False,
+ ) -> pd.DataFrame:
+     """Агрегирует факт до дневной панели и заполняет пропущенные дни нулями."""
+     cutoff = parse_as_of(as_of)
+@@ -316,7 +318,7 @@ def prepare_panel(
+     date_column = _column(horizons, "date")
+     if date_column in frame.columns:
+         known = pd.to_datetime(frame[date_column], errors="coerce").dropna()
+-        if not known.empty and cutoff > known.max().normalize():
++        if not allow_empty_tail and not known.empty and cutoff > known.max().normalize():
+             raise ValueError(
+                 f"Дата среза {cutoff.date()} позже последней даты данных "
+                 f"{known.max().normalize().date()}"
+@@ -348,7 +350,7 @@ def prepare_panel(
+ 
+     work = frame.copy()
+     work[date_column] = datetime_series(work[date_column])
+-    work = work[work[date_column].notna()].copy()
++    work = work[work[date_column].notna() & (work[date_column] <= cutoff)].copy()
+     work[target_column] = numeric_series(work[target_column]).fillna(0.0)
+     work[qty_column] = numeric_series(work[qty_column]).fillna(0.0)
+     work[amount_column] = numeric_series(work[amount_column]).fillna(0.0)
+@@ -591,7 +593,7 @@ def limit_entities(
+         return frame, {"fraction": 1.0, "illustrative": False}
+     entities = frame[list(ENTITY_KEYS)].drop_duplicates()
+     days = int((dates.max().normalize() - dates.min().normalize()).days) + 1
+-    estimated = len(entities) * max(days, 1)
++    estimated = len(entities) * max((days + panel_step_days(model_config) - 1) // panel_step_days(model_config), 1)
+     if estimated <= max_rows or len(entities) <= 1:
+         return frame, {
+             "fraction": 1.0,
+diff --git a/ml/hierarchical.py b/ml/hierarchical.py
+index abbbd89..be27d10 100644
+--- a/ml/hierarchical.py
++++ b/ml/hierarchical.py
+@@ -102,6 +102,11 @@ def aggregate_weekly_frame(
+     work[date_column] = pd.to_datetime(work[date_column], errors="coerce")
+     cutoff = pd.Timestamp(as_of).normalize()
+     work = work[(work[date_column].notna()) & (work[date_column] <= cutoff)].copy()
++    if config.get("validation", {}).get("fixed_origin_simulation", False) and not work.empty:
++        first = work[date_column].min().normalize()
++        first_wednesday = first + pd.Timedelta(days=(2 - first.dayofweek) % 7)
++        last_tuesday = cutoff - pd.Timedelta(days=(cutoff.dayofweek - 1) % 7)
++        work = work[(work[date_column] >= first_wednesday) & (work[date_column] <= last_tuesday)].copy()
+     promo_col = columns["promo"]
+     keep_promo = scenario != "none"
+     if promo_col in work:
+diff --git a/ml/predict.py b/ml/predict.py
+index a78c073..9fa7615 100644
+--- a/ml/predict.py
++++ b/ml/predict.py
+@@ -22,6 +22,7 @@ from ml.hierarchical import (
+     is_hierarchical,
+     smooth_nonpromo_demand,
+ )
++from ml.recovery import PROTOCOL, config_hash, validate_recovery_config
+ from ml.progress import ProgressCallback, report_progress
+ from ml.features import (
+     DATE,
+@@ -494,6 +495,81 @@ def _future_one_day(
+     return working, prediction
+ 
+ 
++def _recovery_recursive(
++    history: pd.DataFrame,
++    dates: pd.DatetimeIndex,
++    horizons: dict[str, Any],
++    config: dict[str, Any],
++    metric: str,
++    columns: list[str],
++    categorical: list[str],
++    levels: dict[str, list[str]],
++    booster: Any,
++    residual_low: float = -1.0,
++    residual_high: float = 1.0,
++    dimensions: list[str] | None = None,
++    progress: ProgressCallback | None = None,
++) -> pd.DataFrame:
++    """Shared CV/serve kernel; simulate embargo steps before requested dates."""
++    if history.empty or len(dates) == 0:
++        raise ValueError("Recovery: пустая история или горизонт")
++    step = pd.Timedelta(days=panel_step_days(config))
++    cutoff = pd.Timestamp(history[DATE].max())
++    dates = pd.DatetimeIndex(dates).sort_values().unique()
++    calendar = pd.date_range(cutoff + step, dates[-1], freq=step)
++    if not dates.isin(calendar).all():
++        raise ValueError("Recovery: даты горизонта не совпадают с календарём панели")
++    working = history.copy()
++    parts = []
++    for index, date in enumerate(calendar):
++        working, prediction = _future_one_day(
++            working, horizons, config, metric, columns, categorical,
++            levels, booster, None, residual_low, residual_high,
++            dimensions or [], "none", None, 2.5,
++        )
++        if not prediction[DATE].eq(date).all() or prediction.empty:
++            raise ValueError("Recovery: шаг прогноза не совпадает с календарём")
++        if date in dates:
++            parts.append(prediction)
++        report_progress(progress, 22 + 63 * (index + 1) / len(calendar),
++                        f"ML-прогноз: шаг {index + 1}/{len(calendar)}")
++    return pd.concat(parts, ignore_index=True)
++
++
++def _simulate_fixed_fold(
++    panel: pd.DataFrame, evaluation: pd.DataFrame, available_through: object,
++    horizons: dict[str, Any], config: dict[str, Any], metric: str,
++    columns: list[str], categorical: list[str], levels: dict[str, list[str]],
++    booster: Any,
++) -> tuple[np.ndarray, int]:
++    """Freeze available history, then forecast and key-align the whole evaluation panel."""
++    from ml.recovery import align_predictions
++
++    history = panel.loc[panel[DATE] <= pd.Timestamp(available_through)].copy()
++    dates = pd.DatetimeIndex(evaluation[DATE].unique())
++    forecast = _recovery_recursive(
++        history, dates, horizons, config, metric, columns, categorical, levels, booster,
++    )
++    return align_predictions(evaluation, forecast)
++
++
++def _load_run_config(paths: dict[str, Any], run_id: str, metadata: dict[str, Any]) -> dict[str, Any]:
++    """Resolve the immutable run config, not the current GUI preset."""
++    import yaml
++
++    path = resolve_writable(f"{paths['models']}/{run_id}/resolved_config.yaml")
++    if not path.is_file():
++        path = resolve_writable(f"{paths['models']}/{run_id}/config_snapshot.yaml")
++    if not path.is_file():
++        raise ValueError("Recovery: отсутствует сохранённый конфиг запуска; переобучите модель")
++    config = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
++    if not isinstance(config, dict) or config_hash(config) != metadata.get("config_hash"):
++        raise ValueError("Recovery: хеш сохранённой конфигурации не совпадает с metadata")
++    if config["paths"]["models"] != paths["models"]:
++        raise ValueError("Recovery: каталог модели не соответствует сохранённому конфигу")
++    return config
++
++
+ def predict_run(
+     run_id: str | None = None,
+     horizon: str | int | None = None,
+@@ -510,11 +586,21 @@ def predict_run(
+         config_path,
+         required=("data", "forecast", "paths", "target", "features"),
+     )
+-    if as_of is not None and str(as_of).strip():
+-        config["data"]["as_of"] = str(as_of).strip()
++    if not run_id or not str(run_id).strip():
++        raise ValueError("Recovery: укажите явный run_id, автоматический выбор модели отключён")
+     paths = config["paths"]
+     selected_run = _resolve_run_id(run_id, paths)
+     metadata = read_json(f"{paths['models']}/{selected_run}/metadata.json")
++    if metadata.get("run_id") != selected_run:
++        raise ValueError("Recovery: run_id в metadata не совпадает")
++    requested_config_hash = config_hash(config)
++    config = _load_run_config(paths, selected_run, metadata)
++    config_changed = requested_config_hash != metadata["config_hash"]
++    fixed_origin = validate_recovery_config(config)
++    if fixed_origin and metadata.get("validation_protocol") != PROTOCOL:
++        raise ValueError("Recovery: этот run создан до исправления fixed-origin; переобучите модель")
++    config["data"]["as_of"] = str(as_of).strip() if as_of is not None and str(as_of).strip() else metadata.get("as_of")
++    paths = config["paths"]
+     scenario = promo_scenario(config)
+     if scenario == "none" and str(metadata.get("promo_mode", "")).lower() != "separate_models":
+         raise ValueError(
+@@ -545,14 +631,31 @@ def predict_run(
+             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
+         )
+     hierarchical = is_hierarchical(config)
++    forecast_origin = as_of
++    if fixed_origin:
++        if metadata.get("as_of") and forecast_origin < parse_as_of(metadata["as_of"]):
++            raise ValueError("Recovery: origin раньше даты обучения; это утечка будущего")
++        if forecast_origin.dayofweek != 1:
++            raise ValueError("Recovery: для недельного прогноза дата origin должна быть вторником (W-TUE)")
++        available = forecast_origin - pd.Timedelta(days=int(config["target"].get("censoring_days", 7)))
++        available = available - pd.Timedelta(days=(available.dayofweek - 1) % 7)
++        frame = frame[frame[DATE] <= available].copy()
++        if frame.empty:
++            raise ValueError("Recovery: нет доступной истории до цензурирования")
++    else:
++        available = as_of
+     raw_frame = frame
+     if hierarchical:
+-        frame = aggregate_weekly_frame(frame, horizons, config, metric, as_of)
++        frame = aggregate_weekly_frame(frame, horizons, config, metric, available)
+     frame, entity_sampling = limit_entities(
+         frame, config, int(metadata.get("seed", config.get("model", {}).get("seed", 42)))
+     )
+     report_progress(progress, 18, "ML-прогноз: подготовка панели")
+     slice_warnings: list[str] = []
++    if config_changed:
++        slice_warnings.append("Использован сохранённый конфиг run_id, а не текущий пресет GUI/CLI")
++    if fixed_origin:
++        slice_warnings.append(f"Recovery: origin={forecast_origin.date()}, доступная история по {available.date()}; статус HOLD")
+     if ingest_summary and ingest_summary.get("rows_excluded") is not None:
+         exclusions = ingest_summary.get("exclusions", {})
+         slice_warnings.append(
+@@ -569,13 +672,15 @@ def predict_run(
+         slice_warnings.append(
+             f"Дата среза {as_of.date()} отличается от даты обучения {trained_as_of}"
+         )
+-    panel = prepare_panel(frame, horizons, config, metric, as_of)
++    panel = prepare_panel(frame, horizons, config, metric, available, allow_empty_tail=fixed_origin)
+     if scenario == "none" and not (
+         hierarchical and not smooth_nonpromo_demand(config)
+     ):
+         panel[TARGET] = add_nonpromo_demand(panel, config)
+     days = parse_horizon_days(horizon, int(config["forecast"].get("default_horizon_weeks", 6)))
+     step_days = panel_step_days(config)
++    if fixed_origin and (days % 7 or days > 42 or metric != "units"):
++        raise ValueError("Recovery: поддерживаются полные 1–6 недель, метрика units")
+     periods = max(1, math.ceil(days / step_days))
+     future_dates = pd.date_range(
+         as_of + pd.Timedelta(days=step_days), periods=periods, freq=f"{step_days}D"
+@@ -680,7 +785,7 @@ def predict_run(
+     working = panel.copy()
+     future_parts: list[pd.DataFrame] = []
+     day_count = max(1, periods)
+-    for day_index in range(periods):
++    for day_index in range(0 if fixed_origin else periods):
+         reference_value = reference.iloc[day_index]
+         reference_total = (
+             float(reference_value)
+@@ -716,7 +821,13 @@ def predict_run(
+             22 + 63 * (day_index + 1) / day_count,
+             f"ML-прогноз: шаг {day_index + 1}/{periods}",
+         )
+-    future = pd.concat(future_parts, ignore_index=True)
++    if fixed_origin:
++        future = _recovery_recursive(
++            panel, future_dates, horizons, config, metric, columns, categorical,
++            levels_map, booster, float(residual_low), float(residual_high), dimensions, progress,
++        )
++    else:
++        future = pd.concat(future_parts, ignore_index=True)
+     ensemble_warnings: list[str] = []
+     if ensemble_ctx is not None:
+         raw_weekly = future.groupby(DATE)["_primary"].sum()
+@@ -755,7 +866,7 @@ def predict_run(
+             f"{total_before:.0f} → {total_after:.0f} ({metric})"
+         )
+     report_progress(progress, 87, "ML-прогноз: агрегация результата")
+-    history = panel[panel[DATE] > as_of - pd.Timedelta(days=28)]
++    history = panel[panel[DATE] > available - pd.Timedelta(days=28)]
+     ratios = _ratio_table(history)
+     future = future.merge(ratios, on=list(ENTITY_KEYS), how="left")
+     for name in ("kg_per_unit", "amount_per_unit", "amount_per_kg"):
+@@ -815,7 +926,7 @@ def predict_run(
+     output = future[[*columns_out, *dimensions]].copy()
+     if hierarchical:
+         output = disaggregate_forecast(
+-            output, raw_frame, horizons, config, metric, as_of
++            output, raw_frame, horizons, config, metric, available
+         )
+     if set(levels) != set(ENTITY_KEYS):
+         valid_levels = [name for name in levels if name in output]
+@@ -862,6 +973,8 @@ def predict_run(
+     weeks = max(1, math.ceil(days / 7))
+     relative = f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w.parquet"
+     report_progress(progress, 93, "ML-прогноз: запись Parquet")
++    if fixed_origin and resolve_writable(relative).exists():
++        raise ValueError(f"Recovery: прогноз {relative} уже существует; перенесите его в архив перед повторным запуском")
+     write_parquet_atomic(relative, output)
+     summary = (
+         output.assign(_week=((output[DATE] - as_of).dt.days + 6) // 7)
+@@ -896,6 +1009,10 @@ def predict_run(
+         f"{paths['forecasts']}/{selected_run}/forecast_{weeks}w_metadata.json",
+         {
+             "run_id": selected_run,
++            "config_hash": metadata["config_hash"],
++            "validation_protocol": metadata.get("validation_protocol", "legacy_one_step_diagnostic"),
++            "promotion_status": "HOLD",
++            "available_through": available.strftime("%Y-%m-%d"),
+             "as_of": as_of.strftime("%Y-%m-%d"),
+             "horizon_days": days,
+             "levels": levels,
+@@ -948,6 +1065,10 @@ def predict_run(
+         "forecast": output,
+         "metadata": {
+             "run_id": selected_run,
++            "config_hash": metadata["config_hash"],
++            "validation_protocol": metadata.get("validation_protocol", "legacy_one_step_diagnostic"),
++            "promotion_status": "HOLD",
++            "available_through": available.strftime("%Y-%m-%d"),
+             "as_of": as_of.strftime("%Y-%m-%d"),
+             "rows": int(len(output)),
+             "levels": levels,
+diff --git a/ml/recovery.py b/ml/recovery.py
+new file mode 100644
+index 0000000..c638b01
+--- /dev/null
++++ b/ml/recovery.py
+@@ -0,0 +1,127 @@
++"""Conservative recovery contract for comparable fixed-origin forecasts."""
++from __future__ import annotations
++
++import hashlib
++import json
++from typing import Any
++
++import numpy as np
++import pandas as pd
++
++from ml.features import DATE, ENTITY_KEYS, promo_mode, promo_scenario, return_policy
++from ml.hierarchical import is_hierarchical
++
++PROTOCOL = "recovery_v2_fixed_origin"
++
++
++def config_hash(config: dict[str, Any]) -> str:
++    """Hash the effective configuration exactly as the training metadata does."""
++    payload = json.dumps(config, ensure_ascii=False, sort_keys=True, default=str)
++    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
++
++
++def validate_recovery_config(config: dict[str, Any]) -> bool:
++    """Reject algorithms whose training and serving implementations disagree."""
++    model = config.get("model", {})
++    forecast = config.get("forecast", {})
++    validation = config.get("validation", {})
++    for name in ("routing", "hurdle", "direct_horizon", "per_horizon_models"):
++        if (model.get(name) or {}).get("enabled", False):
++            raise ValueError(f"[HOLD Recovery] model.{name}: нет подтверждённого train/serve parity")
++    fixed = bool(validation.get("fixed_origin_simulation", False))
++    if fixed:
++        unsupported = [
++            name for name in ("ensemble", "bias_correction", "sum_control")
++            if (forecast.get(name) or {}).get("enabled", False)
++        ]
++        if (model.get("tuning") or {}).get("enabled", False):
++            unsupported.append("tuning")
++        if str((forecast.get("hierarchical") or {}).get("aggregation_level", "client_sku")) != "client_sku":
++            unsupported.append("aggregation_level")
++        if not is_hierarchical(config) or promo_scenario(config) != "none" or promo_mode(config) != "separate_models" or return_policy(config) != "exclude_gross":
++            unsupported.append("grain/promo/return_policy")
++        if str((model.get("promo_profile") or {}).get("source", "historical")).lower() not in {"none", "zero", "off", "disabled"}:
++            unsupported.append("promo_profile")
++        posthoc = config.get("features", {}).get("post_hoc") or {}
++        if posthoc.get("enabled", False) or posthoc.get("unit_price", True):
++            unsupported.append("post_hoc")
++        if int(validation.get("embargo_days", 7)) != int(config.get("target", {}).get("censoring_days", 7)):
++            unsupported.append("embargo_days != censoring_days")
++        if validation.get("scheme", "rolling_origin") != "rolling_origin" or int(validation.get("test_window_weeks", 6)) != 6:
++            unsupported.append("validation scheme/horizon")
++        if int(validation.get("embargo_days", 7)) % 7:
++            unsupported.append("embargo_days must align with W-TUE")
++        if unsupported:
++            raise ValueError("[HOLD Recovery] fixed-origin: неподдерживаемые настройки: " + ", ".join(unsupported))
++    return fixed
++
++
++def last_available(history: pd.DataFrame, evaluation: pd.DataFrame, target: str) -> np.ndarray:
++    """Naive-last frozen at origin; zero fallback for genuinely unseen keys."""
++    keys = list(ENTITY_KEYS)
++    last = history.sort_values(DATE).drop_duplicates(keys, keep="last")
++    actual = evaluation[keys].merge(last[keys + [target]], on=keys, how="left", validate="many_to_one")
++    return pd.to_numeric(actual[target], errors="raise").fillna(0.0).to_numpy(float)
++
++
++def align_predictions(evaluation: pd.DataFrame, predictions: pd.DataFrame) -> tuple[np.ndarray, int]:
++    """Align by key and date, never by row position; unseen entities get explicit zero."""
++    keys = [*ENTITY_KEYS, DATE]
++    if evaluation.duplicated(keys).any() or predictions.duplicated(keys).any():
++        raise ValueError("Recovery: дубли ключей прогноза/оценки")
++    merged = evaluation[keys].merge(predictions[keys + ["_primary"]], on=keys, how="left", validate="one_to_one", indicator=True)
++    missing = merged["_merge"].ne("both")
++    known_entities = pd.MultiIndex.from_frame(predictions[list(ENTITY_KEYS)].drop_duplicates())
++    matched_entities = pd.MultiIndex.from_frame(merged[list(ENTITY_KEYS)]).isin(known_entities)
++    if (missing.to_numpy() & matched_entities).any():
++        raise ValueError("Recovery: пропуск forecast date у известной сущности")
++    vals = pd.to_numeric(merged["_primary"], errors="raise")
++    if not np.isfinite(vals[~missing].to_numpy(float)).all():
++        raise ValueError("Recovery: нечисловой прогноз")
++    return vals.fillna(0.0).to_numpy(float), int(missing.sum())
++
++
++def frozen_benchmarks(
++    history: pd.DataFrame, evaluation: pd.DataFrame, target: str
++) -> tuple[dict[str, np.ndarray], np.ndarray]:
++    """Naive, rolling location and calendar seasonal naive on identical keys.
++
++    Seasonal fallback is last available; other absent entities use zero.
++    Window statistics are computed once at the cutoff, not updated by test facts.
++    """
++    keys = list(ENTITY_KEYS)
++    ordered = history.sort_values(DATE)
++    predictions = {"naive_last": last_available(ordered, evaluation, target)}
++    for size in (4, 8):
++        tail = ordered.groupby(keys, sort=False, dropna=False).tail(size)
++        stats = tail.groupby(keys, dropna=False)[target].agg(["mean", "median"]).reset_index()
++        aligned = evaluation[keys].merge(stats, on=keys, how="left", validate="many_to_one")
++        for method in ("mean", "median"):
++            predictions[f"{method}_{size}"] = aligned[method].fillna(0.0).to_numpy(float)
++    expected = evaluation[[*keys, DATE]].copy()
++    expected[DATE] = expected[DATE] - pd.Timedelta(weeks=52)
++    seasonal = expected.merge(ordered[[*keys, DATE, target]], on=[*keys, DATE], how="left", validate="many_to_one")
++    seasonal_values = pd.to_numeric(seasonal[target], errors="raise").to_numpy(float)
++    fallback = np.isnan(seasonal_values)
++    predictions["seasonal_naive_52"] = np.where(fallback, predictions["naive_last"], seasonal_values)
++    return predictions, fallback
++
++
++def benchmark_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, Any]:
++    """Strict pooled metrics; never drop invalid pairs or hide zero denominator."""
++    truth, forecast = np.asarray(actual, float), np.asarray(predicted, float)
++    if truth.shape != forecast.shape or not len(truth) or not np.isfinite(truth).all() or not np.isfinite(forecast).all():
++        raise ValueError("Recovery: missing, nonfinite or mismatched benchmark observations")
++    delta = forecast - truth
++    denominator = float(np.abs(truth).sum())
++    return {
++        "rows": len(truth),
++        "coverage": 1.0,
++        "actual_sum": float(truth.sum()),
++        "forecast_sum": float(forecast.sum()),
++        "absolute_error_sum": float(np.abs(delta).sum()),
++        "wape_pct": float(100 * np.abs(delta).sum() / denominator) if denominator else None,
++        "bias_pct": float(100 * delta.sum() / denominator) if denominator else None,
++        "mae": float(np.abs(delta).mean()),
++        "rmse": float(np.sqrt(np.mean(delta ** 2))),
++    }
+diff --git a/ml/train.py b/ml/train.py
+index 9306538..3d16308 100644
+--- a/ml/train.py
++++ b/ml/train.py
+@@ -20,6 +20,7 @@ from ml.hierarchical import (
+     is_hierarchical,
+     smooth_nonpromo_demand,
+ )
++from ml.recovery import PROTOCOL, benchmark_metrics, frozen_benchmarks, validate_recovery_config
+ from ml.progress import ProgressCallback, report_progress
+ from ml.features import (
+     DATE,
+@@ -485,6 +486,8 @@ def _tune(
+     span: float = 0.0,
+     label: str = "",
+     target_name: str = TARGET,
++    simulation: Any | None = None,
++    evaluation_pool: pd.DataFrame | None = None,
+ ) -> tuple[dict[str, Any], float, float, list[dict[str, Any]]]:
+     """Подбирает параметры только по внутренним фолдам train-окна."""
+     candidates = _candidate_params(config, seed)
+@@ -499,6 +502,8 @@ def _tune(
+         values: list[float] = []
+         for fold_index, fold in enumerate(inner, 1):
+             inner_train, inner_test = select_fold(train, fold)
++            if evaluation_pool is not None:
++                _, inner_test = select_fold(evaluation_pool, fold)
+             if not inner_train.empty and not inner_test.empty:
+                 model = _fit_model(
+                     inner_train,
+@@ -509,13 +514,13 @@ def _tune(
+                     target_name=target_name,
+                     config=config,
+                 )
+-                predicted, _ = _predict_model(
+-                    model,
+-                    inner_test,
+-                    columns,
+-                    categorical,
+-                    clip_negative=return_policy(config) != "net",
+-                )
++                if simulation is not None:
++                    predicted, _ = simulation(model, inner_train, inner_test, target_name)
++                else:
++                    predicted, _ = _predict_model(
++                        model, inner_test, columns, categorical,
++                        clip_negative=return_policy(config) != "net",
++                    )
+                 actual = (
+                     pd.to_numeric(inner_test[target_name], errors="coerce")
+                     .fillna(0)
+@@ -556,35 +561,38 @@ def _ets_total(
+     train: pd.DataFrame,
+     test: pd.DataFrame,
+     config: dict[str, Any],
+-) -> dict[str, float] | None:
+-    """Считает ETS baseline только на верхнеуровневом агрегате."""
+-    total = train.groupby(DATE)[TARGET].sum().sort_index()
+-    if len(total) < 14 or test.empty:
+-        return None
+-    weekly = str(config.get("data", {}).get("frequency", "D")).upper() in {
+-        "W", "WEEK", "WEEKLY", "W-TUE"
+-    }
+-    seasonal_periods = 52 if weekly else 7
+-    if len(total) < seasonal_periods * 2:
+-        return None
++) -> dict[str, Any]:
++    """Aggregate ETS diagnostic, aligned to dates including the embargo gap."""
++    from ml.features import panel_step_days
++    from src.ets import _fit_ets
++
++    target = "y_nonpromo" if promo_scenario(config) == "none" else TARGET
++    status = {"grain": "portfolio_period", "target": target}
++    if train.empty or test.empty:
++        return {**status, "status": "UNAVAILABLE", "reason": "empty input"}
++    step = pd.Timedelta(days=panel_step_days(config))
++    total = train.groupby(DATE)[target].sum().sort_index()
++    total.index = pd.DatetimeIndex(total.index)
++    total = total.asfreq(step)
++    actual = test.groupby(DATE)[target].sum().sort_index()
++    actual.index = pd.DatetimeIndex(actual.index)
++    dates = pd.date_range(total.index[-1] + step, actual.index[-1], freq=step)
++    if len(total) < 14 or total.isna().any() or not actual.index.isin(dates).all():
++        return {**status, "status": "UNAVAILABLE", "reason": "short, gapped or misaligned history"}
++    seasonal = step.days == 7 and len(total) >= 104
+     try:
+-        from statsmodels.tsa.holtwinters import ExponentialSmoothing
+-
+-        fitted = ExponentialSmoothing(
+-            total.to_numpy(),
+-            trend=None,
+-            seasonal="add",
+-            seasonal_periods=seasonal_periods,
+-            initialization_method="estimated",
+-        ).fit()
+-        horizon = int(test[DATE].dt.normalize().nunique())
+-        forecast = np.clip(np.asarray(fitted.forecast(horizon), dtype=float), 0, None)
+-        actual = (
+-            test.groupby(DATE)[TARGET].sum().sort_index().to_numpy(dtype=float)[:horizon]
+-        )
+-        return {"wape": wape(actual, forecast), "mae": mae(actual, forecast)}
+-    except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
+-        return None
++        forecast = np.asarray(_fit_ets(total.to_numpy(float), len(dates), seasonal), dtype=float)
++        if len(forecast) != len(dates) or not np.isfinite(forecast).all():
++            raise ValueError("invalid ETS forecast")
++        values = pd.Series(forecast, index=dates).loc[actual.index].to_numpy()
++        target_values = actual.to_numpy(float)
++        return {**status, "status": "OK", "seasonal_periods": 52 if seasonal else None,
++                "available_through": str(total.index[-1].date()),
++                "forecast_dates": [str(date.date()) for date in actual.index],
++                "actual": target_values.tolist(), "forecast": values.tolist(),
++                "wape": wape(target_values, values), "mae": mae(target_values, values)}
++    except (ImportError, ValueError, TypeError, RuntimeError, np.linalg.LinAlgError) as exc:
++        return {**status, "status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"}
+ 
+ 
+ def _reconcile_predictions(
+@@ -711,8 +719,11 @@ def train_run(
+         config_path,
+         required=("data", "target", "validation", "model", "features", "paths"),
+     )
++    fixed_origin_sim = validate_recovery_config(config)
+     from src.sufficiency import run_sufficiency, apply_sufficiency_to_model_config
+-    suff = run_sufficiency(input_path or str(config.get('data', {}).get('input') or config['paths'].get('input')), config_path)
++    suff_source = input_path or str(config.get("data", {}).get("input") or config["paths"].get("input"))
++    requested_origin = as_of or config.get("data", {}).get("as_of")
++    suff = run_sufficiency(suff_source, config_path, as_of=requested_origin) if fixed_origin_sim else run_sufficiency(suff_source, config_path)
+     verdict = suff.get('verdict', {})
+     config = apply_sufficiency_to_model_config(config, verdict)
+     mode = verdict.get('selected_mode')
+@@ -728,6 +739,8 @@ def train_run(
+     if as_of is not None and str(as_of).strip():
+         config["data"]["as_of"] = str(as_of).strip()
+     chosen_metric = metric or str(config["data"].get("metric", "units"))
++    if fixed_origin_sim and chosen_metric != "units":
++        raise ValueError("Recovery: reference проверяется только на валовой отгрузке в штуках")
+     target_column = resolve_metric_column(chosen_metric, config)
+     source = input_path or str(config["data"].get("input", config["paths"]["input"]))
+     from ml.features import read_ml_fact
+@@ -755,6 +768,8 @@ def train_run(
+             f"Дата среза {as_of.date()} позже последней даты данных {max_date.date()}"
+         )
+     hierarchical = is_hierarchical(config)
++    if fixed_origin_sim and as_of.dayofweek != 1:
++        raise ValueError("Recovery: дата обучения должна быть вторником (W-TUE); выберите последнюю полную неделю")
+     if hierarchical:
+         frame = aggregate_weekly_frame(frame, horizons, config, chosen_metric, as_of)
+         warnings.append(
+@@ -762,7 +777,7 @@ def train_run(
+         )
+     frame, entity_sampling = limit_entities(frame, config, seed)
+     report_progress(progress, 13, "ML-обучение: подготовка point-in-time признаков")
+-    panel = prepare_panel(frame, horizons, config, chosen_metric, as_of)
++    panel = prepare_panel(frame, horizons, config, chosen_metric, as_of, allow_empty_tail=fixed_origin_sim)
+     scenario = promo_scenario(config)
+     policy = return_policy(config)
+     target_name = primary_target_name(config)
+@@ -779,7 +794,8 @@ def train_run(
+     lags = list(config.get("features", {}).get("lags", [7]))
+     minimal_lag = max(int(lag) for lag in lags) if lags else 1
+     ready_column = f"lag_{minimal_lag}"
+-    training = training_full[training_full[DATE] <= cutoff].copy()
++    evaluation_pool = training_full[training_full[DATE] <= cutoff].copy()
++    training = evaluation_pool.copy()
+     if ready_column in training:
+         training = training[training[ready_column].notna()].copy()
+     if scenario == "none":
+@@ -836,14 +852,18 @@ def train_run(
+     if training.empty:
+         raise ValueError("[НЕДОСТАТОЧНО ДАННЫХ] после ограничения окна обучения не осталось строк")
+     hash_target = "_target_actual" if "_target_actual" in training else TARGET
+-    data_hash = _hash_frame(
+-        training[[*keys, date_column, hash_target]].sort_values([*keys, date_column])
+-    )
++    hash_columns = list(dict.fromkeys([*keys, date_column, hash_target, *columns])) if fixed_origin_sim else [*keys, date_column, hash_target]
++    data_hash = _hash_frame(training[hash_columns].sort_values([*keys, date_column]))
++    if fixed_origin_sim:
++        source_hash = _hash_frame(panel.loc[panel[DATE] <= cutoff, [*keys, DATE, "y_nonpromo"]].sort_values([*keys, DATE]))
++        data_hash = hashlib.sha256(f"{data_hash}|{source_hash}".encode()).hexdigest()[:16]
+     config_hash = _hash_config(config)
+     library_version = _library_version()
+     run_id = hashlib.sha256(
+-        f"{data_hash}|{config_hash}|{seed}|{library_version}|{chosen_metric}".encode()
++        f"{data_hash}|{config_hash}|{seed}|{library_version}|{chosen_metric}|recovery-v2".encode()
+     ).hexdigest()[:12]
++    if resolve_writable(f"{config['paths']['models']}/{run_id}").exists():
++        raise ValueError(f"Recovery: запуск {run_id} уже существует; исторические артефакты не перезаписываются")
+     mode = promo_mode(config)
+     folds = rolling_origin_folds(training, config, date_column)
+     fold_predictions: list[pd.DataFrame] = []
+@@ -868,72 +888,26 @@ def train_run(
+         )
+     hurdle_cfg = _hurdle_config(config)
+     hurdle_target = "y_gross" if policy == "separate" else ("y_nonpromo" if scenario == "none" or mode == "separate_models" else TARGET)
+-    fixed_origin_sim = bool(config.get("validation", {}).get("fixed_origin_simulation", False))
+     if fixed_origin_sim:
+-        warnings.append("Включена fixed-origin simulation для fold-оценки (рекурсивная подстановка прогноза в лаги).")
++        if sampling.get("illustrative"):
++            raise ValueError("[HOLD Recovery] выборка сущностей/строк на всей панели может менять состав фолда")
++        warnings.append("Recovery: fixed-origin CV использует тот же рекурсивный шаг, что и прогноз.")
++    else:
++        warnings.append("LEGACY: метрики one-step диагностические; не использовать для выбора модели.")
+ 
+     def _predict_rows(model_obj, rows: pd.DataFrame) -> tuple[np.ndarray, dict[str, float]]:
+         return _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
+ 
+     def _simulate_fold(model_obj, train_df: pd.DataFrame, test_df: pd.DataFrame, target_name_local: str) -> tuple[np.ndarray, dict[str, float]]:
+-        """Рекурсивная fold-симуляция: предыдущие test-недели получают прогноз, не факт."""
+-        if not fixed_origin_sim:
+-            return _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
+-        work = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
+-        test_dates = sorted(pd.to_datetime(test_df[date_column], errors="coerce").dropna().unique())
+-        pred_parts: list[np.ndarray] = []
+-        clip_stats_local = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
+-        for d in test_dates:
+-            # mask future test targets (keep actuals only for train/history before d)
+-            sim = work.copy()
+-            future_mask = (pd.to_datetime(sim[date_column], errors="coerce") >= d) & (sim["_split"] == "test") if "_split" in sim.columns else (pd.to_datetime(sim[date_column], errors="coerce") >= d)
+-            # but we don't have _split; use index logic by rebuilding from original parts
+-            sim = pd.concat([train_df.copy(), test_df.copy()], ignore_index=True)
+-            sim_dates = pd.to_datetime(sim[date_column], errors="coerce")
+-            # keep actual target for train rows; for test rows before d keep predicted; for d and after NaN
+-            is_train_row = sim_dates <= pd.to_datetime(train_df[date_column]).max()
+-            # safer: mark by position
+-            n_train = len(train_df)
+-            sim.loc[n_train:, target_name_local] = np.nan
+-            # fill previous test predictions
+-            if pred_parts:
+-                prev_dates = test_dates[:len(pred_parts)]
+-                for pd_i, prev_d in enumerate(prev_dates):
+-                    mask_prev = sim_dates == prev_d
+-                    mask_prev.iloc[:n_train] = False
+-                    vals = pred_parts[pd_i]
+-                    # assign in order
+-                    sim.loc[mask_prev.to_numpy(), target_name_local] = vals
+-            feat_sim, _reg_sim = build_features(sim, horizons, config, chosen_metric)
+-            row_mask = (pd.to_datetime(feat_sim[date_column], errors="coerce") == d)
+-            # only test rows (after train max date)
+-            train_max = pd.to_datetime(train_df[date_column], errors="coerce").max()
+-            row_mask = row_mask & (pd.to_datetime(feat_sim[date_column], errors="coerce") > train_max)
+-            rows = feat_sim.loc[row_mask].copy()
+-            if rows.empty:
+-                pred_parts.append(np.array([], dtype=float))
+-                continue
+-            # use model's original columns/categorical to avoid shape mismatch
+-            p, cs = _predict_model(model_obj, rows, columns, categorical, clip_negative=clip_negative)
+-            pred_parts.append(np.asarray(p, dtype=float))
+-            clip_stats_local = cs
+-        if not pred_parts:
+-            return np.asarray([], dtype=float), clip_stats_local
+-        # align to test_part order by date
+-        out = np.full(len(test_df), np.nan, dtype=float)
+-        test_dates_series = pd.to_datetime(test_df[date_column], errors="coerce")
+-        for pd_i, d in enumerate(test_dates):
+-            mask = (test_dates_series == d).to_numpy()
+-            vals = pred_parts[pd_i]
+-            if len(vals) == mask.sum():
+-                out[mask] = vals
+-        # fallback for any missing
+-        if np.isnan(out).any():
+-            direct, cs = _predict_model(model_obj, test_df, columns, categorical, clip_negative=clip_negative)
+-            miss = np.isnan(out)
+-            out[miss] = np.asarray(direct, dtype=float)[miss]
+-            clip_stats_local = cs
+-        return out, clip_stats_local
++        """Only available history enters the shared serving kernel."""
++        from ml.predict import _simulate_fixed_fold
++
++        values, cold_start = _simulate_fixed_fold(
++            panel, test_df, train_df[date_column].max(), horizons, config,
++            chosen_metric, columns, categorical, category_levels(train_df, categorical), model_obj,
++        )
++        return values, {"cold_start_rows": cold_start, "clipped_rows": None,
++                        "clipping_loss_sum": None, "clipping_loss_share": None}
+ 
+     direct_horizon = bool(config.get("model", {}).get("direct_horizon", {}).get("enabled", False))
+     per_horizon = bool(config.get("model", {}).get("per_horizon_models", {}).get("enabled", False))
+@@ -954,6 +928,8 @@ def train_run(
+         percent_start = 22.0 + (fold_index - 1) * fold_span
+         tune_span = fold_span * 0.72
+         train_part, test_part = select_fold(training, fold, date_column)
++        if fixed_origin_sim:
++            _, test_part = select_fold(evaluation_pool, fold, date_column)
+         if direct_horizon or per_horizon:
+             cut = pd.Timestamp(fold.get("train_end", fold.get("cutoff")))
+             train_part = train_part.copy()
+@@ -973,6 +949,8 @@ def train_run(
+             span=tune_span,
+             label=f"fold {fold_index}/{fold_count}",
+             target_name="y_nonpromo" if scenario == "none" else TARGET,
++            simulation=_simulate_fold if fixed_origin_sim else None,
++            evaluation_pool=evaluation_pool if fixed_origin_sim else None,
+         )
+         report_progress(
+             progress,
+@@ -982,6 +960,7 @@ def train_run(
+         best_params = params
+         tuning_details.append({"fold": fold["fold"], "candidates": details})
+         pred_gross = pred_return = None
++        raw_pred_nonpromo = None
+         clip_stats: dict[str, float] = {"clipped_rows": 0, "clipping_loss_sum": 0.0, "clipping_loss_share": 0.0}
+         if policy == "separate":
+             model_gross = _fit_model(train_part, columns, categorical, params, seed, target_name="y_gross", config=config)
+@@ -1162,12 +1141,16 @@ def train_run(
+             errors="coerce",
+         ).fillna(0).to_numpy()
+         actual_net = pd.to_numeric(test_part.get("y_net", actual_gross), errors="coerce").fillna(0).to_numpy()
+-        baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
+-        baseline = (
+-            pd.to_numeric(test_part.get(baseline_column, 0), errors="coerce")
+-            .fillna(0)
+-            .to_numpy()
+-        )
++        if fixed_origin_sim:
++            history = panel.loc[panel[DATE] <= train_part[date_column].max()].copy()
++            naive_predictions, seasonal_fallback = frozen_benchmarks(history, test_part, actual_column)
++            baseline = naive_predictions["naive_last"]
++        else:
++            baseline_column = "lag_7" if "lag_7" in test_part else "lag_1"
++            baseline = pd.to_numeric(
++                test_part.get(baseline_column, pd.Series(0, index=test_part.index)),
++                errors="coerce",
++            ).fillna(0).to_numpy()
+         if clip_negative:
+             baseline = np.clip(baseline, 0.0, None)
+         output = test_part[[*keys, date_column]].copy()
+@@ -1206,7 +1189,7 @@ def train_run(
+             output["y_pred_return"] = pred_return
+         if pred_nonpromo is not None:
+             output["y_pred_nonpromo"] = pred_nonpromo
+-            output["y_pred_nonpromo_raw"] = raw_pred_nonpromo if "raw_pred_nonpromo" in locals() else raw_predicted
++            output["y_pred_nonpromo_raw"] = raw_pred_nonpromo if raw_pred_nonpromo is not None else raw_predicted
+             output["y_lower_nonpromo"] = pred_nonpromo + residual_low
+             output["y_upper_nonpromo"] = pred_nonpromo + residual_high
+             if clip_negative:
+@@ -1215,12 +1198,22 @@ def train_run(
+         if pred_promo is not None:
+             output["y_pred_promo"] = pred_promo
+         output["y_baseline"] = baseline
++        if fixed_origin_sim:
++            for name, values in naive_predictions.items():
++                output[f"benchmark_{name}"] = values
++            output["benchmark_seasonal_fallback"] = seasonal_fallback
++            known = pd.MultiIndex.from_frame(history[keys].drop_duplicates())
++            output["forecast_cold_start"] = ~pd.MultiIndex.from_frame(output[keys]).isin(known)
+         output["y_lower"] = predicted + residual_low
+         output["y_upper"] = predicted + residual_high
+         if clip_negative:
+             output["y_lower"] = np.clip(output["y_lower"], 0, None)
+             output["y_upper"] = np.clip(output["y_upper"], 0, None)
+         output["fold"] = int(fold["fold"])
++        if fixed_origin_sim:
++            output["available_through"] = pd.Timestamp(train_part[date_column].max())
++            output["origin"] = pd.Timestamp(fold["test_start"]) - pd.Timedelta(days=1)
++            output["horizon_week"] = ((output[DATE] - output["origin"]).dt.days + 6) // 7
+         output["_reconciled"] = bool(reconciled)
+         fold_predictions.append(output)
+         score = wape(actual, predicted)
+@@ -1244,7 +1237,7 @@ def train_run(
+                 "wape_denominator": "abs_sum_actual",
+             }
+         )
+-        ets = _ets_total(train_part, test_part, config)
++        ets = _ets_total(history if fixed_origin_sim else train_part, test_part, config)
+         ets_metrics.append({"fold": int(fold["fold"]), "metrics": ets})
+         train_seconds.append(round(time.perf_counter() - fold_start, 3))
+         report_progress(
+@@ -1312,12 +1305,26 @@ def train_run(
+     feature_cols = [c for c in columns if c in training.columns]
+     snapshot_cols = [*keys, date_column, *[c for c in ("y_promo", "y_nonpromo", "y_gross", "y_return", "y_net") if c in training], *dimensions, *feature_cols]
+     snapshot_cols = list(dict.fromkeys(snapshot_cols))
+-    snapshot = training[snapshot_cols].copy()
++    snapshot_source = evaluation_pool if fixed_origin_sim else training
++    snapshot = snapshot_source[snapshot_cols].copy()
+     snapshot[TARGET] = pd.to_numeric(
+-        training.get("_target_actual", training[TARGET]), errors="coerce"
++        snapshot_source.get("_target_actual", snapshot_source[TARGET]), errors="coerce"
+     ).fillna(0.0).to_numpy()
+     snapshot = snapshot.drop_duplicates(subset=[*keys, date_column])
+     write_parquet_atomic(f"{run_dir}/fold_predictions.parquet", all_predictions)
++    if fixed_origin_sim:
++        metrics_rows = []
++        columns_by_model = {"LightGBM": "y_pred", **{
++            name.removeprefix("benchmark_"): name for name in all_predictions
++            if name.startswith("benchmark_") and name != "benchmark_seasonal_fallback"
++        }}
++        for label, part in [("pooled", all_predictions), *[(f"H{h}", group) for h, group in all_predictions.groupby("horizon_week")]]:
++            for model_name, prediction_column in columns_by_model.items():
++                metrics_rows.append({
++                    "model": model_name, "grain": "client×SKU×week", "slice": label,
++                    **benchmark_metrics(part["y_true_nonpromo"].to_numpy(), part[prediction_column].to_numpy()),
++                })
++        write_text_atomic(f"{run_dir}/recovery_benchmark_metrics.csv", pd.DataFrame(metrics_rows).to_csv(index=False))
+     write_parquet_atomic(f"{run_dir}/features.parquet", snapshot)
+     write_json_atomic(f"{run_dir}/folds.json", {"folds": folds, "inner": tuning_details})
+     write_json_atomic(f"{run_dir}/feature_registry.json", {"features": registry})
+@@ -1362,6 +1369,9 @@ def train_run(
+         "category_levels": level_values,
+         "folds": folds,
+         "fold_scheme": str(config["validation"].get("scheme", "rolling_origin")),
++        "validation_protocol": PROTOCOL if fixed_origin_sim else "legacy_one_step_diagnostic",
++        "promotion_status": "HOLD",
++        "pooled_wape": wape(all_predictions["y_true_nonpromo" if scenario == "none" else "y_true"].to_numpy(), all_predictions["y_pred"].to_numpy()),
+         "fold_metrics": fold_metrics,
+         "ets_total": ets_metrics,
+         "fold_train_seconds": train_seconds,
+@@ -1394,10 +1404,7 @@ def train_run(
+         },
+     }
+     write_json_atomic(f"{run_dir}/metadata.json", metadata)
+-    write_json_atomic(
+-        str(config["paths"]["latest_model"]),
+-        {"run_id": run_id, "updated_at": created_at},
+-    )
++    # A newly trained run is not an approved production model; select it by ID.
+     experiments = _load_experiments(str(config["paths"]["experiments"]))
+     record = experiments.setdefault("runs", {}).setdefault(run_id, {})
+     record.update(
+@@ -1420,7 +1427,10 @@ def train_run(
+             "метрика": chosen_metric,
+             "строк обучения": int(len(training)),
+             "фолдов": len(folds),
++            "WAPE (pooled)": metadata["pooled_wape"],
+             "WAPE (среднее)": float(np.nanmean([item["wape"] for item in fold_metrics])),
++            "Статус": "HOLD",
++            "Протокол": metadata["validation_protocol"],
+             "seed": seed,
+             "модель": f"data/models/{run_id}/model.txt",
+         }
+diff --git a/planner.py b/planner.py
+index 46cf5e6..85ec665 100644
+--- a/planner.py
++++ b/planner.py
+@@ -81,12 +81,12 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_features.add_argument("--input", help="CSV, XLSX или Parquet")
+     ml_features.add_argument("--as-of", help="дата среза YYYY-MM-DD")
+     ml_features.add_argument("--metric", choices=("units", "kg", "amount"))
+-    ml_features.add_argument("--config", default="configs/model.yaml")
++    ml_features.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_features.set_defaults(handler=handle_ml_features)
+ 
+     ml_suff = commands.add_parser("ml-sufficiency", help="проверить достаточность истории для ML/ETS")
+     ml_suff.add_argument("--input", help="CSV, XLSX или Parquet")
+-    ml_suff.add_argument("--config", default="configs/model.yaml")
++    ml_suff.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_suff.set_defaults(handler=handle_ml_sufficiency)
+ 
+     ml_returns = commands.add_parser("ml-returns", help="выбрать класс модели возвратов по MASE/MAE")
+@@ -96,7 +96,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_returns.set_defaults(handler=handle_ml_returns)
+ 
+     ml_train = commands.add_parser("ml-train", help="обучить ML-модель")
+-    ml_train.add_argument("--config", default="configs/model.yaml")
++    ml_train.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_train.add_argument("--input", help="CSV, XLSX или Parquet")
+     ml_train.add_argument("--as-of", help="дата среза YYYY-MM-DD")
+     ml_train.add_argument("--seed", type=int, default=42)
+@@ -106,13 +106,13 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_ets = commands.add_parser("ml-ets", help="рассчитать ETS-бенчмарк")
+     ml_ets.add_argument("--run-id")
+     ml_ets.add_argument("--input", help="CSV, XLSX или Parquet")
+-    ml_ets.add_argument("--config", default="configs/model.yaml")
++    ml_ets.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_ets.set_defaults(handler=handle_ml_ets)
+ 
+     ml_evaluate = commands.add_parser("ml-evaluate", help="оценить модель на rolling-origin")
+     ml_evaluate.add_argument("--run-id")
+     ml_evaluate.add_argument("--segments", help="client,category,region")
+-    ml_evaluate.add_argument("--config", default="configs/model.yaml")
++    ml_evaluate.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_evaluate.set_defaults(handler=handle_ml_evaluate)
+ 
+     ml_bias = commands.add_parser(
+@@ -122,7 +122,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_bias.add_argument("--run-id")
+     ml_bias.add_argument("--horizon", default="6w")
+     ml_bias.add_argument("--segments", help="client,category,region")
+-    ml_bias.add_argument("--config", default="configs/model.yaml")
++    ml_bias.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_bias.set_defaults(handler=handle_ml_bias)
+ 
+     ml_monthly = commands.add_parser(
+@@ -143,18 +143,18 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_metric.set_defaults(handler=handle_ml_metric_choice)
+ 
+     ml_predict = commands.add_parser("ml-predict", help="построить ML-прогноз")
+-    ml_predict.add_argument("--run-id")
++    ml_predict.add_argument("--run-id", required=True)
+     ml_predict.add_argument("--horizon", default="6w")
+     ml_predict.add_argument("--level", help="sku,client,delivery_point")
+     ml_predict.add_argument("--input", help="CSV, XLSX или Parquet")
+     ml_predict.add_argument("--as-of", help="дата среза YYYY-MM-DD")
+-    ml_predict.add_argument("--config", default="configs/model.yaml")
++    ml_predict.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_predict.set_defaults(handler=handle_ml_predict)
+ 
+     ml_audit = commands.add_parser("ml-audit", help="проверить утечки ML-модели")
+     ml_audit.add_argument("--run-id")
+     ml_audit.add_argument("--check", help="point-in-time,group-overlap,post-hoc")
+-    ml_audit.add_argument("--config", default="configs/model.yaml")
++    ml_audit.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_audit.set_defaults(handler=handle_ml_audit)
+ 
+     ml_export = commands.add_parser("ml-export", help="экспортировать обучение и прогноз в Excel")
+@@ -162,7 +162,7 @@ def build_parser(config: dict[str, Any] | None = None) -> argparse.ArgumentParse
+     ml_export.add_argument("--horizon", default=defaults["ml_horizon"])
+     ml_export.add_argument("--output", default=defaults.get("ml_output") or None)
+     ml_export.add_argument("--max-rows", type=int)
+-    ml_export.add_argument("--config", default="configs/model.yaml")
++    ml_export.add_argument("--config", default="configs/model_hierarchical.yaml")
+     ml_export.set_defaults(handler=handle_ml_export)
+ 
+     dashboard = commands.add_parser(
+diff --git a/src/ets.py b/src/ets.py
+index 3878194..0994161 100644
+--- a/src/ets.py
++++ b/src/ets.py
+@@ -35,7 +35,7 @@ from storage import (
+ 
+ WEEK_DAYS = 7
+ SEASONAL_PERIODS = 52
+-MIN_SEASONAL_WEEKS = 52
++MIN_SEASONAL_WEEKS = 104
+ 
+ 
+ def _sufficiency_mode(config_path: str = "configs/model.yaml") -> dict[str, Any]:
+@@ -111,8 +111,12 @@ def _fit_ets(values: np.ndarray, steps: int, seasonal: bool) -> np.ndarray:
+             initialization_method="estimated",
+         )
+         fitted = model.fit(disp=False, maxiter=1000)
++        if not (getattr(fitted, "mle_retvals", None) or {}).get("converged", True):
++            raise ValueError("ETS fit did not converge")
+         forecast = np.asarray(fitted.forecast(steps), dtype=float)
+-    return np.clip(np.nan_to_num(forecast, nan=0.0), 0.0, None)
++    if len(forecast) != steps or not np.isfinite(forecast).all():
++        raise ValueError("ETS returned invalid forecast")
++    return np.clip(forecast, 0.0, None)
+ 
+ 
+ def _croston_sba(values: np.ndarray, steps: int, alpha: float = 0.1) -> np.ndarray:
+@@ -166,7 +170,7 @@ def _fit_forecast(
+         except (ValueError, TypeError, RuntimeError, ZeroDivisionError):
+             naive = np.repeat(clean[-1], steps)
+             return np.clip(naive, 0.0, None), "none", 1.0, True, False
+-    seasonal = allow_yearly_seasonality and len(clean) >= MIN_SEASONAL_WEEKS
++    seasonal = allow_yearly_seasonality and len(clean) >= 2 * SEASONAL_PERIODS
+     if seasonal:
+         try:
+             return _fit_ets(clean, steps, True), "add", None, False, False
+@@ -526,6 +530,9 @@ def run_ets(
+         snapshot = read_parquet(f"{run_dir}/features.parquet")
+     except ValueError as exc:
+         raise ValueError(f"Нет артефактов LightGBM-прогона {selected}: {exc}") from exc
++    from ml.recovery import PROTOCOL
++    if metadata.get("validation_protocol") == PROTOCOL:
++        raise ValueError("Recovery HOLD: отдельный ETS-бенчмарк пока не сопоставим с fixed-origin. Диагностика aggregate ETS записана в metadata.json обучения.")
+     report_progress(progress, 8, "ETS: чтение артефактов LightGBM")
+     folds = metadata.get("folds")
+     if not isinstance(folds, list) or not folds:
+diff --git a/src/registry.py b/src/registry.py
+index 3127049..6be38fa 100644
+--- a/src/registry.py
++++ b/src/registry.py
+@@ -852,6 +852,7 @@ def register_run(
+         "metrics": summary["rows"],
+         "decisions": _decisions(run_id, database),
+         "acceptance_status": "PENDING",
++        "promotion_status": (model_metadata or {}).get("promotion_status", "UNVERIFIED"),
+         "acceptance_reasons": [],
+         "created_at": _utc_now(),
+     }
+@@ -867,7 +868,8 @@ def register_run(
+     manifest_payload["acceptance_reasons"] = acceptance["reasons"]
+     _write_manifest(run_id, manifest_payload, paths)
+     latest: dict[str, str] = {}
+-    if _local_path(f"{models}/{run_id}/model.txt"):
++    candidate_on_hold = (model_metadata or {}).get("promotion_status") == "HOLD"
++    if not candidate_on_hold and _local_path(f"{models}/{run_id}/model.txt"):
+         latest["model"] = update_latest(
+             "model",
+             run_id,
+@@ -875,7 +877,7 @@ def register_run(
+             paths=paths,
+             manifest=manifest_path,
+         )
+-    if _local_path(f"{forecasts}/{run_id}/forecast_6w.parquet"):
++    if not candidate_on_hold and _local_path(f"{forecasts}/{run_id}/forecast_6w.parquet"):
+         latest["forecast"] = update_latest(
+             "forecast",
+             run_id,
+diff --git a/src/sufficiency.py b/src/sufficiency.py
+index 037c427..db5caac 100644
+--- a/src/sufficiency.py
++++ b/src/sufficiency.py
+@@ -321,12 +321,16 @@ def load_sufficiency_override(config: dict[str, Any]) -> dict[str, str | None]:
+ def run_sufficiency(
+     input_path: str | None = None,
+     config_path: str = "configs/model.yaml",
++    as_of: str | None = None,
+ ) -> dict[str, Any]:
+     """Считает покрытие истории и сохраняет артефакты sufficiency."""
+     config = load_yaml_config(config_path, required=("paths", "data"))
+     horizons = load_config("configs/horizons.yaml")
+     source = input_path or str(config.get("data", {}).get("input") or config["paths"].get("cleaned_fact"))
+     frame = read_fact(source, horizons)
++    if as_of and str(as_of).lower() != "auto":
++        dates = datetime_series(frame[horizons["columns"]["date"]])
++        frame = frame[dates <= pd.Timestamp(as_of).normalize()].copy()
+     coverage = build_history_coverage(frame, horizons)
+     override = load_sufficiency_override(config)
+     verdict = build_sufficiency_verdict(
+diff --git a/tests/test_gui.py b/tests/test_gui.py
+index 06c953e..0c2639c 100644
+--- a/tests/test_gui.py
++++ b/tests/test_gui.py
+@@ -107,9 +107,9 @@ class GuiTests(unittest.TestCase):
+             "Обзор файла данных",
+             "1. Подготовить данные",
+             "2. Обучить модель",
+-            "2b. Обучить hurdle (риск-прерывистый спрос)",
+-            "2c. Обучить WAPE-fast (Данные для теста)",
+-            "2d. Обучить BEST WAPE (3-bucket routing)",
++            "2b. Hurdle (HOLD)",
++            "2c. WAPE-fast (HOLD)",
++            "2d. Routing (HOLD)",
+             "3. Сравнить с ETS",
+             "4. Проверить качество",
+             "4b. Promo/nonpromo раздельно",
+@@ -134,7 +134,7 @@ class GuiTests(unittest.TestCase):
+         app._sync_ml_config_preset()
+         app.ml_config_preset_var.set.assert_called_once_with("Старый дневной режим")
+ 
+-        app.ml_config_preset_var = fake_var("Обычный режим (hierarchical)")
++        app.ml_config_preset_var = fake_var("Recovery reference (hierarchical; требует проверки)")
+         app.ml_config_var = fake_var("")
+         app._sync_ml_config_preset = Mock()
+         app._on_ml_config_preset()
+@@ -478,7 +478,7 @@ class GuiTests(unittest.TestCase):
+         self.assertIsNone(params["run_id"])
+         self.assertIsNone(params["output"])
+         self.assertIsNone(params["as_of"])
+-        self.assertEqual(params["config_path"], "configs/model.yaml")
++        self.assertEqual(params["config_path"], "configs/model_hierarchical.yaml")
+         self.assertEqual(params["input_path"], "data.parquet")
+ 
+     def test_collect_ml_params_accepts_russian_labels_and_date(self) -> None:
+@@ -560,12 +560,12 @@ class GuiTests(unittest.TestCase):
+             run.call_args.kwargs["overrides"],
+             {
+                 "promo_mode": "separate_models",
+-                "promo_profile_source": "historical",
++                "promo_profile_source": "none",
+                 "promo_profile_window_days": 56,
+                 "bias_correction_enabled": False,
+                 "bias_correction_folds": 2,
+                 "bias_correction_clip_max": 1.3,
+-                "ensemble_enabled": True,
++                "ensemble_enabled": False,
+                 "ensemble_weight_mode": "fixed",
+                 "ensemble_fixed_weight": 0.35,
+             },
+@@ -751,12 +751,12 @@ class GuiTests(unittest.TestCase):
+             progress=ANY,
+             overrides={
+                 "promo_mode": "separate_models",
+-                "promo_profile_source": "historical",
++                "promo_profile_source": "none",
+                 "promo_profile_window_days": 56,
+                 "bias_correction_enabled": False,
+                 "bias_correction_folds": 2,
+                 "bias_correction_clip_max": 1.3,
+-                "ensemble_enabled": True,
++                "ensemble_enabled": False,
+                 "ensemble_weight_mode": "fixed",
+                 "ensemble_fixed_weight": 0.35,
+             },
+@@ -810,7 +810,7 @@ class GuiTests(unittest.TestCase):
+         self.assertEqual(args.handler.__name__, "handle_ml_ets")
+         self.assertEqual(args.run_id, "abc123")
+         self.assertEqual(args.input, "data.parquet")
+-        self.assertEqual(args.config, "configs/model.yaml")
++        self.assertEqual(args.config, "configs/model_hierarchical.yaml")
+ 
+     def test_ml_train_handler_uses_workflow(self) -> None:
+         """CLI-обучение идёт через workflow, чтобы регистрировать запуск."""
+@@ -822,7 +822,7 @@ class GuiTests(unittest.TestCase):
+         ):
+             args.handler(args, load_config())
+         run.assert_called_once_with(
+-            config_path="configs/model.yaml",
++            config_path="configs/model_hierarchical.yaml",
+             seed=42,
+             input_path=None,
+             metric=None,
+@@ -833,7 +833,7 @@ class GuiTests(unittest.TestCase):
+         """CLI обучения и прогноза принимает единую дату среза."""
+         parser = build_parser(load_config())
+         train = parser.parse_args(["ml-train", "--as-of", "2026-06-01"])
+-        predict = parser.parse_args(["ml-predict", "--as-of", "2026-06-01"])
++        predict = parser.parse_args(["ml-predict", "--run-id", "abc123", "--as-of", "2026-06-01"])
+         self.assertEqual(train.as_of, "2026-06-01")
+         self.assertEqual(predict.as_of, "2026-06-01")
+ 
+diff --git a/tests/test_hurdle_intermittency.py b/tests/test_hurdle_intermittency.py
+index 3dd3180..52d160f 100644
+--- a/tests/test_hurdle_intermittency.py
++++ b/tests/test_hurdle_intermittency.py
+@@ -3,53 +3,24 @@ from __future__ import annotations
+ """Тесты intermittency-признаков и hurdle-фильтра."""
+ 
+ import copy
+-import tempfile
+ import unittest
+-from pathlib import Path
+ from unittest.mock import patch
+ 
+-import pandas as pd
+-
+ from ml.train import train_run
+-from ml.predict import predict_run
+-from storage import load_yaml_config, read_json
+-from tests.test_ml_pipeline import make_sales_frame
++from storage import load_yaml_config
+ 
+ 
+ class HurdleIntermittencyTests(unittest.TestCase):
+     """Проверяет признаки ритма заказов и hurdle-модель."""
+ 
+-    def test_train_and_predict_with_hurdle_and_intermittency(self) -> None:
+-        """Hurdle-модель сохраняется и применяется при прогнозе."""
+-        frame = make_sales_frame(days=500, clients=2, skus=2, nonpromo_marker="")
++    def test_train_rejects_unvalidated_hurdle(self) -> None:
++        """Hurdle must not be presented as a validated train/serve path."""
+         config = copy.deepcopy(load_yaml_config("configs/model.yaml"))
+-        config["model"]["tuning"]["enabled"] = False
+-        config["model"]["params"].update({"n_estimators": 10, "max_depth": 3, "num_leaves": 7})
+-        config["validation"].update({"min_train_weeks": 52, "test_window_weeks": 1, "step_weeks": 1, "n_folds": 4})
+         config["model"]["hurdle"] = {"enabled": True, "tau": 0.35}
+         config["features"]["intermittency"] = {"enabled": True, "windows": [7, 14], "alpha": 0.2}
+-        with tempfile.TemporaryDirectory() as folder:
+-            root = Path(folder)
+-            source = root / "input.parquet"
+-            frame.to_parquet(source, index=False)
+-            as_of = (frame["Дата"].max() - pd.Timedelta(days=30)).date().isoformat()
+-            with (
+-                patch("storage.data_root", return_value=root),
+-                patch("ml.train.load_yaml_config", return_value=config),
+-                patch("ml.predict.load_yaml_config", return_value=config),
+-                patch("src.sufficiency.run_sufficiency", return_value={"verdict": {"selected_mode": "full", "calendar_days": 500, "regime": {"ml_allowed": True}, "override": {"applied": False}}, "warnings": []}),
+-                patch("src.sufficiency.apply_sufficiency_to_model_config", side_effect=lambda cfg, verdict: cfg),
+-            ):
+-                trained = train_run("configs/model.yaml", seed=7, input_path=str(source), as_of=as_of)
+-                run_id = trained["run_id"]
+-                meta = read_json(str(root / f"data/models/{run_id}/metadata.json"))
+-                self.assertTrue(meta["hurdle"]["enabled"])
+-                model_dir = root / f"data/models/{run_id}"
+-                if meta["hurdle"]["model_file"]:
+-                    self.assertTrue((model_dir / "model_hurdle.txt").is_file())
+-                pred = predict_run(run_id=run_id, horizon="2w", level="sku,client", config_path="configs/model.yaml", as_of=as_of)
+-                self.assertIn("hurdle", pred["metadata"])
+-                self.assertTrue(any("Hurdle" in w for w in pred.get("warnings", [])))
++        with patch("ml.train.load_yaml_config", return_value=config):
++            with self.assertRaisesRegex(ValueError, "HOLD.*hurdle"):
++                train_run("configs/model.yaml", seed=7)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_recovery_integration.py b/tests/test_recovery_integration.py
+new file mode 100644
+index 0000000..141d5ae
+--- /dev/null
++++ b/tests/test_recovery_integration.py
+@@ -0,0 +1,113 @@
++"""Integration with a deterministic test double, not a trained forecasting model."""
++from __future__ import annotations
++
++import os
++import sys
++import tempfile
++import types
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import numpy as np
++import pandas as pd
++
++from ml.predict import predict_run
++from ml.train import train_run
++from storage import load_yaml_config
++from tests.ml_fixtures import make_sales_frame
++
++
++class FrozenTestBooster:
++    def __init__(self, model_file=None):
++        pass
++
++    def predict(self, matrix):
++        return pd.to_numeric(matrix["lag_1"], errors="coerce").fillna(0).to_numpy() + 1
++
++    def save_model(self, path):
++        Path(path).write_text("TEST DOUBLE ONLY", encoding="utf-8")
++
++    def feature_importance(self, importance_type=None):
++        return np.ones(len(self.columns))
++
++
++def fit_test_double(_train, columns, *_args, **_kwargs):
++    model = FrozenTestBooster()
++    model.columns = columns
++    return model
++
++
++class RecoveryIntegrationTests(unittest.TestCase):
++    def test_train_save_predict_conservation_and_cold_start(self):
++        config = load_yaml_config("configs/model_hierarchical.yaml")
++        config["features"]["calendar"] = False  # holidays unavailable in QA
++        config["model"]["params"]["n_estimators"] = 3
++        fact = make_sales_frame(days=800, clients=1, skus=2, nonpromo_marker="")
++        fact["Вид операции (промо)"] = ""
++        origin = fact["Дата"].max().normalize()
++        origin -= pd.Timedelta(days=(origin.dayofweek - 1) % 7)
++        # New SKU enters the final test windows: never drop it due to insufficient lags.
++        new = fact[(fact["Номенклатура"] == "SKU0") & (fact["Дата"] > origin - pd.Timedelta(days=35))].copy()
++        new["Номенклатура"] = "SKU_NEW"
++        fact = pd.concat([fact, new], ignore_index=True)
++        regime = {"regime": {"ml_allowed": True, "allow_yearly_lag": False}, "selected_mode": "synthetic"}
++        with tempfile.TemporaryDirectory() as folder:
++            root = Path(folder)
++            source = root / "fact.parquet"
++            fact.to_parquet(source)
++            with (
++                patch("storage.data_root", return_value=root),
++                patch("ml.train.load_yaml_config", return_value=config),
++                patch("ml.predict.load_yaml_config", return_value=config),
++                patch("src.sufficiency.run_sufficiency", return_value={"verdict": regime}),
++                patch("src.ingest.prepare_fact", return_value={"cleaned_fact": str(source), "as_of": str(origin.date())}),
++                patch("ml.train._library_version", return_value="TEST_DOUBLE_ONLY"),
++                patch("ml.train._fit_model", side_effect=fit_test_double),
++                patch.dict(sys.modules, {"lightgbm": types.SimpleNamespace(Booster=FrozenTestBooster)}),
++            ):
++                trained = train_run("configs/model_hierarchical.yaml", 42, str(source), as_of=str(origin.date()))
++                run_id = trained["run_id"]
++                model_dir = root / "data/models" / run_id
++                frozen = pd.read_parquet(model_dir / "fold_predictions.parquet")
++                self.assertEqual(len(frozen["fold"].unique()), 4)
++                self.assertTrue(frozen["forecast_cold_start"].any())
++                self.assertTrue((frozen.loc[frozen["forecast_cold_start"], "y_pred"] == 0).all())
++                self.assertEqual(set(frozen["horizon_week"]), set(range(1, 7)))
++                self.assertFalse((root / "data/models/latest.json").exists())
++                result = predict_run(run_id, "6w", config_path="configs/model_hierarchical.yaml",
++                                     input_path=str(source), as_of=str(origin.date()))
++                self.assertEqual(result["metadata"]["promotion_status"], "HOLD")
++                self.assertEqual(result["metadata"]["available_through"], str((origin - pd.Timedelta(days=7)).date()))
++                self.assertAlmostEqual(result["metadata"]["sum_control"]["total_before"],
++                                       result["forecast"]["Прогноз шт"].sum())
++                self.assertEqual(result["forecast"]["Дата"].min(), origin + pd.Timedelta(days=1))
++                self.assertEqual(result["forecast"]["Дата"].max(), origin + pd.Timedelta(days=42))
++                with self.assertRaisesRegex(ValueError, "уже существует"):
++                    predict_run(run_id, "6w", config_path="configs/model_hierarchical.yaml",
++                                input_path=str(source), as_of=str(origin.date()))
++                from ml.export import export_run
++                with self.assertRaisesRegex(ValueError, "точный прогноз"):
++                    export_run(run_id, "configs/model_hierarchical.yaml", horizon="3w")
++                artifact_dir = os.environ.get("RECOVERY_QA_ARTIFACTS")
++                if artifact_dir:
++                    dest = Path(artifact_dir)
++                    dest.mkdir(parents=True, exist_ok=True)
++                    frozen["evidence_type"] = "SYNTHETIC_TEST_DOUBLE_NOT_MODEL_QUALITY"
++                    frozen.to_csv(dest / "BENCHMARK_SYNTHETIC.csv", index=False)
++                    result["forecast"].assign(evidence_type="SYNTHETIC_TEST_DOUBLE_NOT_MODEL_QUALITY").to_csv(
++                        dest / "FORECAST_SYNTHETIC.csv", index=False
++                    )
++                    (dest / "smoke_summary.txt").write_text(
++                        f"TEST DOUBLE ONLY\nrun_id={run_id}\nfolds={len(frozen['fold'].unique())}\n"
++                        f"frozen_rows={len(frozen)}\ncold_start_rows={frozen['forecast_cold_start'].sum()}\n"
++                        f"forecast_rows={len(result['forecast'])}\norigin={origin.date()}\n"
++                        f"available_through={result['metadata']['available_through']}\n"
++                        f"sum_before={result['metadata']['sum_control']['total_before']}\n"
++                        f"sum_after={result['forecast']['Прогноз шт'].sum()}\nstatus=HOLD\n",
++                        encoding="utf-8",
++                    )
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_recovery_v2.py b/tests/test_recovery_v2.py
+new file mode 100644
+index 0000000..d7c4d98
+--- /dev/null
++++ b/tests/test_recovery_v2.py
+@@ -0,0 +1,159 @@
++"""Recovery regression with explicit synthetic inputs; no quality claims."""
++from __future__ import annotations
++
++import copy
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++import numpy as np
++import pandas as pd
++import yaml
++
++from ml.features import DATE, ENTITY_KEYS, TARGET, prepare_panel
++from ml.hierarchical import aggregate_weekly_frame
++from storage import load_config, load_yaml_config
++from tests.ml_fixtures import make_sales_frame
++
++
++class LagPlusOne:
++    """Frozen deterministic test double; not a trained LightGBM model."""
++    def predict(self, matrix):
++        return matrix["lag_1"].to_numpy(float) + 1
++
++
++class RecoveryTests(unittest.TestCase):
++    def setUp(self):
++        self.horizons = load_config()
++        self.config = load_yaml_config("configs/model_hierarchical.yaml")
++        self.config["features"]["calendar"] = False  # holidays unavailable; real configuration untouched
++
++    def _panel(self):
++        fact = make_sales_frame(days=150, clients=1, skus=2, nonpromo_marker="")
++        # keep nonpromo only and make actuals deterministic; use real aggregate/prepare path
++        fact["Вид операции (промо)"] = ""
++        fact["Отгружено шт"] = np.where(fact["Номенклатура"] == "SKU0", 3, 5)
++        cutoff = pd.Timestamp("2023-05-30")
++        weekly = aggregate_weekly_frame(fact, self.horizons, self.config, "units", cutoff)
++        return prepare_panel(weekly, self.horizons, self.config, "units", cutoff)
++
++    def test_reference_is_not_routing(self):
++        self.assertEqual(self.horizons["defaults"]["ml_config"], "configs/model_hierarchical.yaml")
++        self.assertTrue(self.config["validation"]["fixed_origin_simulation"])
++        self.assertFalse(self.horizons["defaults"]["ml_ensemble_enabled"])
++        from ml.recovery import validate_recovery_config
++        self.assertTrue(validate_recovery_config(self.config))
++
++    def test_reject_unsupported_modes(self):
++        from ml.recovery import validate_recovery_config
++        for key in ("routing", "hurdle", "direct_horizon", "per_horizon_models"):
++            with self.subTest(key=key):
++                cfg = copy.deepcopy(self.config)
++                cfg["model"][key] = {"enabled": True}
++                with self.assertRaisesRegex(ValueError, "HOLD"):
++                    validate_recovery_config(cfg)
++        cfg = copy.deepcopy(self.config)
++        cfg["forecast"]["ensemble"]["enabled"] = True
++        with self.assertRaisesRegex(ValueError, "ensemble"):
++            validate_recovery_config(cfg)
++
++    def test_future_actuals_and_embargo_do_not_affect_recursive_predictions(self):
++        from ml.predict import _recovery_recursive, _simulate_fixed_fold
++        panel = self._panel()
++        available = pd.Timestamp("2023-04-11")
++        dates = pd.date_range("2023-04-25", periods=6, freq="7D")  # skip an embargo week
++        test = panel[panel[DATE].isin(dates)].sample(frac=1, random_state=17)
++        history = panel[panel[DATE] <= available].copy()
++        a, cold = _simulate_fixed_fold(panel, test, available, self.horizons, self.config,
++                                        "units", ["lag_1"], [], {}, LagPlusOne())
++        self.assertEqual(cold, 0)
++        changed = panel.copy()
++        changed.loc[changed[DATE] > available, [TARGET, "y_nonpromo", "y_gross", "qty"]] = 99999
++        b, _ = _simulate_fixed_fold(changed, test, available, self.horizons, self.config,
++                                    "units", ["lag_1"], [], {}, LagPlusOne())
++        np.testing.assert_array_equal(a, b)
++        direct = _recovery_recursive(history, dates, self.horizons, self.config,
++                                     "units", ["lag_1"], [], {}, LagPlusOne())
++        from ml.recovery import align_predictions
++        aligned, _ = align_predictions(test, direct)
++        np.testing.assert_array_equal(a, aligned)
++        last = history.sort_values(DATE).drop_duplicates(list(ENTITY_KEYS), keep="last")
++        self.assertEqual(len(direct), 12)
++        for sku, part in direct.groupby("Номенклатура"):
++            initial = float(last.loc[last["Номенклатура"] == sku, TARGET].iloc[0])
++            np.testing.assert_allclose(part.sort_values(DATE)["_primary"], initial + np.arange(2, 8))
++        history_changed = panel.copy()
++        history_changed.loc[history_changed[DATE] == available, TARGET] += 10
++        c, _ = _simulate_fixed_fold(history_changed, test, available, self.horizons, self.config,
++                                     "units", ["lag_1"], [], {}, LagPlusOne())
++        np.testing.assert_allclose(c, a + 10)
++
++    def test_frozen_naive_and_alignment(self):
++        from ml.recovery import align_predictions, last_available
++        panel = self._panel()
++        history = panel[panel[DATE] <= pd.Timestamp("2023-04-11")]
++        test = panel[panel[DATE] > pd.Timestamp("2023-04-11")].copy()
++        test.loc[:, TARGET] = 100000
++        values = last_available(history, test, TARGET)
++        self.assertNotEqual(float(values.max()), 100000)
++        forecast = test[[*ENTITY_KEYS, DATE]].copy()
++        forecast["_primary"] = 1.0
++        with self.assertRaisesRegex(ValueError, "пропуск"):
++            align_predictions(test, forecast.iloc[1:])
++        with self.assertRaisesRegex(ValueError, "дубли"):
++            align_predictions(test, pd.concat([forecast, forecast.iloc[:1]]))
++        novel = test.iloc[:1].copy()
++        novel["Номенклатура"] = "NEW"
++        values, cold = align_predictions(pd.concat([test, novel]), forecast)
++        self.assertEqual(cold, 1)
++        self.assertEqual(values[-1], 0)
++
++    def test_ets_gap_and_target(self):
++        from ml.train import _ets_total
++        train = pd.DataFrame({DATE: pd.date_range("2023-01-03", periods=16, freq="7D"),
++                              TARGET: 1000, "y_nonpromo": 10.0})
++        dates = pd.date_range(train[DATE].max() + pd.Timedelta(days=14), periods=3, freq="7D")
++        test = pd.DataFrame({DATE: dates, TARGET: 90000, "y_nonpromo": [2., 3., 4.]})
++        with patch("src.ets._fit_ets", side_effect=lambda values, steps, seasonal: np.arange(1, steps + 1)) as fit:
++            result = _ets_total(train, test, self.config)
++        self.assertEqual(fit.call_args.args[1], 4)
++        self.assertEqual(result["forecast"], [2., 3., 4.])
++        self.assertEqual(result["wape"], 0)
++        with patch("src.ets._fit_ets", side_effect=ValueError("fit failed")):
++            result = _ets_total(train, test, self.config)
++        self.assertEqual(result["status"], "UNAVAILABLE")
++        self.assertIn("fit failed", result["reason"])
++
++    def test_snapshot_hash_and_explicit_run_selection(self):
++        from ml.predict import _load_run_config, predict_run
++        from ml.recovery import config_hash
++        with tempfile.TemporaryDirectory() as folder:
++            root = Path(folder)
++            run = root / "models" / "test"
++            run.mkdir(parents=True)
++            data = copy.deepcopy(self.config)
++            data["paths"]["models"] = "models"
++            path = run / "resolved_config.yaml"
++            path.write_text(yaml.safe_dump(data), encoding="utf-8")
++            metadata = {"config_hash": config_hash(data)}
++            with patch("storage.data_root", return_value=root):
++                self.assertEqual(_load_run_config(data["paths"], "test", metadata), data)
++                data["model"]["params"]["n_estimators"] = 1
++                path.write_text(yaml.safe_dump(data), encoding="utf-8")
++                with self.assertRaisesRegex(ValueError, "хеш"):
++                    _load_run_config(data["paths"], "test", metadata)
++        with self.assertRaisesRegex(ValueError, "явный run_id"):
++            predict_run(config_path="configs/model_hierarchical.yaml")
++
++    def test_panel_excludes_future_and_partial_weeks(self):
++        fact = make_sales_frame(days=150, clients=1, skus=1, nonpromo_marker="")
++        fact["Вид операции (промо)"] = ""
++        cutoff = pd.Timestamp("2023-05-28")  # Sunday, partial last week
++        weekly = aggregate_weekly_frame(fact, self.horizons, self.config, "units", cutoff)
++        self.assertEqual(weekly[DATE].max(), pd.Timestamp("2023-05-23"))
++        self.assertEqual(weekly[DATE].min(), pd.Timestamp("2023-01-10"))
++
++
++if __name__ == "__main__":
++    unittest.main()

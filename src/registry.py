@@ -852,6 +852,7 @@ def register_run(
         "metrics": summary["rows"],
         "decisions": _decisions(run_id, database),
         "acceptance_status": "PENDING",
+        "promotion_status": (model_metadata or {}).get("promotion_status", "UNVERIFIED"),
         "acceptance_reasons": [],
         "created_at": _utc_now(),
     }
@@ -867,7 +868,8 @@ def register_run(
     manifest_payload["acceptance_reasons"] = acceptance["reasons"]
     _write_manifest(run_id, manifest_payload, paths)
     latest: dict[str, str] = {}
-    if _local_path(f"{models}/{run_id}/model.txt"):
+    candidate_on_hold = (model_metadata or {}).get("promotion_status") == "HOLD"
+    if not candidate_on_hold and _local_path(f"{models}/{run_id}/model.txt"):
         latest["model"] = update_latest(
             "model",
             run_id,
@@ -875,7 +877,7 @@ def register_run(
             paths=paths,
             manifest=manifest_path,
         )
-    if _local_path(f"{forecasts}/{run_id}/forecast_6w.parquet"):
+    if not candidate_on_hold and _local_path(f"{forecasts}/{run_id}/forecast_6w.parquet"):
         latest["forecast"] = update_latest(
             "forecast",
             run_id,

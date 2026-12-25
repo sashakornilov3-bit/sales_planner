@@ -309,6 +309,8 @@ def prepare_panel(
     model_config: dict[str, Any],
     metric: str,
     as_of: object,
+    *,
+    allow_empty_tail: bool = False,
 ) -> pd.DataFrame:
     """Агрегирует факт до дневной панели и заполняет пропущенные дни нулями."""
     cutoff = parse_as_of(as_of)
@@ -316,7 +318,7 @@ def prepare_panel(
     date_column = _column(horizons, "date")
     if date_column in frame.columns:
         known = pd.to_datetime(frame[date_column], errors="coerce").dropna()
-        if not known.empty and cutoff > known.max().normalize():
+        if not allow_empty_tail and not known.empty and cutoff > known.max().normalize():
             raise ValueError(
                 f"Дата среза {cutoff.date()} позже последней даты данных "
                 f"{known.max().normalize().date()}"
@@ -348,7 +350,7 @@ def prepare_panel(
 
     work = frame.copy()
     work[date_column] = datetime_series(work[date_column])
-    work = work[work[date_column].notna()].copy()
+    work = work[work[date_column].notna() & (work[date_column] <= cutoff)].copy()
     work[target_column] = numeric_series(work[target_column]).fillna(0.0)
     work[qty_column] = numeric_series(work[qty_column]).fillna(0.0)
     work[amount_column] = numeric_series(work[amount_column]).fillna(0.0)
@@ -591,7 +593,7 @@ def limit_entities(
         return frame, {"fraction": 1.0, "illustrative": False}
     entities = frame[list(ENTITY_KEYS)].drop_duplicates()
     days = int((dates.max().normalize() - dates.min().normalize()).days) + 1
-    estimated = len(entities) * max(days, 1)
+    estimated = len(entities) * max((days + panel_step_days(model_config) - 1) // panel_step_days(model_config), 1)
     if estimated <= max_rows or len(entities) <= 1:
         return frame, {
             "fraction": 1.0,

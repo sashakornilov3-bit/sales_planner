@@ -147,7 +147,7 @@
     "disaggregate_method": "proportional",
     "checks": "hierarchy,sums",
     "export_format": "xlsx",
-    "ml_config": "configs/exp_best_wape_3bucket.yaml",
+    "ml_config": "configs/model_hierarchical.yaml",
     "ml_input": "",
     "ml_metric": "units",
     "ml_horizon": "6w",
@@ -159,8 +159,9 @@
     "ml_segments": "client,category,region",
     "ml_checks": "point-in-time,group-overlap,post-hoc",
     "ml_promo_mode": "separate_models",
-    "ml_promo_profile": "historical",
-    "ml_promo_window_days": 56
+    "ml_promo_profile": "none",
+    "ml_promo_window_days": 56,
+    "ml_ensemble_enabled": false
   },
   "gui": {
     "title": "Планировщик продаж",
